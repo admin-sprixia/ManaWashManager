@@ -50,8 +50,8 @@ const API = process.env.API ?? 'https://api-staging.manawashmanager.com';
  */
 const MANA_PAY_QR =
   process.env.MANA_PAY_QR ?? 'upi://pay?pa=Vyapar.178760059376@hdfcbank&pn=Default&mc=8999&tr=STQU178760059376&cu=INR';
-/** Google Business Profile → "Ask for reviews" link; empty shows a placeholder. */
-const REVIEW_URL = process.env.REVIEW_URL ?? '';
+/** Google Business Profile → "Ask for reviews" link (opens the review box on Maps). */
+const REVIEW_URL = process.env.REVIEW_URL ?? 'https://g.page/r/CbcnHephqumTEBM/review';
 /** The highway sign: how far, and which way (left or right). */
 const HIGHWAY = { distance: process.env.HIGHWAY_DISTANCE ?? '200 m', arrow: process.env.HIGHWAY_ARROW ?? 'right' };
 
@@ -132,28 +132,21 @@ const OUT = outputDir(HERE);
 const write = writer(OUT);
 
 // ─── 1. Counter card (A5, two sides) ─────────────────────────────────────────
+// Both sides share one layout: a double gold frame, the mark, a serif title, the QR on white in a
+// gold ring (the same size on both), a line to read under it, three steps, and both numbers.
 {
   const W = 148;
   const H = 210;
   const k = 0.32;
-  const logo = inline('sri-mana-wash-stacked-on-dark.svg', (W - 78) / 2, 16, 78, 'cf');
-  const qs = 74;
-  // ── Front: MANA Pay ──
-  // A payment card: a double gold frame, the MANA Pay name, the QR on white, the payee name to
-  // check before paying, three steps, the apps, and both numbers. No icons.
-  {
-    const k2 = 0.32;
-    const markW = 13;
-    const mark = inline('sri-mana-wash-mark.svg', (W - markW) / 2, 15, markW, 'mp');
-    const q = 82; // the QR's white tile
-    const qx = (W - q) / 2;
-    const qy = 66;
-    const inner = 9; // the inner gold rule's inset
-    const corner = (x, y) => `<path d="M${x} ${y - 2.2}L${x + 2.2} ${y}L${x} ${y + 2.2}L${x - 2.2} ${y}Z" fill="url(#foil)"/>`;
-    const steps = ['Scan', 'Enter amount', 'Pay'];
-    const stepW = 34;
-    const stepsX = (W - stepW * 3) / 2;
-    const stepRow = steps
+  const q = 82; // the QR's white tile
+  const qx = (W - q) / 2;
+  const qy = 66;
+  const inner = 9; // the inner gold rule's inset
+  const corner = (x, y) => `<path d="M${x} ${y - 2.2}L${x + 2.2} ${y}L${x} ${y + 2.2}L${x - 2.2} ${y}Z" fill="url(#foil)"/>`;
+  const stepW = 34;
+  const stepsX = (W - stepW * 3) / 2;
+  const stepRow = (steps) =>
+    steps
       .map((label, i) => {
         const cx = stepsX + stepW * i + stepW / 2;
         return (
@@ -164,49 +157,74 @@ const write = writer(OUT);
         );
       })
       .join('');
-    const apps = ['GPay', 'PhonePe', 'Paytm', 'BHIM'];
-    const pillW = 19.5;
-    const pillGap = 2.4;
-    const rowW = apps.length * pillW + (apps.length - 1) * pillGap;
-    const pills = apps
-      .map((a, i) => {
-        const x = (W - rowW) / 2 + i * (pillW + pillGap);
-        return `<rect x="${x}" y="185.5" width="${pillW}" height="6.4" rx="3.2" fill="#FFFFFF" fill-opacity="0.05" stroke="#E8BF78" stroke-opacity="0.4" stroke-width="0.25"/><text x="${x + pillW / 2}" y="189.8" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="3" fill="#E6EAFF">${a}</text>`;
-      })
-      .join('');
-    await write(
-      'counter-card-front-pay',
-      W,
-      H,
-      `${frame(W, H, k2, { stars: false })}
+  /** The frame, mark, title, subtitle, ringed QR, name and the line under it, steps, numbers. */
+  const card = (id, { title, subtitle, qr, name, line, steps, extra }) => {
+    const markW = 13;
+    const mark = inline('sri-mana-wash-mark.svg', (W - markW) / 2, 15, markW, id);
+    return `${frame(W, H, k, { stars: false })}
 <rect x="${inner}" y="${inner}" width="${W - inner * 2}" height="${H - inner * 2}" rx="7" fill="none" stroke="url(#foil)" stroke-width="0.35" stroke-opacity="0.8"/>
 ${corner(inner, inner)}${corner(W - inner, inner)}${corner(inner, H - inner)}${corner(W - inner, H - inner)}
 <circle cx="${W / 2}" cy="${qy + q / 2}" r="${q * 0.78}" fill="url(#halo)"/>
 ${mark.svg}
-<text x="${W / 2}" y="47" text-anchor="middle" font-family="${SERIF}" font-size="19" letter-spacing="1.4" fill="#FFFFFF">MANA <tspan font-style="italic" fill="url(#foil)">Pay</tspan></text>
-<text x="${W / 2}" y="55" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="2.9" letter-spacing="1.5" fill="#9BAEF5">SCAN TO PAY · KOVUR</text>
+${title}
+<text x="${W / 2}" y="55" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="2.9" letter-spacing="1.5" fill="#9BAEF5">${subtitle}</text>
 <rect x="${qx - 2.4}" y="${qy - 2.4}" width="${q + 4.8}" height="${q + 4.8}" rx="6.6" fill="none" stroke="url(#foil)" stroke-width="0.7"/>
-${qrTile(MANA_PAY_QR, qx, qy, q)}
-<text x="${W / 2}" y="${qy + q + 12}" text-anchor="middle" font-family="${SANS}" font-weight="700" font-size="4.4" letter-spacing="1.6" fill="#FFFFFF">SRI MANA WASH</text>
-<text x="${W / 2}" y="${qy + q + 17.8}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="3.7" letter-spacing="0.2" fill="#F8E2B0">Check this name on your screen before you pay</text>
-${stepRow}
-${pills}
-<text x="${W / 2}" y="${H - 14.2}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="3.4" letter-spacing="0.6" fill="#F8E2B0">${NUMBERS}</text>`,
-      'Sri Mana Wash counter card, front: MANA Pay',
-    );
-  }
-  const stars = [0, 1, 2, 3, 4].map((i) => `<g color="#F0CF8E" transform="translate(${W / 2 - 30 + i * 12} ${16 + logo.height + 22}) scale(0.5)">${ICONS.star}</g>`).join('');
+${qr}
+<text x="${W / 2}" y="${qy + q + 12}" text-anchor="middle" font-family="${SANS}" font-weight="700" font-size="4.4" letter-spacing="1.6" fill="#FFFFFF">${name}</text>
+<text x="${W / 2}" y="${qy + q + 17.8}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="3.7" letter-spacing="0.2" fill="#F8E2B0">${line}</text>
+${stepRow(steps)}
+${extra}
+<text x="${W / 2}" y="${H - 14.2}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="3.4" letter-spacing="0.6" fill="#F8E2B0">${NUMBERS}</text>`;
+  };
+  const row = 185.5; // the row of pills (front) or stars (back)
+
+  // ── Front: MANA Pay ── the payee name to check before paying, and the apps. No icons.
+  const apps = ['GPay', 'PhonePe', 'Paytm', 'BHIM'];
+  const pillW = 19.5;
+  const pillGap = 2.4;
+  const rowW = apps.length * pillW + (apps.length - 1) * pillGap;
+  const pills = apps
+    .map((a, i) => {
+      const x = (W - rowW) / 2 + i * (pillW + pillGap);
+      return `<rect x="${x}" y="${row}" width="${pillW}" height="6.4" rx="3.2" fill="#FFFFFF" fill-opacity="0.05" stroke="#E8BF78" stroke-opacity="0.4" stroke-width="0.25"/><text x="${x + pillW / 2}" y="${row + 4.3}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="3" fill="#E6EAFF">${a}</text>`;
+    })
+    .join('');
+  await write(
+    'counter-card-front-pay',
+    W,
+    H,
+    card('mp', {
+      title: `<text x="${W / 2}" y="47" text-anchor="middle" font-family="${SERIF}" font-size="19" letter-spacing="1.4" fill="#FFFFFF">MANA <tspan font-style="italic" fill="url(#foil)">Pay</tspan></text>`,
+      subtitle: 'SCAN TO PAY · KOVUR',
+      qr: qrTile(MANA_PAY_QR, qx, qy, q),
+      name: 'SRI MANA WASH',
+      line: 'Check this name on your screen before you pay',
+      steps: ['Scan', 'Enter amount', 'Pay'],
+      extra: pills,
+    }),
+    'Sri Mana Wash counter card, front: MANA Pay',
+  );
+
+  // ── Back: rate us on Google ── the QR opens the review box on Google Maps.
+  const starSize = 6.4;
+  const starGap = 3;
+  const starsW = 5 * starSize + 4 * starGap;
+  const stars = [0, 1, 2, 3, 4]
+    .map((i) => `<g color="#F0CF8E" transform="translate(${(W - starsW) / 2 + i * (starSize + starGap)} ${row - 0.4}) scale(${starSize / 24})">${ICONS.star}</g>`)
+    .join('');
   await write(
     'counter-card-back-review',
     W,
     H,
-    `${frame(W, H, k)}
-${logo.svg}
-${stars}
-<text x="${W / 2}" y="${16 + logo.height + 46}" text-anchor="middle" font-family="${SERIF}" font-size="13" fill="#FFFFFF">Loved the <tspan font-style="italic" fill="url(#gold)">shine?</tspan></text>
-<text x="${W / 2}" y="${16 + logo.height + 55}" text-anchor="middle" font-family="${SANS}" font-size="4.4" fill="#C4CCF0">A quick Google review helps us a lot</text>
-${REVIEW_URL ? qrTile(REVIEW_URL, (W - qs) / 2, 110, qs) : qrPlaceholder((W - qs) / 2, 110, qs, 'REVIEW LINK')}
-<text x="${W / 2}" y="${110 + qs + 11}" text-anchor="middle" font-family="${SANS}" font-weight="700" font-size="4.8" letter-spacing="1.6" fill="#F8E2B0">SCAN · RATE US ON GOOGLE</text>`,
+    card('rv', {
+      title: `<text x="${W / 2}" y="46" text-anchor="middle" font-family="${SERIF}" font-size="15" letter-spacing="0.6" fill="#FFFFFF">Loved the <tspan font-style="italic" fill="url(#foil)">shine?</tspan></text>`,
+      subtitle: 'RATE US ON GOOGLE · KOVUR',
+      qr: REVIEW_URL ? qrTile(REVIEW_URL, qx, qy, q) : qrPlaceholder(qx, qy, q, 'REVIEW LINK'),
+      name: 'SRI MANA WASH',
+      line: 'A quick Google review helps us a lot',
+      steps: ['Scan', 'Tap the stars', 'Post'],
+      extra: stars,
+    }),
     'Sri Mana Wash counter card, back: rate us on Google',
   );
 }

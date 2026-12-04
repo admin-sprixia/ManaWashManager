@@ -94,10 +94,10 @@ describe('WhatsApp catalog', () => {
   });
 
   it('writes a CSV feed Commerce Manager can read', () => {
-    const csv = catalogFeed(branch, { brand: 'Sri Mana Wash', link: 'https://srimanawash.com/', imageUrl: (id) => `https://x/${id}.jpg` });
+    const csv = catalogFeed(branch, { brand: 'Sri Mana Wash', link: 'https://manawashmanager.com/', imageUrl: (id) => `https://x/${id}.jpg` });
     const [head, first] = csv.split('\n');
     expect(head).toBe('id,title,description,availability,condition,price,link,image_link,brand,custom_label_0,custom_label_1');
     expect(first).toMatch(/^"basic-wash--small","Basic Wash · Hatchbacks","For Swift, i20, Baleno, Kwid, Mini Cooper and similar\./);
-    expect(csv).toContain('"471.00 INR","https://srimanawash.com/","https://x/basic-wash--small.jpg","Sri Mana Wash","Hatchbacks","Washes"');
+    expect(csv).toContain('"471.00 INR","https://manawashmanager.com/","https://x/basic-wash--small.jpg","Sri Mana Wash","Hatchbacks","Washes"');
   });
 });

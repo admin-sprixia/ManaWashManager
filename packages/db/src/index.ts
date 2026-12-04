@@ -43,6 +43,8 @@ export { branchServiceRepo } from './repositories/branchServiceRepo';
 export { signupCodeRepo } from './repositories/signupCodeRepo';
 export type { SignupPurpose } from './repositories/signupCodeRepo';
 export { stockRepo } from './repositories/stockRepo';
+export { productRepo, saleMoveId, saleBackMoveId } from './repositories/productRepo';
+export type { CreateSaleInput, SaleLineInput } from './repositories/productRepo';
 export { rewardRepo } from './repositories/rewardRepo';
 export { securityRepo } from './repositories/securityRepo';
 export { serviceAreaRepo } from './repositories/serviceAreaRepo';

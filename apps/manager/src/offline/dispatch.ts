@@ -69,6 +69,8 @@ async function call(op: OutboxOp, asToken?: string): Promise<ApiResponse> {
       return uploadExpense(op.payload, asToken);
     case 'stock.move':
       return api.stock.moves.$post({ json: op.payload }, as);
+    case 'product.sale':
+      return api.products.sales.$post({ json: op.payload }, as);
     case 'place.visit': {
       const { placeId, ...json } = op.payload;
       return api.places[':id'].visits.$post({ param: { id: placeId }, json }, as);

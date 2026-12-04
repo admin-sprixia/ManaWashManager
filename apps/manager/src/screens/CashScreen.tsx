@@ -69,6 +69,8 @@ interface CashDay {
     upi: { count: number; amount: number };
     other: { count: number; amount: number };
   } | null;
+  /** Product sales at the counter (owner only; missing on older servers). Their cash is in the box. */
+  products?: { count: number; total: number; cash: number; upi: number } | null;
   cashExpenses: number;
   cashExpenseCount: number;
   doorstep: DoorstepDay;
@@ -680,6 +682,12 @@ export function CashScreen({ navigation, route }: Props) {
                       <>
                         <Text style={styles.sumOp}>+</Text>
                         <SumChip label={showDoorstep ? 'At shop' : 'Washes'} value={day.cashIn} sub={`${day.cashJobs} with cash`} />
+                      </>
+                    ) : null}
+                    {day.products && day.products.cash > 0 ? (
+                      <>
+                        <Text style={styles.sumOp}>+</Text>
+                        <SumChip label="Products" value={day.products.cash} sub={`${day.products.count} sale${day.products.count === 1 ? '' : 's'}`} />
                       </>
                     ) : null}
                     {showDoorstep ? (

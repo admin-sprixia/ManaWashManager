@@ -25,6 +25,7 @@ import {
   IconDrawer,
   IconEdit,
   IconGift,
+  IconTag,
   IconReceipt,
   IconRupee,
   IconShield,
@@ -92,6 +93,8 @@ export function MoreScreen({ navigation }: Props) {
     rewardsOn,
   } = useShop();
   const giftsOwed = rewards?.giftsOwed ?? 0;
+  const productCount = stock.filter((s) => s.forSale).length;
+  const productsLow = stock.filter((s) => s.forSale && s.level !== 'ok').length;
   const [businessAdmin, setBusinessAdmin] = useState(false);
   // Whether this person is Mana Wash HQ. The last answer is kept on the phone, so being offline
   // (or one failed request) doesn't hide the HQ section; a fresh answer replaces it.
@@ -440,6 +443,20 @@ export function MoreScreen({ navigation }: Props) {
             right={lowStock > 0 ? <Pill label={String(lowStock)} tone="amber" /> : undefined}
             onPress={() => navigation.navigate('Inventory')}
           />
+          {productCount > 0 || isOwner ? (
+            <EdgeRow
+              icon={<IconTag size={19} color="#7C3AED" />}
+              iconBg="#F3EEFF"
+              title="Sell products"
+              subtitle={
+                productCount > 0
+                  ? `${productCount} product${productCount === 1 ? '' : 's'} for sale${productsLow > 0 ? ` · ${productsLow} low` : ''}`
+                  : 'Sell additives, fresheners and cloths at the counter'
+              }
+              right={productsLow > 0 ? <Pill label={String(productsLow)} tone="amber" /> : undefined}
+              onPress={() => navigation.navigate('Products')}
+            />
+          ) : null}
           <EdgeRow
             icon={<IconGift size={19} color={giftsOwed > 0 ? '#C2410C' : colors.amberDeep} />}
             iconBg={giftsOwed > 0 ? '#FFEDD5' : '#FEF3C7'}

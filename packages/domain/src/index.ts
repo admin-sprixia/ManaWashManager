@@ -8,6 +8,7 @@ export * from './commission';
 export * from './referrals';
 export * from './photos';
 export * from './stock';
+export * from './products';
 export * from './branchStatus';
 export * from './rewards';
 export * from './serviceArea';

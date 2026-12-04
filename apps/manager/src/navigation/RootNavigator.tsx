@@ -21,6 +21,7 @@ import { CashScreen } from '../screens/CashScreen';
 import { AttendanceScreen } from '../screens/AttendanceScreen';
 import { ErrorLogScreen } from '../screens/ErrorLogScreen';
 import { InventoryScreen } from '../screens/InventoryScreen';
+import { ProductsScreen } from '../screens/ProductsScreen';
 import { RewardsScreen } from '../screens/RewardsScreen';
 import { BranchProfileScreen } from '../screens/BranchProfileScreen';
 import { BranchVehiclesScreen } from '../screens/BranchVehiclesScreen';
@@ -75,6 +76,8 @@ export type RootStackParamList = {
   Attendance: undefined;
   ErrorLog: undefined;
   Inventory: undefined;
+  /** Products sold at the counter: anyone sells; the owner sees profit and voids. */
+  Products: undefined;
   Rewards: undefined;
   /** The owner's branch details: name, contact, hours, holiday, location, how far it washes. */
   BranchProfile: undefined;
@@ -166,6 +169,7 @@ export function RootNavigator() {
         <Stack.Screen name="Conversation" component={ConversationScreen} options={slide} />
         <Stack.Screen name="Cash" component={CashScreen} options={slide} />
         <Stack.Screen name="Inventory" component={InventoryScreen} options={slide} />
+        <Stack.Screen name="Products" component={ProductsScreen} options={slide} />
         <Stack.Screen name="Rewards" component={RewardsScreen} options={slide} />
         <Stack.Screen name="Menu" component={MenuScreen} options={slide} />
         {/* Business admins are picked by phone, so the API decides who may use these. */}

@@ -5,6 +5,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -23,6 +24,7 @@ import {
   stockKey,
   stockLevel,
   toStockQuantity,
+  unitMargin,
   type ExpenseUnit,
   type StockLevel,
   type StockUnit,
@@ -45,6 +47,7 @@ import {
   IconMinus,
   IconPlus,
   IconReceipt,
+  IconTag,
   IconTrash,
   colors,
   radius,
@@ -58,7 +61,7 @@ import { useAuth } from '../api/auth';
 import { useSync } from '../offline/SyncProvider';
 import { useShop, type StockItemView } from '../offline/ShopProvider';
 import { newId } from '../utils/id';
-import { formatDateTime, formatRupees } from '../utils/format';
+import { formatDateTime, formatRupees, parseRupees } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Inventory'>;
@@ -89,7 +92,14 @@ const MOVE_META: Record<string, { label: string; fg: string; bg: string }> = {
   count: { label: 'Counted', fg: colors.amberDeep, bg: '#FEF3C7' },
   void: { label: 'Taken back off', fg: colors.danger, bg: '#FEE2E2' },
   gift: { label: 'Welcome gift', fg: '#BE185D', bg: '#FCE7F3' },
+  sale: { label: 'Sold', fg: '#7C3AED', bg: '#EDE9FE' },
+  sale_void: { label: 'Sale voided — back on the shelf', fg: colors.amberDeep, bg: '#FEF3C7' },
 };
+
+/** "For sale · ₹350" on rows and the item sheet. */
+function priceLabel(item: StockItemView): string {
+  return item.salePrice != null ? `For sale · ${formatRupees(item.salePrice)}` : 'For sale · no price yet';
+}
 
 const QUICK_USE: Record<StockUnit, [number, ExpenseUnit][]> = {
   l: [
@@ -198,6 +208,8 @@ export function InventoryScreen({ navigation }: Props) {
   const lowCount = stock.filter((s) => s.level === 'low').length;
   const usedItems = stock.filter((s) => s.usedWeek > 0).length;
   const noAlert = stock.filter((s) => s.lowAt == null).length;
+  const forSale = stock.filter((s) => s.forSale).length;
+  const unpriced = stock.filter((s) => s.forSale && s.salePrice == null).length;
   const viewing = viewingId ? (stock.find((s) => s.id === viewingId) ?? null) : null;
   const list = tab === 'needs' ? needs : fine;
 
@@ -213,6 +225,7 @@ export function InventoryScreen({ navigation }: Props) {
     const days = daysLeft(item);
     const meta = [
       item.pending ? 'Not synced' : null,
+      item.forSale ? priceLabel(item) : null,
       days != null ? `Lasts ~${plural(days, 'day')}` : item.lowAt != null ? `Alert at ${formatStock(item.lowAt, item.unit)}` : 'No alert set',
       item.giftsOwed > 0 ? `${plural(item.giftsOwed, 'gift')} waiting` : null,
     ]
@@ -386,6 +399,27 @@ export function InventoryScreen({ navigation }: Props) {
             <IconCloudOff size={15} color={colors.amberDeep} />
             <Text style={styles.noticeText}>Offline — what you log saves on this phone and syncs later.</Text>
           </View>
+        ) : null}
+
+        {forSale > 0 ? (
+          <Pressable
+            onPress={() => navigation.navigate('Products')}
+            style={({ pressed }) => [styles.tipCard, styles.saleCard, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Sell products"
+          >
+            <View style={styles.tipIcon}>
+              <IconTag size={16} color="#7C3AED" />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.saleCardTitle}>Sell products</Text>
+              <Text style={styles.saleCardText}>
+                {plural(forSale, 'product')} for sale
+                {unpriced > 0 && isOwner ? ` · ${unpriced} without a price` : ''}
+              </Text>
+            </View>
+            <Text style={styles.saleCardGo}>Sell ›</Text>
+          </Pressable>
         ) : null}
 
         {loading && stock.length === 0 ? (
@@ -850,6 +884,8 @@ function HistoryRow({ move, unit, last }: { move: MoveRow; unit: StockUnit; last
       <IconGift size={14} color={meta.fg} />
     ) : move.kind === 'void' ? (
       <IconTrash size={13} color={meta.fg} />
+    ) : move.kind === 'sale' || move.kind === 'sale_void' ? (
+      <IconTag size={13} color={meta.fg} />
     ) : (
       <IconCheck size={14} color={meta.fg} />
     );
@@ -880,7 +916,7 @@ function HistoryRow({ move, unit, last }: { move: MoveRow; unit: StockUnit; last
             </Text>
             {move.expense.voidedAt ? <Text style={styles.expenseDeleted}>Deleted</Text> : null}
           </View>
-        ) : move.note && move.kind !== 'void' && move.note !== 'Bought' ? (
+        ) : move.note && move.kind !== 'void' && move.note !== 'Bought' && move.note !== 'Sold' && move.note !== 'Sale voided' ? (
           <Text style={styles.histNote} numberOfLines={2}>
             “{move.note}”
           </Text>
@@ -1025,7 +1061,7 @@ function ItemSheet({
 
       <View style={styles.statRow}>
         <View style={styles.stat}>
-          <Text style={styles.statLabel}>Used, 7 days</Text>
+          <Text style={styles.statLabel}>{item.forSale ? 'Gone, 7 days' : 'Used, 7 days'}</Text>
           <Text style={styles.statValue}>{formatStock(item.usedWeek, item.unit)}</Text>
         </View>
         <View style={styles.stat}>
@@ -1047,11 +1083,34 @@ function ItemSheet({
         </View>
       ) : null}
 
+      {item.forSale ? (
+        <View style={styles.saleBand}>
+          <IconTag size={15} color="#7C3AED" />
+          <View style={styles.flex}>
+            <Text style={styles.saleBandTitle}>
+              {item.salePrice != null ? `Sells at ${formatRupees(item.salePrice)} a piece` : 'For sale — no price set yet'}
+            </Text>
+            {isOwner ? (
+              <Text style={styles.saleBandText}>
+                {item.costPrice == null
+                  ? 'Add what a piece cost to see the profit.'
+                  : (() => {
+                      const m = unitMargin(item.salePrice, item.costPrice);
+                      return `Costs ${formatRupees(item.costPrice)}${m != null ? ` · ${m >= 0 ? 'profit' : 'loss'} ${formatRupees(Math.abs(m))} a piece` : ''}`;
+                    })()}
+              </Text>
+            ) : item.salePrice == null ? (
+              <Text style={styles.saleBandText}>The owner sets the price before it can be sold.</Text>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
       {isOwner ? (
         <View style={styles.ownerRow}>
           <Pressable onPress={onEdit} style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]} accessibilityRole="button">
             <IconEdit size={14} color={colors.indigo} />
-            <Text style={styles.linkText}>Edit name / alert</Text>
+            <Text style={styles.linkText}>{item.forSale ? 'Edit item / price' : 'Edit name / alert'}</Text>
           </Pressable>
           <Pressable onPress={remove} style={({ pressed }) => [styles.linkBtn, styles.linkDanger, pressed && styles.pressed]} accessibilityRole="button">
             <IconTrash size={14} color={colors.danger} />
@@ -1097,6 +1156,9 @@ function ItemFormSheet({
   const [openingUnit, setOpeningUnit] = useState<ExpenseUnit>('l');
   const [lowText, setLowText] = useState('');
   const [lowUnit, setLowUnit] = useState<ExpenseUnit>('l');
+  const [forSale, setForSale] = useState(false);
+  const [priceText, setPriceText] = useState('');
+  const [costText, setCostText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1112,12 +1174,16 @@ function ItemFormSheet({
     setOpeningUnit(big);
     setLowText(item?.lowAt != null ? String(item.lowAt) : suggestion ? String(suggestion.lowAt) : '');
     setLowUnit(big);
+    setForSale(item?.forSale ?? false);
+    setPriceText(item?.salePrice != null ? String(item.salePrice / 100) : '');
+    setCostText(item?.costPrice != null ? String(item.costPrice / 100) : '');
     setSaving(false);
     setError(null);
   }, [target]);
 
   const changeUnit = (u: StockUnit) => {
     setUnit(u);
+    if (u !== 'pcs') setForSale(false);
     const big = bigUnit(u);
     setOpeningUnit(big);
     setLowUnit(big);
@@ -1129,21 +1195,30 @@ function ItemFormSheet({
   const low = parseAmount(lowText);
   const openingQty = opening != null ? toStockQuantity(opening, openingUnit, unit) : null;
   const lowQty = low != null ? toStockQuantity(low, lowUnit, unit) : null;
+  const salePrice = parseRupees(priceText);
+  const costPrice = parseRupees(costText);
+  const sellable = unit === 'pcs';
+  const priceBad = forSale && (Number.isNaN(salePrice) || Number.isNaN(costPrice));
+  const margin = forSale ? unitMargin(salePrice != null && !Number.isNaN(salePrice) ? salePrice : null, costPrice != null && !Number.isNaN(costPrice) ? costPrice : null) : null;
   const missing = [
     trimmed.length < 2 ? 'Name' : null,
     !editing && openingText.trim() === '' ? 'On the shelf now' : null,
     lowText.trim() === '' ? 'Alert level' : null,
   ].filter((x): x is string => x != null);
-  const canSave = missing.length === 0 && !duplicate;
+  const canSave = missing.length === 0 && !duplicate && !priceBad;
 
   const save = async () => {
     if (!canSave) return;
     setSaving(true);
     setError(null);
     try {
+      // Prices only travel while the item is for sale; turning it off keeps them for next time.
+      const sale = forSale
+        ? { forSale: true, salePrice: salePrice ?? null, costPrice: costPrice ?? null }
+        : { forSale: false };
       const res = editing
-        ? await api.stock[':id'].$patch({ param: { id: editing.id }, json: { name: trimmed, lowAt: lowQty } })
-        : await api.stock.$post({ json: { name: trimmed, unit, lowAt: lowQty, opening: openingQty ?? 0 } });
+        ? await api.stock[':id'].$patch({ param: { id: editing.id }, json: { name: trimmed, lowAt: lowQty, ...sale } })
+        : await api.stock.$post({ json: { name: trimmed, unit, lowAt: lowQty, opening: openingQty ?? 0, ...sale } });
       if (!res.ok) throw new Error(await apiErrorMessage(res, 'Couldn’t save the item.'));
       showToast(editing ? 'Saved' : `${trimmed} added to stock`);
       onSaved();
@@ -1159,7 +1234,7 @@ function ItemFormSheet({
       visible={target != null}
       onClose={onClose}
       title={editing ? 'Edit item' : 'Add stock item'}
-      subtitle={editing ? `Counted in ${STOCK_UNIT_LABEL[editing.unit].toLowerCase()}` : 'Something the shop keeps and uses up.'}
+      subtitle={editing ? `Counted in ${STOCK_UNIT_LABEL[editing.unit].toLowerCase()}` : 'Something the shop keeps, uses up or sells.'}
       dismissable={!saving}
       footer={
         <>
@@ -1171,7 +1246,9 @@ function ItemFormSheet({
                   : 'Add to stock'
                 : duplicate
                   ? 'Name already in stock'
-                  : `${plural(missing.length, 'thing')} left`
+                  : priceBad
+                    ? 'Check the price'
+                    : `${plural(missing.length, 'thing')} left`
             }
             size="lg"
             onPress={() => void save()}
@@ -1240,6 +1317,64 @@ function ItemFormSheet({
             : 'Enough to last until the next purchase arrives — about a week’s use.'}
         </Text>
       </View>
+
+      {sellable ? (
+        <View style={styles.fieldBlock}>
+          <Pressable
+            onPress={() => setForSale((v) => !v)}
+            style={[styles.saleToggle, forSale && styles.saleToggleOn]}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: forSale }}
+          >
+            <View style={[styles.tipIcon, forSale && { backgroundColor: '#7C3AED' }]}>
+              <IconTag size={16} color={forSale ? colors.white : '#7C3AED'} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.saleToggleTitle}>Sell to customers</Text>
+              <Text style={styles.fieldHint}>Shows it in Sell products, under its own brand name.</Text>
+            </View>
+            <Switch
+              value={forSale}
+              onValueChange={setForSale}
+              trackColor={{ false: colors.border, true: '#C4B5FD' }}
+              thumbColor={forSale ? '#7C3AED' : colors.white}
+            />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {sellable && forSale ? (
+        <View style={styles.priceRow}>
+          <View style={[styles.fieldBlock, styles.flex]}>
+            <Text style={styles.fieldLabel}>Selling price (₹)</Text>
+            <TextInput
+              style={[styles.textInput, Number.isNaN(salePrice) && styles.inputBad]}
+              value={priceText}
+              onChangeText={(t) => setPriceText(t.replace(/[^0-9.]/g, ''))}
+              placeholder="Set later"
+              placeholderTextColor={colors.slate}
+              keyboardType="decimal-pad"
+              maxLength={8}
+            />
+            <Text style={styles.fieldHint}>For one piece. Can’t be sold until it’s set.</Text>
+          </View>
+          <View style={[styles.fieldBlock, styles.flex]}>
+            <Text style={styles.fieldLabel}>It cost you (₹)</Text>
+            <TextInput
+              style={[styles.textInput, Number.isNaN(costPrice) && styles.inputBad]}
+              value={costText}
+              onChangeText={(t) => setCostText(t.replace(/[^0-9.]/g, ''))}
+              placeholder="Optional"
+              placeholderTextColor={colors.slate}
+              keyboardType="decimal-pad"
+              maxLength={8}
+            />
+            <Text style={styles.fieldHint}>
+              {margin != null ? `${margin >= 0 ? 'Profit' : 'Loss'} ${formatRupees(Math.abs(margin))} a piece` : 'Only you see this, for the profit.'}
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       {error ? (
         <View style={styles.errorRow}>
@@ -1429,6 +1564,26 @@ const styles = StyleSheet.create({
     backgroundColor: colors.indigoPale,
   },
   tipIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  saleCard: { backgroundColor: '#F3EEFF' },
+  saleCardTitle: { ...typography.body, fontSize: 14, fontWeight: '800', color: '#5B21B6' },
+  saleCardText: { ...typography.caption, fontSize: 12.5, color: '#6D28D9', letterSpacing: 0 },
+  saleCardGo: { ...typography.label, fontWeight: '800', color: '#7C3AED' },
+  saleBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: '#F3EEFF' },
+  saleBandTitle: { ...typography.body, fontSize: 13.5, fontWeight: '800', color: '#5B21B6' },
+  saleBandText: { ...typography.caption, fontSize: 12.5, color: '#6D28D9', letterSpacing: 0 },
+  saleToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    padding: spacing.sm + 4,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  saleToggleOn: { borderColor: '#C4B5FD', backgroundColor: '#F8F5FF' },
+  saleToggleTitle: { ...typography.body, fontSize: 14, fontWeight: '800', color: colors.ink },
+  priceRow: { flexDirection: 'row', gap: spacing.sm + 2 },
   tipText: { ...typography.body, flex: 1, fontSize: 13, color: colors.indigo },
   howCard: {
     marginHorizontal: spacing.md,

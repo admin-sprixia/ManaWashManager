@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { expenseRepo, jobRepo, opsRepo, type DbClient } from '@mana/db';
+import { expenseRepo, jobRepo, opsRepo, productRepo, type DbClient } from '@mana/db';
 import {
   cashDifference,
   closeNeedsNote,
@@ -118,7 +118,7 @@ async function doorstepSummary(db: DbClient, date: string, from: Date, to: Date)
 async function daySummary(db: DbClient, date: string) {
   const from = parseIstDateOnly(date)!;
   const to = endOfIstDay(from);
-  const [row, cashIn, cashOut, previous, earlier, doorstep, payments] = await Promise.all([
+  const [row, cashIn, cashOut, previous, earlier, doorstep, payments, products] = await Promise.all([
     opsRepo.findCashDay(db, date),
     jobRepo.cashCollected(db, from, to),
     expenseRepo.cashTotal(db, from, to),
@@ -126,11 +126,13 @@ async function daySummary(db: DbClient, date: string) {
     opsRepo.listEarlierCloses(db, date),
     doorstepSummary(db, date, from, to),
     jobRepo.paymentBreakdown(db, from, to),
+    productRepo.moneyTaken(db, from, to),
   ]);
   const openingFloat = row?.openingFloat ?? 0;
   const expectedNow = expectedCash({
     openingFloat,
     cashIn: cashIn.total,
+    productCash: products.cash,
     handedIn: doorstep.handedIn,
     cashExpenses: cashOut.total,
   });
@@ -150,6 +152,8 @@ async function daySummary(db: DbClient, date: string) {
     cashJobs: cashIn.count,
     /** The day's shop washes by how they were paid: Cash, UPI + Cash, UPI (owner only). */
     payments,
+    /** Product sales at the counter (owner only): their cash is in the box, kept apart from washes. */
+    products,
     cashExpenses: cashOut.total,
     cashExpenseCount: cashOut.count,
     doorstep,
@@ -196,6 +200,7 @@ function forRole(s: DaySummary, role: UserRole) {
     difference: null,
     cashIn: null,
     payments: null,
+    products: null,
     changedSinceClose: 0,
     earlierCloses: s.earlierCloses.map((e) => ({ ...e, expected: null, difference: null })),
   };

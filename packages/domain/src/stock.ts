@@ -15,10 +15,10 @@ export const STOCK_UNIT_LABEL: Record<StockUnit, string> = {
 };
 
 /**
- * What changed a balance: bought (in), used up, a physical count, an expense or gift voided, or
- * handed to a customer as a welcome gift.
+ * What changed a balance: bought (in), used up, a physical count, an expense or gift voided,
+ * handed to a customer as a welcome gift, sold at the counter, or a sale voided (back on the shelf).
  */
-export type StockMoveKind = 'in' | 'use' | 'count' | 'void' | 'gift';
+export type StockMoveKind = 'in' | 'use' | 'count' | 'void' | 'gift' | 'sale' | 'sale_void';
 
 /** Expense categories whose purchases can go into stock. */
 export const STOCK_CATEGORIES: readonly ExpenseCategory[] = ['chemicals', 'maintenance', 'other'];

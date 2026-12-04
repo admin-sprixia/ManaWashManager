@@ -1,7 +1,7 @@
 /**
  * Daily cash close. The drawer should hold the morning float plus every cash payment taken at
- * the shop that day, plus doorstep cash handed in that day, minus every expense paid out of it
- * in cash. Anything else is a difference the closer has to explain.
+ * the shop that day (washes and products), plus doorstep cash handed in that day, minus every
+ * expense paid out of it in cash. Anything else is a difference the closer has to explain.
  *
  * Doorstep cash is collected away from the shop, so it isn't in the box until the team member
  * hands it over. Until then it is theirs to account for: what they collected, less what they
@@ -18,10 +18,12 @@ export interface CashDayTotals {
   /** Doorstep cash that reached the box (what was actually received at handovers). */
   handedIn: number;
   cashExpenses: number;
+  /** Cash from product sales at the counter (kept apart from washes in reports). */
+  productCash?: number;
 }
 
-export function expectedCash({ openingFloat, cashIn, handedIn, cashExpenses }: CashDayTotals): number {
-  return openingFloat + cashIn + handedIn - cashExpenses;
+export function expectedCash({ openingFloat, cashIn, handedIn, cashExpenses, productCash = 0 }: CashDayTotals): number {
+  return openingFloat + cashIn + productCash + handedIn - cashExpenses;
 }
 
 /**

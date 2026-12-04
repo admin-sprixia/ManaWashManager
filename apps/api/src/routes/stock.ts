@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isUniqueClash, rewardRepo, stockRepo } from '@mana/db';
 import {
   EXPENSE_UNITS,
+  MAX_PRODUCT_PRICE_PAISE,
   MAX_STOCK_QUANTITY,
   STOCK_NAME_MAX,
   STOCK_UNITS,
@@ -12,6 +13,7 @@ import {
   toStockQuantity,
   type ExpenseUnit,
   type StockUnit,
+  type UserRole,
 } from '@mana/domain';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { startOfIstDaysAgo } from '../lib/istDate';
@@ -21,18 +23,34 @@ const idSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, 'Invalid id');
 const itemParamSchema = z.object({ id: z.string().min(1) });
 const quantitySchema = z.number().min(0).max(MAX_STOCK_QUANTITY, 'That number looks too large');
 
+const priceSchema = z.number().int().min(0).max(MAX_PRODUCT_PRICE_PAISE, 'That price looks too large');
+
+/** Selling at the counter: a price for customers and what one piece cost (paise; null = not set). */
+const saleFields = {
+  forSale: z.boolean().optional(),
+  salePrice: priceSchema.nullable().optional(),
+  costPrice: priceSchema.nullable().optional(),
+};
+
 const createItemSchema = z.object({
   name: z.string().trim().min(2, 'Add a name').max(STOCK_NAME_MAX),
   unit: z.enum(STOCK_UNITS as [StockUnit, ...StockUnit[]]),
   lowAt: quantitySchema.nullable().optional(),
   /** What's on the shelf right now, in `unit`. */
   opening: quantitySchema.optional(),
+  ...saleFields,
 });
 
 const updateItemSchema = z.object({
   name: z.string().trim().min(2, 'Add a name').max(STOCK_NAME_MAX).optional(),
   lowAt: quantitySchema.nullable().optional(),
+  ...saleFields,
 });
+
+const piecesOnly = {
+  error: 'pieces_only' as const,
+  message: 'Only items counted in pieces can be sold.',
+};
 
 const moveSchema = z.object({
   id: idSchema,
@@ -48,6 +66,11 @@ function withLevel<T extends { balance: number; lowAt: number | null }>(item: T)
   return { ...item, level: stockLevel(item.balance, item.lowAt) };
 }
 
+/** What a piece cost is the owner's only; everyone else sees the selling price. */
+function forRole<T extends { costPrice: number | null }>(item: T, role: UserRole): T {
+  return role === 'owner' ? item : { ...item, costPrice: null };
+}
+
 // Everyone sees stock and logs what they use; setting items up, adding without a bill and
 // correcting a count are the owner's.
 export const stockRoutes = new Hono<{ Bindings: Env }>()
@@ -59,8 +82,9 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
       stockRepo.usedSince(db, startOfIstDaysAgo(6)),
       rewardRepo.owedByItem(db),
     ]);
+    const role = c.get('session').role;
     const rows = items.map((i) => ({
-      ...withLevel(i),
+      ...withLevel(forRole(i, role)),
       usedWeek: used.get(i.id) ?? 0,
       // Welcome gifts waiting for this item: customers, and how much they need in all.
       giftsOwed: owed.get(i.id)?.count ?? 0,
@@ -76,6 +100,7 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
     const db = c.get('db');
     const session = c.get('session');
     const duplicate = { error: 'duplicate' as const, message: `“${body.name}” is already in stock.` };
+    if (body.forSale && body.unit !== 'pcs') return c.json(piecesOnly, 400);
     if (await stockRepo.findByName(db, body.name)) return c.json(duplicate, 409);
     let item;
     try {
@@ -84,6 +109,9 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
         unit: body.unit,
         lowAt: body.lowAt ?? null,
         createdByUserId: session.sub,
+        forSale: body.forSale ?? false,
+        salePrice: body.salePrice ?? null,
+        costPrice: body.costPrice ?? null,
       });
     } catch (e) {
       // Added from another phone at the same moment.
@@ -113,6 +141,7 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
       const db = c.get('db');
       const item = await stockRepo.findById(db, id);
       if (!item || !item.active) return c.json({ error: 'not_found' as const }, 404);
+      if (body.forSale && item.unit !== 'pcs') return c.json(piecesOnly, 400);
       if (body.name) {
         const clash = await stockRepo.findByName(db, body.name);
         if (clash && clash.id !== id) {
@@ -149,7 +178,7 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
     const item = await stockRepo.findById(db, id);
     if (!item) return c.json({ error: 'not_found' as const }, 404);
     const moves = await stockRepo.moves(db, id);
-    return c.json({ item: withLevel(item), moves });
+    return c.json({ item: withLevel(forRole(item, c.get('session').role)), moves });
   })
   .post('/moves', zValidator('json', moveSchema), async (c) => {
     const body = c.req.valid('json');

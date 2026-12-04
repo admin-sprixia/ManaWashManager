@@ -8,6 +8,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.14] - 2026-12-04
+
+### Added
+
+- **Products for sale.** Stock items counted in pieces can be sold at the counter under their own
+  brand names (fuel additives, chain care, fresheners, cloths). In Inventory, the owner opens an
+  item → Edit → “Sell to customers” and sets the selling price and, if they like, what one piece
+  cost. A product with no price shows in the list but can't be sold until it has one.
+- **Sell products** (More → Sell products, or the card in Inventory). Anyone on the team adds
+  products to the bill, takes cash, UPI or UPI + Cash, and the pieces come off the shelf. Works
+  offline like every other entry. A price the owner changed while the bill was open is refused,
+  so a customer is never charged differently from what they were told.
+- **Product money kept apart from washes.** Sales are their own records, never wash bills. The
+  owner sees product sales, cash and UPI, and the profit per product and per sale for today, the
+  last 7 days or this month, and a Products sold section in Reports. Staff see today's sales only,
+  never what a piece cost or the profit. Product cash counts in what the cash drawer should hold
+  (shown as its own “Products” figure to the owner; staff still count blind).
+- **Void a product sale** (owner, with a reason): the pieces go back on the shelf and the money
+  comes off the totals.
+- Low-stock alerts work for products as for everything else, and “lasts about” counts sales.
+  Needs migration `0007_products`.
+
 ## [1.0.13] - 2026-11-26
 
 ### Added

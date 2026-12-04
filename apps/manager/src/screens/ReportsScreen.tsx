@@ -84,6 +84,17 @@ interface Stats {
   to?: string;
 }
 
+/** Product sales for the period, kept apart from washes (the API's /products/sales summary). */
+interface ProductsSummary {
+  count: number;
+  pieces: number;
+  total: number;
+  cash: number;
+  upi: number;
+  profit: number | null;
+  uncostedRevenue: number | null;
+}
+
 interface RewardsReport {
   freeWashes: number;
   freeValue: number;
@@ -134,9 +145,10 @@ function pct(part: number, total: number): number {
 
 export function ReportsScreen({ navigation }: ReportsScreenProps) {
   const { user } = useAuth();
-  const { rewardsOn, info } = useShop();
+  const { rewardsOn, info, stock } = useShop();
   const shopName = info?.name?.trim() || 'Your shop';
   const [rewardsReport, setRewardsReport] = useState<RewardsReport | null>(null);
+  const [productsReport, setProductsReport] = useState<ProductsSummary | null>(null);
   const [range, setRange] = useState<Range>('today');
   const [periodOpen, setPeriodOpen] = useState(false);
   const [customFrom, setCustomFrom] = useState(todayIso());
@@ -176,8 +188,13 @@ export function ReportsScreen({ navigation }: ReportsScreenProps) {
         .$get({ query })
         .then(async (r) => (r.ok ? ((await r.json()) as RewardsReport) : null))
         .catch(() => null);
-      const [res, rewardsBody] = await Promise.all([api.jobs.stats.$get({ query }), rewardsCall]);
+      const productsCall = api.products.sales
+        .$get({ query })
+        .then(async (r) => (r.ok ? ((await r.json()).summary as ProductsSummary) : null))
+        .catch(() => null);
+      const [res, rewardsBody, productsBody] = await Promise.all([api.jobs.stats.$get({ query }), rewardsCall, productsCall]);
       setRewardsReport(rewardsBody);
+      setProductsReport(productsBody);
       if (res.status === 403) {
         setForbidden(true);
         setStats(null);
@@ -664,6 +681,44 @@ export function ReportsScreen({ navigation }: ReportsScreenProps) {
                 last
               />
             </View>
+
+            {productsReport && (productsReport.count > 0 || stock.some((s) => s.forSale)) ? (
+              <>
+                <View style={styles.sectionHead}>
+                  <Text style={styles.sectionTitle}>Products sold</Text>
+                  <Pressable onPress={() => navigation.navigate('Products')} hitSlop={8} accessibilityRole="button">
+                    <Text style={styles.cardLink}>Details ›</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.band}>
+                  <DetailRow
+                    icon={<IconTag size={16} color="#7C3AED" />}
+                    tint="#F3EEFF"
+                    label={`Sales · ${productsReport.pieces} piece${productsReport.pieces === 1 ? '' : 's'}`}
+                    value={formatRupees(productsReport.total)}
+                  />
+                  <DetailRow
+                    icon={<IconTag size={16} color={colors.tealDeep} />}
+                    tint="#CCFBF1"
+                    label="Profit"
+                    value={productsReport.profit != null && productsReport.total > (productsReport.uncostedRevenue ?? 0) ? formatRupees(productsReport.profit) : '—'}
+                  />
+                  <DetailRow
+                    icon={<IconTag size={16} color={colors.slateDeep} />}
+                    tint="#F1F5F9"
+                    label="Cash · UPI"
+                    value={`${formatRupees(productsReport.cash)} · ${formatRupees(productsReport.upi)}`}
+                    last
+                  />
+                  <Text style={styles.cardFoot}>
+                    Not part of the wash figures above. Product cash is counted in the cash drawer.
+                    {productsReport.uncostedRevenue
+                      ? ` ${formatRupees(productsReport.uncostedRevenue)} of sales has no cost set, so it’s left out of the profit.`
+                      : ''}
+                  </Text>
+                </View>
+              </>
+            ) : null}
 
             {rewardsReport &&
             (rewardsOn ||

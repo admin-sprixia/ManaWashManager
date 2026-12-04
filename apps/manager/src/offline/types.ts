@@ -190,6 +190,17 @@ export interface StockMovePayload {
   note?: string;
 }
 
+/** A counter sale of products. Prices are what the phone showed (the server refuses changed ones). */
+export interface ProductSalePayload {
+  id: string;
+  lines: { itemId: string; quantity: number; unitPrice: number }[];
+  paymentMethod: 'cash' | 'upi' | 'split';
+  /** Split only: the cash part, in paise. */
+  cashAmount?: number | null;
+  note?: string;
+  occurredAt: string;
+}
+
 export interface PhotoPayload {
   id: string;
   jobId: string;
@@ -227,6 +238,12 @@ export type OutboxOp =
   | { kind: 'photo.upload'; payload: PhotoPayload }
   | { kind: 'expense.create'; payload: ExpensePayload }
   | { kind: 'stock.move'; payload: StockMovePayload; meta: { itemName: string } }
+  | {
+      kind: 'product.sale';
+      payload: ProductSalePayload;
+      /** For the sync list and today's sales while it's still on this phone. */
+      meta: { label: string; total: number; names: Record<string, string> };
+    }
   | { kind: 'place.visit'; payload: PlaceVisitPayload; meta: { label: string; occurredAt: string } };
 
 /** A community wash-day record (washed / not found / missed), queued like any other change. */
@@ -258,7 +275,7 @@ export interface OutboxItem {
 
 export function opJobId(op: OutboxOp): string | null {
   if (op.kind === 'job.start') return op.payload.id;
-  if (op.kind === 'expense.create' || op.kind === 'stock.move' || op.kind === 'place.visit') return null;
+  if (op.kind === 'expense.create' || op.kind === 'stock.move' || op.kind === 'product.sale' || op.kind === 'place.visit') return null;
   return op.payload.jobId;
 }
 
@@ -282,6 +299,8 @@ export function describeOp(op: OutboxOp): string {
       return 'Expense entry';
     case 'stock.move':
       return `${op.payload.kind === 'use' ? 'Stock used' : op.payload.kind === 'count' ? 'Stock count' : 'Stock added'} · ${op.meta.itemName}`;
+    case 'product.sale':
+      return `Product sale · ${op.meta.label}`;
     case 'place.visit':
       return `Community wash · ${op.meta.label}`;
   }

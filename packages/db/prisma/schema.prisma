@@ -200,6 +200,8 @@ model User {
   loginCodes         LoginCode[]
   stockItems         StockItem[]       @relation("StockItemCreatedBy")
   stockMoves         StockMove[]       @relation("StockMoveCreatedBy")
+  productSales       ProductSale[]     @relation("ProductSaleSoldBy")
+  productSalesVoided ProductSale[]     @relation("ProductSaleVoidedBy")
   settingsUpdated    AppSetting[]      @relation("AppSettingUpdatedBy")
   remindersSent      VehicleReminder[] @relation("VehicleReminderRemindedBy")
   remindersDismissed VehicleReminder[] @relation("VehicleReminderDismissedBy")
@@ -867,9 +869,15 @@ model StockItem {
   createdByUserId String   @map("created_by_user_id")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
+  /// Sold at the counter (pieces only). Prices in paise; null = not set yet.
+  forSale         Boolean  @default(false) @map("for_sale")
+  salePrice       Int?     @map("sale_price")
+  /// What one piece cost — the owner's only.
+  costPrice       Int?     @map("cost_price")
 
-  createdBy   User            @relation("StockItemCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy   User              @relation("StockItemCreatedBy", fields: [createdByUserId], references: [id])
   moves       StockMove[]
+  saleLines   ProductSaleLine[]
   giftItem    RewardGiftItem?
   rewardGifts RewardGift[]
 
@@ -881,7 +889,7 @@ model StockMove {
   id              String   @id @default(uuid())
   shopId          String   @default("") @map("shop_id")
   itemId          String   @map("item_id")
-  kind            String // in | use | count | void | gift
+  kind            String // in | use | count | void | gift | sale | sale_void
   quantity        Float
   balanceAfter    Float    @map("balance_after")
   note            String?
@@ -899,16 +907,60 @@ model StockMove {
   @@map("stock_moves")
 }
 
+/// One counter sale of products, apart from wash bills. total = cashAmount + upiAmount (paise).
+/// Only voiding changes it.
+model ProductSale {
+  id             String    @id @default(uuid())
+  shopId         String    @default("") @map("shop_id")
+  total          Int
+  paymentMethod  String    @map("payment_method") // cash | upi | split
+  cashAmount     Int       @map("cash_amount")
+  upiAmount      Int       @map("upi_amount")
+  note           String?
+  soldByUserId   String    @map("sold_by_user_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  voidedAt       DateTime? @map("voided_at")
+  voidedByUserId String?   @map("voided_by_user_id")
+  voidReason     String?   @map("void_reason")
+
+  soldBy   User              @relation("ProductSaleSoldBy", fields: [soldByUserId], references: [id])
+  voidedBy User?             @relation("ProductSaleVoidedBy", fields: [voidedByUserId], references: [id])
+  lines    ProductSaleLine[]
+
+  @@index([shopId, createdAt])
+  @@map("product_sales")
+}
+
+/// What one sale sold, with the name, price and cost as they were at the time.
+model ProductSaleLine {
+  id        String @id @default(uuid())
+  shopId    String @default("") @map("shop_id")
+  saleId    String @map("sale_id")
+  itemId    String @map("item_id")
+  name      String
+  quantity  Int
+  unitPrice Int    @map("unit_price")
+  unitCost  Int?   @map("unit_cost")
+  lineTotal Int    @map("line_total")
+
+  sale ProductSale @relation(fields: [saleId], references: [id])
+  item StockItem   @relation(fields: [itemId], references: [id])
+
+  @@index([saleId])
+  @@index([itemId])
+  @@map("product_sale_lines")
+}
+
 /// Stamp card for one service: every `every` paid visits earn one free wash. Cards themselves
 /// aren't stored — see apps/api/schema.sql.
 model RewardRule {
-  serviceId       String   @id @map("service_id")
-  shopId          String   @default("") @map("shop_id")
+  serviceId       String    @id @map("service_id")
+  shopId          String    @default("") @map("shop_id")
   every           Int
-  active          Boolean  @default(true)
-  updatedByUserId String   @map("updated_by_user_id")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
+  active          Boolean   @default(true)
+  updatedByUserId String    @map("updated_by_user_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
   /// Set: this service fills that service's card (instead of a card of its own), `stamps` a wash.
   cardServiceId   String?   @map("card_service_id")
   stamps          Int       @default(1)

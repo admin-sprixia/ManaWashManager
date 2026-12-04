@@ -52,7 +52,7 @@ export function applyOutbox(jobs: BoardJob[], items: OutboxItem[]): BoardJob[] {
     }
 
     // Photos don't change the row; Job Detail shows their own upload state.
-    if (op.kind === 'expense.create' || op.kind === 'photo.upload' || op.kind === 'stock.move' || op.kind === 'place.visit') continue;
+    if (op.kind === 'expense.create' || op.kind === 'photo.upload' || op.kind === 'stock.move' || op.kind === 'product.sale' || op.kind === 'place.visit') continue;
     const job = byId.get(op.payload.jobId);
     if (!job) continue;
     if (item.state === 'failed') {

@@ -22,6 +22,7 @@ import { attendanceRoutes } from './routes/attendance';
 import { cashRoutes } from './routes/cash';
 import { photoRoutes } from './routes/photo';
 import { stockRoutes } from './routes/stock';
+import { productRoutes } from './routes/product';
 import { rewardRoutes } from './routes/reward';
 import { serviceAreaRoutes } from './routes/serviceArea';
 import { businessRoutes } from './routes/business';
@@ -110,6 +111,7 @@ const routes = app
   .route('/cash', cashRoutes)
   .route('/photos', photoRoutes)
   .route('/stock', stockRoutes)
+  .route('/products', productRoutes)
   .route('/rewards', rewardRoutes)
   .route('/service-area', serviceAreaRoutes)
   .route('/business', businessRoutes)

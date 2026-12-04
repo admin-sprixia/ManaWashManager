@@ -28,6 +28,9 @@ export const stockRepo = {
       unit: StockUnit;
       lowAt: number | null;
       createdByUserId: string;
+      forSale?: boolean;
+      salePrice?: number | null;
+      costPrice?: number | null;
     },
   ) {
     return db.stockItem.create({
@@ -38,11 +41,24 @@ export const stockRepo = {
         unit: data.unit,
         lowAt: data.lowAt,
         createdByUserId: data.createdByUserId,
+        forSale: data.forSale ?? false,
+        salePrice: data.salePrice ?? null,
+        costPrice: data.costPrice ?? null,
       },
     });
   },
 
-  async update(db: DbClient, id: string, data: { name?: string; lowAt?: number | null }) {
+  async update(
+    db: DbClient,
+    id: string,
+    data: {
+      name?: string;
+      lowAt?: number | null;
+      forSale?: boolean;
+      salePrice?: number | null;
+      costPrice?: number | null;
+    },
+  ) {
     return db.stockItem.update({
       where: { id },
       data: {
@@ -50,6 +66,9 @@ export const stockRepo = {
           ? { name: data.name.trim().replace(/\s+/g, ' '), nameKey: stockKey(data.name) }
           : {}),
         ...(data.lowAt !== undefined ? { lowAt: data.lowAt } : {}),
+        ...(data.forSale !== undefined ? { forSale: data.forSale } : {}),
+        ...(data.salePrice !== undefined ? { salePrice: data.salePrice } : {}),
+        ...(data.costPrice !== undefined ? { costPrice: data.costPrice } : {}),
         updatedAt: new Date(),
       },
     });
@@ -145,7 +164,7 @@ export const stockRepo = {
     data: {
       id: string;
       itemId: string;
-      kind: 'use' | 'void';
+      kind: 'use' | 'void' | 'sale';
       quantity: number;
       note: string | null;
       expenseId?: string | null;
@@ -192,11 +211,14 @@ export const stockRepo = {
     return db.stockMove.findMany({ where: { expenseId } });
   },
 
-  /** Total used per item since `from` (positive numbers), for "used this week". */
+  /**
+   * Total gone per item since `from` (positive numbers), for "used this week" and how long the
+   * shelf lasts: used, plus sold less sales voided.
+   */
   async usedSince(db: DbClient, from: Date): Promise<Map<string, number>> {
     const rows = await db.stockMove.groupBy({
       by: ['itemId'],
-      where: { kind: 'use', createdAt: { gte: from } },
+      where: { kind: { in: ['use', 'sale', 'sale_void'] }, createdAt: { gte: from } },
       _sum: { quantity: true },
     });
     return new Map(rows.map((r) => [r.itemId, roundStock(-(r._sum.quantity ?? 0))]));

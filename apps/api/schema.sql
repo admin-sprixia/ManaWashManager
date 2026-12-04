@@ -651,6 +651,11 @@ CREATE TABLE stock_items (
   created_by_user_id TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  -- Products sold at the counter under their own brand (pieces only). Prices in paise; NULL =
+  -- not set yet (can't be sold until it is). cost_price is what one piece cost: the owner's only.
+  for_sale INTEGER NOT NULL DEFAULT 0,
+  sale_price INTEGER CHECK (sale_price IS NULL OR sale_price BETWEEN 0 AND 10000000),
+  cost_price INTEGER CHECK (cost_price IS NULL OR cost_price BETWEEN 0 AND 10000000),
   UNIQUE (shop_id, id),
   FOREIGN KEY (shop_id, created_by_user_id) REFERENCES users(shop_id, id)
 );
@@ -670,13 +675,13 @@ CREATE TABLE expense_edits (
 );
 
 -- Every change to a balance, append-only: bought (from an expense or by hand), used, counted,
--- handed to a customer as a welcome gift, or reversed when its expense or gift was voided.
--- `quantity` is signed, in the item's unit.
+-- handed to a customer as a welcome gift, sold at the counter, or reversed when its expense,
+-- gift or sale was voided. `quantity` is signed, in the item's unit.
 CREATE TABLE stock_moves (
   id TEXT PRIMARY KEY,               -- client-generated, so a replayed offline entry is idempotent
   shop_id TEXT NOT NULL REFERENCES shops(id),
   item_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('in', 'use', 'count', 'void', 'gift')),
+  kind TEXT NOT NULL CHECK (kind IN ('in', 'use', 'count', 'void', 'gift', 'sale', 'sale_void')),
   quantity REAL NOT NULL,
   balance_after REAL NOT NULL,
   note TEXT,
@@ -686,6 +691,44 @@ CREATE TABLE stock_moves (
   FOREIGN KEY (shop_id, item_id) REFERENCES stock_items(shop_id, id),
   FOREIGN KEY (shop_id, expense_id) REFERENCES expenses(shop_id, id),
   FOREIGN KEY (shop_id, created_by_user_id) REFERENCES users(shop_id, id)
+);
+
+-- One counter sale of products. Amounts in paise: total = cash_amount + upi_amount (a split sale
+-- has both). id is made on the phone, so a sale saved offline and sent twice is one sale.
+-- Only voiding changes a sale: the amounts, lines and who sold it never change.
+CREATE TABLE product_sales (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  total INTEGER NOT NULL CHECK (total >= 0),
+  payment_method TEXT NOT NULL CHECK (payment_method IN ('cash', 'upi', 'split')),
+  cash_amount INTEGER NOT NULL CHECK (cash_amount >= 0),
+  upi_amount INTEGER NOT NULL CHECK (upi_amount >= 0),
+  note TEXT,
+  sold_by_user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  voided_at TEXT,
+  voided_by_user_id TEXT,
+  void_reason TEXT,
+  UNIQUE (shop_id, id),
+  CHECK (cash_amount + upi_amount = total),
+  FOREIGN KEY (shop_id, sold_by_user_id) REFERENCES users(shop_id, id),
+  FOREIGN KEY (shop_id, voided_by_user_id) REFERENCES users(shop_id, id)
+);
+
+-- What was sold: name, price and (owner-only) cost as they were at the sale, so changing a price
+-- later never rewrites old sales. Pieces only.
+CREATE TABLE product_sale_lines (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  sale_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 1000),
+  unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+  unit_cost INTEGER CHECK (unit_cost IS NULL OR unit_cost >= 0),
+  line_total INTEGER NOT NULL CHECK (line_total = quantity * unit_price),
+  FOREIGN KEY (shop_id, sale_id) REFERENCES product_sales(shop_id, id),
+  FOREIGN KEY (shop_id, item_id) REFERENCES stock_items(shop_id, id)
 );
 
 -- Rewards (Pro). Stamp cards: one row per service the owner put on a card. A car's stamps are
@@ -1446,6 +1489,28 @@ BEGIN
   SELECT RAISE(ABORT, 'stock_moves_append_only');
 END;
 
+CREATE TRIGGER trg_product_sales_no_update
+BEFORE UPDATE OF id, shop_id, total, payment_method, cash_amount, upi_amount, sold_by_user_id, created_at
+ON product_sales
+BEGIN
+  SELECT RAISE(ABORT, 'product_sales_append_only');
+END;
+
+CREATE TRIGGER trg_product_sales_no_delete BEFORE DELETE ON product_sales
+BEGIN
+  SELECT RAISE(ABORT, 'product_sales_append_only');
+END;
+
+CREATE TRIGGER trg_product_sale_lines_no_update BEFORE UPDATE ON product_sale_lines
+BEGIN
+  SELECT RAISE(ABORT, 'product_sale_lines_append_only');
+END;
+
+CREATE TRIGGER trg_product_sale_lines_no_delete BEFORE DELETE ON product_sale_lines
+BEGIN
+  SELECT RAISE(ABORT, 'product_sale_lines_append_only');
+END;
+
 CREATE INDEX idx_vehicle_types_shop ON vehicle_types(shop_id);
 CREATE INDEX idx_services_shop ON services(shop_id);
 CREATE INDEX idx_jobs_shop_status ON jobs(shop_id, status);
@@ -1463,6 +1528,9 @@ CREATE UNIQUE INDEX idx_stock_items_name_live ON stock_items(shop_id, name_key) 
 CREATE INDEX idx_stock_moves_item_created ON stock_moves(item_id, created_at);
 CREATE INDEX idx_stock_moves_shop_kind_created ON stock_moves(shop_id, kind, created_at);
 CREATE INDEX idx_stock_moves_expense ON stock_moves(expense_id);
+CREATE INDEX idx_product_sales_shop_created ON product_sales(shop_id, created_at);
+CREATE INDEX idx_product_sale_lines_sale ON product_sale_lines(sale_id);
+CREATE INDEX idx_product_sale_lines_item ON product_sale_lines(item_id);
 CREATE INDEX idx_reward_rules_shop ON reward_rules(shop_id);
 CREATE INDEX idx_reward_claims_job ON reward_claims(job_id);
 CREATE INDEX idx_reward_claims_shop_created ON reward_claims(shop_id, created_at);

@@ -71,6 +71,10 @@ export interface StockItemView {
   /** Customers waiting for this item as a welcome gift, and how much they need in all. */
   giftsOwed: number;
   giftsOwedQuantity: number;
+  /** Sold at the counter; prices in paise (null = not set). costPrice is sent to the owner only. */
+  forSale: boolean;
+  salePrice: number | null;
+  costPrice: number | null;
   /** Set on the phone when a use / count on this item hasn't synced yet. */
   pending?: boolean;
 }
@@ -107,12 +111,23 @@ function withPendingMoves(items: StockItemView[], outbox: OutboxItem[]): StockIt
   const moves = outbox.flatMap((i) =>
     i.op.kind === 'stock.move' && i.state === 'pending' ? [i.op.payload] : [],
   );
-  if (moves.length === 0) return items;
+  // Pieces sold on this phone that haven't synced: off the shelf already.
+  const sold = new Map<string, number>();
+  for (const i of outbox) {
+    if (i.op.kind !== 'product.sale' || i.state !== 'pending') continue;
+    for (const l of i.op.payload.lines) sold.set(l.itemId, (sold.get(l.itemId) ?? 0) + l.quantity);
+  }
+  if (moves.length === 0 && sold.size === 0) return items;
   return items.map((item) => {
     const mine = moves.filter((m) => m.itemId === item.id);
-    if (mine.length === 0) return item;
+    const soldHere = sold.get(item.id) ?? 0;
+    if (mine.length === 0 && soldHere === 0) return item;
     let balance = item.balance;
     let usedWeek = item.usedWeek;
+    if (soldHere > 0) {
+      balance = Math.max(0, balance - soldHere);
+      usedWeek += soldHere;
+    }
     for (const m of mine) {
       const q = toStockQuantity(m.quantity, m.unit, item.unit);
       if (q == null) continue;
@@ -178,7 +193,17 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setSnapshot(saved ? { ...EMPTY, ...saved } : EMPTY);
     });
     void readCache<StockItemView[]>(CacheKeys.stock).then((saved) =>
-      setServerStock((saved ?? []).map((s) => ({ ...s, giftsOwed: s.giftsOwed ?? 0, giftsOwedQuantity: s.giftsOwedQuantity ?? 0 }))),
+      setServerStock(
+        (saved ?? []).map((s) => ({
+          ...s,
+          giftsOwed: s.giftsOwed ?? 0,
+          giftsOwedQuantity: s.giftsOwedQuantity ?? 0,
+          // Cached by builds before products were sold.
+          forSale: s.forSale ?? false,
+          salePrice: s.salePrice ?? null,
+          costPrice: s.costPrice ?? null,
+        })),
+      ),
     );
     void readCache<RewardSettings>(CacheKeys.rewards).then((saved) => setRewardsState(saved));
   }, [userId]);
@@ -226,6 +251,9 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         usedWeek: i.usedWeek,
         giftsOwed: i.giftsOwed,
         giftsOwedQuantity: i.giftsOwedQuantity,
+        forSale: i.forSale,
+        salePrice: i.salePrice,
+        costPrice: i.costPrice,
       }));
       setServerStock(next);
       void writeCache(CacheKeys.stock, next);

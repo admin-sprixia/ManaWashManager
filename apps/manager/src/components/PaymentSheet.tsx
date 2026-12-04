@@ -1,12 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import {
-  MAX_ROUND_OFF,
-  MIN_REASON_LENGTH,
-  PAYMENT_METHOD_LABEL,
-  splitCombinedPayment,
-  type PaymentMethod,
-} from '@mana/domain';
+import { MAX_ROUND_OFF, MIN_REASON_LENGTH, PAYMENT_METHOD_LABEL, type PaymentMethod } from '@mana/domain';
 import {
   colors,
   radius,
@@ -15,18 +9,12 @@ import {
   BottomSheet,
   Button,
   IconCash,
-  IconChevronDown,
   IconRupee,
-  IconTag,
   IconUpi,
   IconWallet,
 } from '@mana/ui';
 import { formatRupees } from '../utils/format';
-import { newId } from '../utils/id';
-import { useAuth } from '../api/auth';
-import { useSync } from '../offline/SyncProvider';
 import { ManaPayCard } from './ManaPayCard';
-import { PRODUCT_PURPLE, PRODUCT_PURPLE_DEEP, PRODUCT_PURPLE_PALE, ProductRow, sellable, useProductCart } from './ProductPicker';
 
 /** How a bill is paid: one method, or split (cash part plus the rest by UPI), and any cash kept. */
 export interface PaymentChoice {
@@ -54,14 +42,6 @@ interface PaymentSheetProps {
   onConfirm: (choice: PaymentChoice, reason?: string) => Promise<string | null>;
   /** Correction mode: how it's on record now, and a reason is required. */
   current?: PaymentChoice | null;
-  /**
-   * Offer "+ Add products": products the customer buys with the wash are paid in the same
-   * payment but saved as their own product sale (kept apart from wash money). Shop washes only —
-   * product cash belongs in the shop's drawer.
-   */
-  withProducts?: boolean;
-  /** Saved on the product sale, e.g. "With wash · AP 39 AB 1234". */
-  productNote?: string;
 }
 
 /** Whole rupees typed in a box → paise (null when empty or not a number). */
@@ -75,26 +55,8 @@ function paiseOf(text: string): number | null {
  * cash actually handed over can be entered when the customer gave more and wanted no change: the
  * extra is kept as a round-off and expected in the drawer. Also used for corrections.
  */
-export function PaymentSheet({
-  visible,
-  amount: washAmount,
-  subtitle,
-  onClose,
-  onConfirm,
-  current,
-  withProducts,
-  productNote,
-}: PaymentSheetProps) {
+export function PaymentSheet({ visible, amount, subtitle, onClose, onConfirm, current }: PaymentSheetProps) {
   const correcting = current !== undefined;
-  const { isOwner } = useAuth();
-  const { submit } = useSync();
-  const cart = useProductCart();
-  const offerProducts = Boolean(withProducts) && !correcting && cart.products.some(sellable);
-  const [productsOpen, setProductsOpen] = useState(false);
-  const productTotal = offerProducts ? cart.total : 0;
-  const withSale = productTotal > 0;
-  /** What the customer pays now: the wash, plus any products. */
-  const amount = washAmount + productTotal;
   const [tile, setTile] = useState<Tile>('cash');
   const [upiText, setUpiText] = useState('');
   const [receivedText, setReceivedText] = useState('');
@@ -113,17 +75,10 @@ export function PaymentSheet({
     setReason('');
     setError(null);
     setBusy(false);
-    setProductsOpen(false);
-    cart.clear();
     // Filled in once, when the sheet opens: the screen behind redraws (every minute, on sync),
     // and that must never wipe what's being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
-
-  // Card or credit isn't taken for products; picking products moves the bill to cash.
-  useEffect(() => {
-    if (withSale && tile === 'other') setTile('cash');
-  }, [withSale, tile]);
 
   const upiPart = tile === 'split' ? paiseOf(upiText) : null;
   const cashDue = tile === 'cash' ? amount : tile === 'split' ? amount - (upiPart ?? 0) : 0;
@@ -132,8 +87,6 @@ export function PaymentSheet({
   const extra = received != null ? received - cashDue : 0;
   const receivedOk = received == null || (received >= cashDue && extra <= MAX_ROUND_OFF);
   const reasonOk = !correcting || reason.trim().length >= MIN_REASON_LENGTH;
-  // A free wash with products has no wash cash to keep a round-off on.
-  const canKeepExtra = !withSale || washAmount > 0;
 
   const choice: PaymentChoice =
     tile === 'split'
@@ -150,64 +103,12 @@ export function PaymentSheet({
     ? `${formatRupees(upiPart)} UPI + ${formatRupees(cashDue)} cash`
     : TILES.find((t) => t.key === tile)!.label;
 
-  // Wash and products paid together: the one payment worked back into the wash's and the sale's.
-  const parts =
-    withSale && tile !== 'other'
-      ? splitCombinedPayment(washAmount, productTotal, tile, tile === 'split' ? cashDue : null)
-      : null;
-  const washChoice: PaymentChoice = parts
-    ? (() => {
-        const washCash = parts.wash.method === 'cash' ? washAmount : (parts.wash.cashAmount ?? 0);
-        return {
-          method: parts.wash.method,
-          cashAmount: parts.wash.cashAmount,
-          cashReceived: extra > 0 && washCash > 0 ? washCash + extra : null,
-        };
-      })()
-    : choice;
-  const combinedOk = !withSale || parts != null;
-
   const confirm = async () => {
     setBusy(true);
     setError(null);
-    let sold = 0;
-    if (withSale && parts) {
-      const lines = cart.lines;
-      const result = await submit({
-        kind: 'product.sale',
-        payload: {
-          id: newId(),
-          lines: lines.map((l) => ({ itemId: l.item.id, quantity: l.quantity, unitPrice: l.price })),
-          paymentMethod: parts.products.method,
-          cashAmount: parts.products.cashAmount,
-          note: productNote,
-          occurredAt: new Date().toISOString(),
-        },
-        meta: {
-          label: lines.map((l) => `${l.quantity} × ${l.item.name}`).join(', '),
-          total: productTotal,
-          names: Object.fromEntries(lines.map((l) => [l.item.id, l.item.name])),
-        },
-      });
-      if (result.status === 'rejected') {
-        setBusy(false);
-        setError(`Products not sold: ${result.message}`);
-        return;
-      }
-      // Sold (or saved to sync): never sold twice if the wash part needs another try.
-      sold = productTotal;
-      cart.clear();
-      setProductsOpen(false);
-    }
-    const message = await onConfirm(washChoice, correcting ? reason.trim() : undefined);
+    const message = await onConfirm(choice, correcting ? reason.trim() : undefined);
     setBusy(false);
-    if (message) {
-      setError(
-        sold > 0
-          ? `${message} The products (${formatRupees(sold)}) are already sold — collect only the wash now.`
-          : message,
-      );
-    }
+    if (message) setError(message);
   };
 
   return (
@@ -222,7 +123,7 @@ export function PaymentSheet({
           label={correcting ? `Change to ${label}` : `Collect ${formatRupees(amount)} · ${label}`}
           size="lg"
           loading={busy}
-          disabled={!splitOk || !receivedOk || !reasonOk || unchanged || !combinedOk}
+          disabled={!splitOk || !receivedOk || !reasonOk || unchanged}
           onPress={() => void confirm()}
         />
       }
@@ -231,79 +132,21 @@ export function PaymentSheet({
         <View style={styles.amountBand}>
           <Text style={styles.amountLabel}>Amount due</Text>
           <Text style={styles.amount}>{formatRupees(amount)}</Text>
-          {withSale ? (
-            <Text style={styles.amountSplit}>
-              Wash {formatRupees(washAmount)} + products {formatRupees(productTotal)}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      {offerProducts ? (
-        <View style={[styles.productsBox, (productsOpen || withSale) && styles.productsBoxOpen]}>
-          <Pressable
-            onPress={() => setProductsOpen((o) => !o)}
-            style={({ pressed }) => [styles.productsHead, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: productsOpen }}
-          >
-            <View style={styles.productsIcon}>
-              <IconTag size={16} color={PRODUCT_PURPLE} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.productsTitle}>
-                {withSale ? `Products · ${cart.pieces} piece${cart.pieces === 1 ? '' : 's'}` : '+ Add products'}
-              </Text>
-              <Text style={styles.productsHint} numberOfLines={1}>
-                {withSale
-                  ? cart.lines.map((l) => `${l.quantity} × ${l.item.name}`).join(', ')
-                  : 'Customer buying something too? Paid together, kept apart from the wash.'}
-              </Text>
-            </View>
-            {withSale ? <Text style={styles.productsTotal}>{formatRupees(productTotal)}</Text> : null}
-            <View style={productsOpen ? styles.chevronUp : undefined}>
-              <IconChevronDown size={18} color={PRODUCT_PURPLE} />
-            </View>
-          </Pressable>
-          {productsOpen ? (
-            <View style={styles.productsList}>
-              {cart.products
-                .filter((p) => sellable(p) || (cart.cart[p.id] ?? 0) > 0)
-                .map((item, i, list) => (
-                  <ProductRow
-                    key={item.id}
-                    item={item}
-                    quantity={cart.cart[item.id] ?? 0}
-                    onQty={(q) => cart.setQty(item, q)}
-                    isOwner={isOwner}
-                    last={i === list.length - 1}
-                    compact
-                  />
-                ))}
-            </View>
-          ) : null}
         </View>
       ) : null}
 
       <View style={styles.tiles}>
         {TILES.map(({ key, label: tileLabel, hint, Icon, accent, tint }) => {
           const on = tile === key;
-          const blocked = key === 'other' && withSale;
           return (
             <Pressable
               key={key}
-              disabled={blocked}
               onPress={() => {
                 setTile(key);
                 setError(null);
                 if (key !== 'cash' && key !== 'split') setShowReceived(false);
               }}
-              style={({ pressed }) => [
-                styles.tile,
-                on && { borderColor: accent, backgroundColor: tint },
-                blocked && styles.tileBlocked,
-                pressed && styles.pressed,
-              ]}
+              style={({ pressed }) => [styles.tile, on && { borderColor: accent, backgroundColor: tint }, pressed && styles.pressed]}
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}
               accessibilityLabel={tileLabel}
@@ -315,7 +158,7 @@ export function PaymentSheet({
                 {tileLabel}
               </Text>
               <Text style={styles.tileHint} numberOfLines={2}>
-                {blocked ? 'Not with products' : hint}
+                {hint}
               </Text>
             </Pressable>
           );
@@ -344,7 +187,7 @@ export function PaymentSheet({
         </View>
       ) : null}
 
-      {(tile === 'cash' || (tile === 'split' && splitOk)) && cashDue > 0 && canKeepExtra ? (
+      {(tile === 'cash' || (tile === 'split' && splitOk)) && cashDue > 0 ? (
         showReceived ? (
           <View style={styles.block}>
             <Text style={styles.fieldLabel}>Cash received (₹), no change given</Text>
@@ -414,32 +257,6 @@ const styles = StyleSheet.create({
   },
   amountLabel: { ...typography.caption, color: colors.slateDeep, textTransform: 'uppercase', letterSpacing: 0.8 },
   amount: { ...typography.display, color: colors.waterInk, fontSize: 38 },
-  amountSplit: { ...typography.caption, color: colors.slateDeep, letterSpacing: 0, fontSize: 12.5 },
-  flex: { flex: 1 },
-  productsBox: {
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: '#DDD6FE',
-    borderStyle: 'dashed',
-    backgroundColor: colors.white,
-    overflow: 'hidden',
-  },
-  productsBoxOpen: { borderStyle: 'solid', borderColor: '#C4B5FD', backgroundColor: '#FBF9FF' },
-  productsHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, padding: spacing.sm + 4 },
-  productsIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: PRODUCT_PURPLE_PALE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  productsTitle: { ...typography.bodyStrong, fontSize: 15, color: PRODUCT_PURPLE_DEEP },
-  productsHint: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
-  productsTotal: { ...typography.bodyStrong, fontSize: 16, color: PRODUCT_PURPLE_DEEP },
-  chevronUp: { transform: [{ rotate: '180deg' }] },
-  productsList: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#DDD6FE', backgroundColor: colors.white },
-  tileBlocked: { opacity: 0.45 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   tile: {
     flexBasis: '22%',

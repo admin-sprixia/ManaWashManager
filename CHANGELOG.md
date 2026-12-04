@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.17] - 2026-12-04
+
+### Changed
+
+- **Products stay fully separate from washes.** “+ Add products” is gone from the wash payment
+  sheet: products are sold only from **Sell** (the button on the home screen, or More → Sell
+  products), never on a customer's bill or WhatsApp message, and no sale is linked to a customer
+  or vehicle. Collecting a wash's payment is back to washes only.
+
 ## [1.0.16] - 2026-12-04
 
 ### Added

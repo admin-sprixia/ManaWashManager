@@ -348,8 +348,6 @@ export function JobBoardScreen({ navigation }: JobBoardScreenProps) {
         visible={payJob != null}
         amount={payJob?.total ?? 0}
         subtitle={payJob ? `${vehicleHeadline(payJob).title} · ${customerLine(payJob)}` : ''}
-        withProducts={payJob != null && payJob.deliveryMode !== 'doorstep'}
-        productNote={payJob ? `With wash · ${vehicleHeadline(payJob).title}` : undefined}
         onClose={() => setPayJob(null)}
         onConfirm={async (choice) => {
           if (!payJob) return null;

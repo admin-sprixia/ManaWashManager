@@ -705,8 +705,6 @@ export function JobDetailScreen({ navigation, route }: Props) {
         visible={sheet === 'pay'}
         amount={job.total}
         subtitle={`${headline.title} · ${customerLine(job)}`}
-        withProducts={job.deliveryMode !== 'doorstep'}
-        productNote={`With wash · ${headline.title}`}
         onClose={() => setSheet(null)}
         onConfirm={async (choice) => {
           const message = await actions.pay(job.id, choice);

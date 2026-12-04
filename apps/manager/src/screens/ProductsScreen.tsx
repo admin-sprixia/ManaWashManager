@@ -27,9 +27,6 @@ import {
   IconAlert,
   IconBox,
   IconCloudOff,
-  IconEdit,
-  IconMinus,
-  IconPlus,
   IconTag,
   IconTrash,
   colors,
@@ -44,6 +41,7 @@ import { useAuth } from '../api/auth';
 import { useSync } from '../offline/SyncProvider';
 import { useShop, type StockItemView } from '../offline/ShopProvider';
 import { newId } from '../utils/id';
+import { ProductRow, useProductCart } from '../components/ProductPicker';
 import { formatDateTime, formatRupees, parseRupees } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -110,11 +108,6 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-/** Whole pieces the books say are on the shelf. */
-function piecesLeft(item: StockItemView): number {
-  return Math.max(0, Math.floor(item.balance + 1e-6));
-}
-
 /**
  * Products sold at the counter under their own brand names. Anyone picks what the customer
  * takes and how they paid; the pieces come off the shelf and the money is kept apart from wash
@@ -124,24 +117,16 @@ function piecesLeft(item: StockItemView): number {
 export function ProductsScreen({ navigation }: Props) {
   const { isOwner } = useAuth();
   const { online, shopItems, version } = useSync();
-  const { stock, refreshStock } = useShop();
+  const { refreshStock } = useShop();
   const [range, setRange] = useState<Range>('today');
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const { products, cart, setQty, clear: clearCart, lines: cartLines, total: cartTotal, pieces: cartPieces } = useProductCart();
   const [checkout, setCheckout] = useState(false);
   const [viewing, setViewing] = useState<Sale | null>(null);
   const [pricing, setPricing] = useState<StockItemView | null>(null);
-
-  const products = useMemo(
-    () =>
-      stock
-        .filter((s) => s.forSale)
-        .sort((a, b) => Number(a.salePrice == null) - Number(b.salePrice == null) || a.name.localeCompare(b.name)),
-    [stock],
-  );
 
   const load = useCallback(async () => {
     try {
@@ -208,39 +193,6 @@ export function ProductsScreen({ navigation }: Props) {
 
   const serverIds = new Set((report?.sales ?? []).map((s) => s.id));
   const sales = [...pendingSales.filter((s) => !serverIds.has(s.id)), ...(report?.sales ?? [])];
-
-  const cartLines = products
-    .filter((p) => (cart[p.id] ?? 0) > 0 && p.salePrice != null)
-    .map((p) => ({ item: p, quantity: cart[p.id]!, price: p.salePrice! }));
-  const cartTotal = cartLines.reduce((n, l) => n + l.quantity * l.price, 0);
-  const cartPieces = cartLines.reduce((n, l) => n + l.quantity, 0);
-
-  const setQty = (item: StockItemView, next: number) => {
-    const max = piecesLeft(item);
-    const q = Math.max(0, Math.min(max, next));
-    setCart((c) => {
-      const out = { ...c };
-      if (q === 0) delete out[item.id];
-      else out[item.id] = q;
-      return out;
-    });
-  };
-
-  // Drop anything the shelf no longer holds (sold on another phone, a count).
-  useEffect(() => {
-    setCart((c) => {
-      let changed = false;
-      const out: Record<string, number> = {};
-      for (const [id, q] of Object.entries(c)) {
-        const item = products.find((p) => p.id === id);
-        const max = item && item.salePrice != null ? piecesLeft(item) : 0;
-        const keep = Math.min(q, max);
-        if (keep !== q) changed = true;
-        if (keep > 0) out[id] = keep;
-      }
-      return changed ? out : c;
-    });
-  }, [products]);
 
   const summary = report?.summary;
   const heroValue = isOwner ? formatRupees(summary?.total ?? 0) : plural(summary?.count ?? 0, 'sale');
@@ -325,101 +277,17 @@ export function ProductsScreen({ navigation }: Props) {
           </View>
         ) : (
           <View style={styles.band}>
-            {products.map((item, i) => {
-              const q = cart[item.id] ?? 0;
-              const left = piecesLeft(item);
-              const noPrice = item.salePrice == null;
-              const out = left === 0;
-              const low = !out && item.level === 'low';
-              return (
-                <View key={item.id} style={[styles.prodRow, i < products.length - 1 && styles.rowDivider]}>
-                  <View style={[styles.prodIcon, q > 0 && { backgroundColor: PURPLE }]}>
-                    <IconTag size={17} color={q > 0 ? colors.white : PURPLE} />
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={styles.prodName} numberOfLines={2}>
-                      {item.name}
-                    </Text>
-                    <View style={styles.prodMetaRow}>
-                      {isOwner ? (
-                        <Pressable
-                          onPress={() => setPricing(item)}
-                          hitSlop={8}
-                          style={({ pressed }) => [styles.priceEdit, pressed && styles.pressed]}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Change the price of ${item.name}`}
-                        >
-                          <Text style={[styles.prodPrice, noPrice && styles.prodNoPrice]}>
-                            {noPrice ? 'No price yet' : formatRupees(item.salePrice!)}
-                          </Text>
-                          <IconEdit size={12} color={noPrice ? colors.slate : PURPLE} />
-                        </Pressable>
-                      ) : (
-                        <Text style={[styles.prodPrice, noPrice && styles.prodNoPrice]}>
-                          {noPrice ? 'No price yet' : formatRupees(item.salePrice!)}
-                        </Text>
-                      )}
-                      <Text
-                        style={[
-                          styles.prodLeft,
-                          out && { color: colors.danger },
-                          low && { color: colors.amberDeep },
-                        ]}
-                      >
-                        {out ? 'Out of stock' : `${left} left${low ? ' · low' : ''}`}
-                        {item.pending ? ' · not synced' : ''}
-                      </Text>
-                    </View>
-                  </View>
-                  {noPrice && isOwner ? (
-                    <Pressable
-                      onPress={() => setPricing(item)}
-                      style={({ pressed }) => [styles.addChip, pressed && styles.pressed]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Set the price of ${item.name}`}
-                    >
-                      <IconEdit size={13} color={PURPLE} />
-                      <Text style={styles.addChipText}>Set price</Text>
-                    </Pressable>
-                  ) : noPrice || out ? (
-                    <Text style={styles.prodBlocked}>{noPrice ? '—' : 'Out'}</Text>
-                  ) : q === 0 ? (
-                    <Pressable
-                      onPress={() => setQty(item, 1)}
-                      style={({ pressed }) => [styles.addChip, pressed && styles.pressed]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Add ${item.name}`}
-                    >
-                      <IconPlus size={14} color={PURPLE} />
-                      <Text style={styles.addChipText}>Add</Text>
-                    </Pressable>
-                  ) : (
-                    <View style={styles.stepper}>
-                      <Pressable
-                        onPress={() => setQty(item, q - 1)}
-                        hitSlop={6}
-                        style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`One less ${item.name}`}
-                      >
-                        <IconMinus size={14} color={colors.white} />
-                      </Pressable>
-                      <Text style={styles.stepQty}>{q}</Text>
-                      <Pressable
-                        onPress={() => setQty(item, q + 1)}
-                        disabled={q >= left}
-                        hitSlop={6}
-                        style={({ pressed }) => [styles.stepBtn, q >= left && styles.stepBtnOff, pressed && styles.pressed]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`One more ${item.name}`}
-                      >
-                        <IconPlus size={14} color={colors.white} />
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-              );
-            })}
+            {products.map((item, i) => (
+              <ProductRow
+                key={item.id}
+                item={item}
+                quantity={cart[item.id] ?? 0}
+                onQty={(q) => setQty(item, q)}
+                isOwner={isOwner}
+                onSetPrice={() => setPricing(item)}
+                last={i === products.length - 1}
+              />
+            ))}
           </View>
         )}
 
@@ -538,7 +406,7 @@ export function ProductsScreen({ navigation }: Props) {
             <Text style={styles.cartCount}>{plural(cartPieces, 'piece')}</Text>
             <Text style={styles.cartTotal}>{formatRupees(cartTotal)}</Text>
           </View>
-          <Pressable onPress={() => setCart({})} hitSlop={8} style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}>
+          <Pressable onPress={clearCart} hitSlop={8} style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}>
             <Text style={styles.clearText}>Clear</Text>
           </Pressable>
           <Pressable
@@ -558,7 +426,7 @@ export function ProductsScreen({ navigation }: Props) {
         onClose={() => setCheckout(false)}
         onDone={() => {
           setCheckout(false);
-          setCart({});
+          clearCart();
           void load();
           void refreshStock();
         }}
@@ -1049,32 +917,7 @@ const styles = StyleSheet.create({
   band: { marginHorizontal: spacing.md, backgroundColor: colors.white, borderRadius: 20, overflow: 'hidden', ...CARD_SHADOW },
   rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
 
-  prodRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 4 },
-  prodIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: PURPLE_PALE, alignItems: 'center', justifyContent: 'center' },
-  prodName: { ...typography.body, fontSize: 14.5, fontWeight: '700', color: colors.ink },
-  prodMetaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 2 },
-  prodPrice: { ...typography.body, fontSize: 14, fontWeight: '800', color: PURPLE_DEEP },
-  prodNoPrice: { color: colors.slate, fontWeight: '600' },
-  prodLeft: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
-  priceEdit: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   bigInput: { height: 56, fontSize: 22, fontWeight: '800' },
-  prodBlocked: { ...typography.caption, fontSize: 12.5, color: colors.slate, fontWeight: '700', letterSpacing: 0 },
-  addChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    height: 34,
-    borderRadius: radius.pill,
-    backgroundColor: PURPLE_PALE,
-    borderWidth: 1,
-    borderColor: '#DDD6FE',
-  },
-  addChipText: { ...typography.label, fontWeight: '800', color: PURPLE },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: PURPLE, alignItems: 'center', justifyContent: 'center' },
-  stepBtnOff: { backgroundColor: '#C4B5FD' },
-  stepQty: { ...typography.body, fontSize: 16, fontWeight: '800', color: colors.ink, minWidth: 20, textAlign: 'center' },
 
   tipCard: {
     flexDirection: 'row',

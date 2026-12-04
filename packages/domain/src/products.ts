@@ -93,3 +93,52 @@ export function saleMoney(lines: readonly SaleLineLike[]): SaleMoney {
 export function unitMargin(salePrice: number | null, costPrice: number | null): number | null {
   return salePrice == null || costPrice == null ? null : salePrice - costPrice;
 }
+
+/** How the wash part of a combined bill is paid, in the shape the wash's pay call takes. */
+export interface WashPart {
+  method: 'cash' | 'upi';
+  /** Split: the wash's cash part (the rest by UPI). */
+  cashAmount: number | null;
+}
+
+/** How the products part of a combined bill is paid. */
+export interface ProductPart {
+  method: ProductPaymentMethod;
+  cashAmount: number | null;
+}
+
+/**
+ * A wash and products paid together in one payment: one cash total and one UPI total, worked
+ * back into the wash's payment and the product sale's, so each is recorded on its own (product
+ * money stays out of wash figures) and the drawer still expects exactly the cash taken.
+ *
+ * `cashDue` is the cash part of the whole bill (split only). Cash is put towards the wash first,
+ * the rest towards the products. Null when the split doesn't fit (no cash, or all of it).
+ */
+export function splitCombinedPayment(
+  washTotal: number,
+  productTotal: number,
+  how: 'cash' | 'upi' | 'split',
+  cashDue?: number | null,
+): { wash: WashPart; products: ProductPart } | null {
+  const total = washTotal + productTotal;
+  if (!Number.isInteger(washTotal) || !Number.isInteger(productTotal) || washTotal < 0 || productTotal <= 0) return null;
+  if (how === 'cash') return { wash: { method: 'cash', cashAmount: null }, products: { method: 'cash', cashAmount: null } };
+  if (how === 'upi') return { wash: { method: 'upi', cashAmount: null }, products: { method: 'upi', cashAmount: null } };
+  if (cashDue == null || !Number.isInteger(cashDue) || cashDue <= 0 || cashDue >= total) return null;
+  const washCash = Math.min(cashDue, washTotal);
+  const productCash = cashDue - washCash;
+  const wash: WashPart =
+    washTotal > 0 && washCash === washTotal
+      ? { method: 'cash', cashAmount: null }
+      : washCash === 0
+        ? { method: 'upi', cashAmount: null }
+        : { method: 'upi', cashAmount: washCash };
+  const products: ProductPart =
+    productCash === productTotal
+      ? { method: 'cash', cashAmount: null }
+      : productCash === 0
+        ? { method: 'upi', cashAmount: null }
+        : { method: 'split', cashAmount: productCash };
+  return { wash, products };
+}

@@ -19,6 +19,7 @@ import {
   showToast,
   IconChevronRight,
   IconPlus,
+  IconTag,
   IconSparkle,
   colors,
   radius,
@@ -29,7 +30,8 @@ import { SyncBanner } from '../components/SyncBanner';
 import { PaymentSheet } from '../components/PaymentSheet';
 import { PeoplePickerSheet } from '../components/PeoplePickerSheet';
 import { ShopSwitcherSheet } from '../components/ShopSwitcherSheet';
-import { Fab } from '../components/Fab';
+import { Fab, MiniFab } from '../components/Fab';
+import { PRODUCT_PURPLE } from '../components/ProductPicker';
 import { BoardCompactBar, BoardHero } from '../components/board/BoardHeader';
 import { LaneTabs } from '../components/board/LaneTabs';
 import { LANE_META, inLane, useBoardLanes, visibleLanes, type Lane } from '../components/board/lanes';
@@ -88,7 +90,10 @@ export function JobBoardScreen({ navigation }: JobBoardScreenProps) {
     lowStock,
     myShops,
     info: shopInfo,
+    stock,
   } = useShop();
+  // Sell products straight from the board, once the shop has any for sale.
+  const hasProducts = stock.some((s) => s.forSale);
   const moreAlerts = [
     isOwner && unseenErrors > 0 ? 'new errors to review' : null,
     lowStock > 0 ? 'stock running low' : null,
@@ -191,6 +196,7 @@ export function JobBoardScreen({ navigation }: JobBoardScreenProps) {
   const goReports = useCallback(() => navigation.navigate('Reports'), [navigation]);
   const goPastDays = useCallback(() => navigation.navigate('DayWashes'), [navigation]);
   const goMore = useCallback(() => navigation.navigate('More'), [navigation]);
+  const goProducts = useCallback(() => navigation.navigate('Products'), [navigation]);
   const goReminders = useCallback(() => navigation.navigate('Reminders'), [navigation]);
   const goInbox = useCallback(() => navigation.navigate('Inbox'), [navigation]);
   const paused = shopInfo?.status === 'paused';
@@ -220,7 +226,7 @@ export function JobBoardScreen({ navigation }: JobBoardScreenProps) {
               progressViewOffset={insets.top}
             />
           }
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, hasProducts && lane === 'hub' && styles.listTall]}
           style={styles.listFlex}
           ListHeaderComponent={
             <>
@@ -317,6 +323,17 @@ export function JobBoardScreen({ navigation }: JobBoardScreenProps) {
           moreAlert={moreAlert}
         />
 
+        {hasProducts && lane === 'hub' ? (
+          <MiniFab
+            label="Sell"
+            icon={<IconTag size={19} color={colors.white} />}
+            onPress={goProducts}
+            collapsed={fabCollapsed}
+            bottom={spacing.lg + 60 + 14}
+            color={PRODUCT_PURPLE}
+          />
+        ) : null}
+
         <Fab
           label={LANE_FAB[lane]}
           icon={<IconPlus size={22} color={colors.white} />}
@@ -331,6 +348,8 @@ export function JobBoardScreen({ navigation }: JobBoardScreenProps) {
         visible={payJob != null}
         amount={payJob?.total ?? 0}
         subtitle={payJob ? `${vehicleHeadline(payJob).title} · ${customerLine(payJob)}` : ''}
+        withProducts={payJob != null && payJob.deliveryMode !== 'doorstep'}
+        productNote={payJob ? `With wash · ${vehicleHeadline(payJob).title}` : undefined}
         onClose={() => setPayJob(null)}
         onConfirm={async (choice) => {
           if (!payJob) return null;
@@ -373,6 +392,8 @@ const styles = StyleSheet.create({
   listFlex: { flex: 1 },
   // Room for the floating New Wash button so the last row's action is never covered.
   list: { paddingBottom: 112, flexGrow: 1 },
+  // Room for the Sell button stacked above New wash.
+  listTall: { paddingBottom: 176 },
   bannerWrap: { paddingTop: spacing.sm },
   pastDays: {
     flexDirection: 'row',

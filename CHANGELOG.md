@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.16] - 2026-12-04
+
+### Added
+
+- **Sell button on the home screen.** A purple **Sell** button sits above **+ New wash** on the
+  shop board (once the shop has products for sale): one tap to the product list.
+- **Add products while collecting a wash's payment.** The payment sheet has **+ Add products**:
+  pick what the customer is buying and they pay once, by cash, UPI or UPI + Cash, for the wash and
+  the products together. It's still saved as two records, the wash bill and a product sale, so
+  product money stays out of wash figures and only the owner sees its profit. Cash goes towards the
+  wash first, the rest towards the products; the drawer expects exactly the cash taken. Shop washes
+  only (not doorstep), and not with "Other" payment. If the products can't be sold (a price
+  changed), nothing is collected; if the wash part fails after the products are sold, the sheet
+  says so and only the wash is collected on the next try.
+
 ## [1.0.15] - 2026-12-04
 
 ### Fixed

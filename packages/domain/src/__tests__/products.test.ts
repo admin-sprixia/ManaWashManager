@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cannotSell, productSplit, saleMoney, unitMargin } from '../products';
+import { cannotSell, productSplit, saleMoney, splitCombinedPayment, unitMargin } from '../products';
 import { expectedCash } from '../cash';
 
 describe('products for sale', () => {
@@ -45,5 +45,59 @@ describe('products for sale', () => {
   it('counts product cash in the drawer', () => {
     expect(expectedCash({ openingFloat: 1000, cashIn: 5000, handedIn: 0, cashExpenses: 500, productCash: 35000 })).toBe(40500);
     expect(expectedCash({ openingFloat: 1000, cashIn: 5000, handedIn: 0, cashExpenses: 500 })).toBe(5500);
+  });
+});
+
+describe('a wash and products paid together', () => {
+  it('pays both the same way for all cash or all UPI', () => {
+    expect(splitCombinedPayment(30000, 35000, 'cash')).toEqual({
+      wash: { method: 'cash', cashAmount: null },
+      products: { method: 'cash', cashAmount: null },
+    });
+    expect(splitCombinedPayment(30000, 35000, 'upi')).toEqual({
+      wash: { method: 'upi', cashAmount: null },
+      products: { method: 'upi', cashAmount: null },
+    });
+  });
+
+  it('puts the cash towards the wash first, the rest towards the products', () => {
+    // ₹200 cash of ₹650: the wash is ₹200 cash + ₹100 UPI, products all UPI.
+    expect(splitCombinedPayment(30000, 35000, 'split', 20000)).toEqual({
+      wash: { method: 'upi', cashAmount: 20000 },
+      products: { method: 'upi', cashAmount: null },
+    });
+    // ₹300 cash: exactly the wash; products all UPI.
+    expect(splitCombinedPayment(30000, 35000, 'split', 30000)).toEqual({
+      wash: { method: 'cash', cashAmount: null },
+      products: { method: 'upi', cashAmount: null },
+    });
+    // ₹500 cash: wash all cash, products ₹200 cash + ₹150 UPI.
+    expect(splitCombinedPayment(30000, 35000, 'split', 50000)).toEqual({
+      wash: { method: 'cash', cashAmount: null },
+      products: { method: 'split', cashAmount: 20000 },
+    });
+  });
+
+  it('keeps every rupee: the two parts add up to what was paid', () => {
+    for (const cash of [100, 29900, 30000, 30100, 64900]) {
+      const r = splitCombinedPayment(30000, 35000, 'split', cash)!;
+      const washCash = r.wash.method === 'cash' ? 30000 : (r.wash.cashAmount ?? 0);
+      const productCash = r.products.method === 'cash' ? 35000 : r.products.method === 'split' ? r.products.cashAmount! : 0;
+      expect(washCash + productCash).toBe(cash);
+    }
+  });
+
+  it('handles a free wash with products', () => {
+    expect(splitCombinedPayment(0, 15000, 'split', 5000)).toEqual({
+      wash: { method: 'upi', cashAmount: null },
+      products: { method: 'split', cashAmount: 5000 },
+    });
+  });
+
+  it('refuses a split that is none or all cash, or no products', () => {
+    expect(splitCombinedPayment(30000, 35000, 'split', 0)).toBeNull();
+    expect(splitCombinedPayment(30000, 35000, 'split', 65000)).toBeNull();
+    expect(splitCombinedPayment(30000, 35000, 'split', null)).toBeNull();
+    expect(splitCombinedPayment(30000, 0, 'cash')).toBeNull();
   });
 });

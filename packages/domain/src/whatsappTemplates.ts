@@ -232,7 +232,7 @@ const BASE_TEMPLATES: WaTemplateDefinition[] = [
       '',
       'See you soon!',
     ].join('\n'),
-    example: ['Ravi', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '7 am – 8 pm, closed Mondays'],
+    example: ['Ravi', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '7 am – 8 pm, every day'],
     buttons: ['Get Directions'],
   },
   {
@@ -244,7 +244,7 @@ const BASE_TEMPLATES: WaTemplateDefinition[] = [
       '',
       'అవి వృథా కాకుండా ఆలోపు రండి. మేము {{6}} తెరిచి ఉంటాం.',
     ].join('\n'),
-    example: ['Ravi గారు', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '7 am – 8 pm, closed Mondays'],
+    example: ['Ravi గారు', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '7 am – 8 pm, every day'],
     buttons: ['దారి చూపించు'],
   },
   {

@@ -525,7 +525,7 @@ ${mark.svg}
 ${name.svg}
 <text x="${tx + 4}" y="${250 + name.height + 88}" textLength="${textW - 8}" lengthAdjust="spacing" font-family="${SANS}" font-weight="700" font-size="62" fill="url(#foilH)">CAR &amp; BIKE WASH</text>
 <rect x="${tx + 4}" y="${250 + name.height + 128}" width="${textW - 8}" height="2.4" fill="url(#goldLine)"/>
-<text x="${tx + 4}" y="${250 + name.height + 190}" textLength="${textW - 8}" lengthAdjust="spacing" font-family="${SANS}" font-weight="600" font-size="40" fill="#E6EAFF">7 AM – 8 PM <tspan fill="#9BAEF5" font-weight="500">· CLOSED MONDAYS</tspan></text>
+<text x="${tx + 4}" y="${250 + name.height + 190}" textLength="${textW - 8}" lengthAdjust="spacing" font-family="${SANS}" font-weight="600" font-size="40" fill="#E6EAFF">7 AM – 8 PM <tspan fill="#9BAEF5" font-weight="500">· OPEN EVERY DAY</tspan></text>
 ${ribbon(panelX, H - 90, 2.4)}
 ${panel}
 ${arrow}

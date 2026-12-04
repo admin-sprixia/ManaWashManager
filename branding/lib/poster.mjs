@@ -17,7 +17,7 @@ export const NUMBER = '91547 52999';
 export const NUMBERS = '91547 52999 · 77802 76797';
 export const CHAT_URL = 'https://wa.me/919154752999?text=Hi';
 export const ADDRESS = 'Near Highway · Sai Baba Temple · Kovur';
-export const HOURS = '7 AM – 8 PM · Closed Mondays';
+export const HOURS = '7 AM – 8 PM · Open every day';
 
 // ─── Shared drawing ──────────────────────────────────────────────────────────
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

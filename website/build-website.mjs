@@ -35,8 +35,8 @@ const SHOP = {
   whatsapp: 'https://wa.me/919154752999',
   maps: 'https://maps.google.com/?cid=10658237330665318327',
   review: 'https://g.page/r/CbcnHephqumTEBM/review',
-  hours: '7 AM – 8 PM, Tuesday to Sunday',
-  closed: 'Closed on Mondays',
+  hours: '7 AM – 8 PM',
+  days: 'Open every day',
 };
 const UPDATED = '4 December 2026';
 
@@ -135,7 +135,7 @@ function page(file, title, description, body, { hero = '' } = {}) {
   <div class="cols">
     <div><b>${SHOP.name}</b><br>${SHOP.address.map(esc).join('<br>')}</div>
     <div><b>Call or WhatsApp</b><br>${SHOP.phones.map(([l, t]) => `<a href="tel:${t}">${l}</a>`).join('<br>')}<br><a href="mailto:${SHOP.email}">${SHOP.email}</a></div>
-    <div><b>Open</b><br>${SHOP.hours}<br>${SHOP.closed}</div>
+    <div><b>Open</b><br>${SHOP.hours}<br>${SHOP.days}</div>
   </div>
   <div class="links">${foot}</div>
   <p class="small">© 2026 ${SHOP.name}, Kovur. Proprietor: ${SHOP.owner}.</p>
@@ -196,12 +196,12 @@ const sizesNote = SIZES.map(([, label, eg]) => `<b>${label}</b>: ${eg}`).join(' 
 const home = page(
   'index.html',
   `${SHOP.name} · Car & bike wash in Kovur`,
-  `${SHOP.name}, Kovur: careful car and bike washes on a lift, monthly wash plans. Near the highway by the Sai Baba Temple. Open 7 AM – 8 PM, closed Mondays.`,
+  `${SHOP.name}, Kovur: careful car and bike washes on a lift, monthly wash plans. Near the highway by the Sai Baba Temple. Open every day, 7 AM – 8 PM.`,
   `
 <section class="intro">
   <div class="facts">
     <div><span class="k">Where</span>${esc(SHOP.address[0])}, ${esc(SHOP.address[1])}, Kovur</div>
-    <div><span class="k">When</span>${SHOP.hours} · ${SHOP.closed}</div>
+    <div><span class="k">When</span>${SHOP.hours} · ${SHOP.days}</div>
     <div><span class="k">Call</span><a href="tel:${SHOP.phones[0][1]}">${SHOP.phones[0][0]}</a></div>
   </div>
 </section>
@@ -267,7 +267,7 @@ const contact = page(
   </article>
   <article class="card">
     <h3>Opening hours</h3>
-    <p>${SHOP.hours}<br>${SHOP.closed}</p>
+    <p>${SHOP.hours}<br>${SHOP.days}</p>
   </article>
   <article class="card">
     <h3>Questions about a payment?</h3>
@@ -419,7 +419,7 @@ const service = legal(
   [
     [
       'Where and when',
-      `All washes are done at our shop: ${SHOP.address.map(esc).join(', ')}. We are open ${SHOP.hours}; ${SHOP.closed.toLowerCase()}.`,
+      `All washes are done at our shop: ${SHOP.address.map(esc).join(', ')}. We are open every day, ${SHOP.hours}.`,
     ],
     [
       'How long it takes',

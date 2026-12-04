@@ -13,6 +13,7 @@
     "posters:training": "node branding/flex/training-posters/build-training-posters.mjs",
     "menu": "node branding/flex/menu-booklet/build-menu-booklet.mjs",
     "signs": "node branding/flex/shop-signs/build-shop-signs.mjs",
+    "website": "node website/build-website.mjs",
     "postinstall": "patch-package",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",

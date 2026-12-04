@@ -76,6 +76,10 @@ apps/
 packages/
   domain/     Pure business rules: pricing calculation, job status transitions (unit tested)
   db/         Prisma schema (types) + repository functions + the shop-scoped database client
+website/      The shop's public website (manawashmanager.com): static pages built from the live
+              menu by build-website.mjs. `npm run website` builds it into website/dist;
+              `npm run website -- --deploy` also publishes it (Worker sri-mana-wash-site).
+              Rebuild and deploy after a price change.
 ```
 
 Naming, schema and architecture decisions here follow the build plan's "Naming conventions"

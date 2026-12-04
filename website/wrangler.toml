@@ -1,0 +1,13 @@
+# The shop's public website: static pages only, built by build-website.mjs into dist/.
+name = "sri-mana-wash-site"
+compatibility_date = "2026-11-01"
+workers_dev = false
+routes = [
+  { pattern = "manawashmanager.com", custom_domain = true },
+  { pattern = "www.manawashmanager.com", custom_domain = true },
+]
+
+[assets]
+directory = "./dist"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"

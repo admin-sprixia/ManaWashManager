@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.15] - 2026-12-04
+
+### Fixed
+
+- **Set price works from Sell products.** “Set price” was only a label; it now opens a price
+  sheet (selling price and, optionally, what a piece cost). The owner can also tap any product's
+  price there to change it.
+
 ## [1.0.14] - 2026-12-04
 
 ### Added

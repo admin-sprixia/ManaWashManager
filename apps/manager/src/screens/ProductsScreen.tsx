@@ -27,6 +27,7 @@ import {
   IconAlert,
   IconBox,
   IconCloudOff,
+  IconEdit,
   IconMinus,
   IconPlus,
   IconTag,
@@ -132,6 +133,7 @@ export function ProductsScreen({ navigation }: Props) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [checkout, setCheckout] = useState(false);
   const [viewing, setViewing] = useState<Sale | null>(null);
+  const [pricing, setPricing] = useState<StockItemView | null>(null);
 
   const products = useMemo(
     () =>
@@ -339,9 +341,24 @@ export function ProductsScreen({ navigation }: Props) {
                       {item.name}
                     </Text>
                     <View style={styles.prodMetaRow}>
-                      <Text style={[styles.prodPrice, noPrice && styles.prodNoPrice]}>
-                        {noPrice ? 'No price yet' : formatRupees(item.salePrice!)}
-                      </Text>
+                      {isOwner ? (
+                        <Pressable
+                          onPress={() => setPricing(item)}
+                          hitSlop={8}
+                          style={({ pressed }) => [styles.priceEdit, pressed && styles.pressed]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Change the price of ${item.name}`}
+                        >
+                          <Text style={[styles.prodPrice, noPrice && styles.prodNoPrice]}>
+                            {noPrice ? 'No price yet' : formatRupees(item.salePrice!)}
+                          </Text>
+                          <IconEdit size={12} color={noPrice ? colors.slate : PURPLE} />
+                        </Pressable>
+                      ) : (
+                        <Text style={[styles.prodPrice, noPrice && styles.prodNoPrice]}>
+                          {noPrice ? 'No price yet' : formatRupees(item.salePrice!)}
+                        </Text>
+                      )}
                       <Text
                         style={[
                           styles.prodLeft,
@@ -354,8 +371,18 @@ export function ProductsScreen({ navigation }: Props) {
                       </Text>
                     </View>
                   </View>
-                  {noPrice || out ? (
-                    <Text style={styles.prodBlocked}>{noPrice ? (isOwner ? 'Set price' : '—') : 'Out'}</Text>
+                  {noPrice && isOwner ? (
+                    <Pressable
+                      onPress={() => setPricing(item)}
+                      style={({ pressed }) => [styles.addChip, pressed && styles.pressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set the price of ${item.name}`}
+                    >
+                      <IconEdit size={13} color={PURPLE} />
+                      <Text style={styles.addChipText}>Set price</Text>
+                    </Pressable>
+                  ) : noPrice || out ? (
+                    <Text style={styles.prodBlocked}>{noPrice ? '—' : 'Out'}</Text>
                   ) : q === 0 ? (
                     <Pressable
                       onPress={() => setQty(item, 1)}
@@ -537,6 +564,15 @@ export function ProductsScreen({ navigation }: Props) {
         }}
       />
 
+      <PriceSheet
+        item={pricing}
+        onClose={() => setPricing(null)}
+        onSaved={() => {
+          setPricing(null);
+          void refreshStock();
+        }}
+      />
+
       <SaleSheet
         sale={viewing}
         isOwner={isOwner}
@@ -552,6 +588,113 @@ export function ProductsScreen({ navigation }: Props) {
 }
 
 const METHODS: ProductPaymentMethod[] = ['cash', 'upi', 'split'];
+
+/** Owner: the selling price of one piece and what it cost, right from the sell list. */
+function PriceSheet({
+  item,
+  onClose,
+  onSaved,
+}: {
+  item: StockItemView | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [priceText, setPriceText] = useState('');
+  const [costText, setCostText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!item) return;
+    setPriceText(item.salePrice != null ? String(item.salePrice / 100) : '');
+    setCostText(item.costPrice != null ? String(item.costPrice / 100) : '');
+    setSaving(false);
+    setError(null);
+  }, [item]);
+
+  if (!item) return <BottomSheet visible={false} onClose={onClose} title="" />;
+
+  const price = parseRupees(priceText);
+  const cost = parseRupees(costText);
+  const priceOk = price != null && !Number.isNaN(price);
+  const costOk = cost == null || !Number.isNaN(cost);
+  const valid = priceOk && costOk;
+  const margin = priceOk && cost != null && !Number.isNaN(cost) ? price - cost : null;
+
+  const save = async () => {
+    if (!valid) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await api.stock[':id'].$patch({
+        param: { id: item.id },
+        json: { forSale: true, salePrice: price, costPrice: cost ?? null },
+      });
+      if (!res.ok) throw new Error(await apiErrorMessage(res, 'Couldn’t save the price.'));
+      showToast(`${item.name}: ${formatRupees(price)}`);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof NetworkError ? 'Setting a price needs a connection.' : (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <BottomSheet
+      visible
+      onClose={onClose}
+      title={item.salePrice == null ? 'Set the price' : 'Change the price'}
+      subtitle={item.name}
+      dismissable={!saving}
+      footer={
+        <Button
+          label={valid ? `Save · ${formatRupees(price)}` : 'Enter the selling price'}
+          size="lg"
+          onPress={() => void save()}
+          disabled={!valid}
+          loading={saving}
+        />
+      }
+    >
+      <View style={styles.fieldBlock}>
+        <Text style={styles.fieldLabel}>Selling price for one piece (₹)</Text>
+        <TextInput
+          style={[styles.textInput, styles.bigInput, priceText.trim() !== '' && !priceOk && styles.inputBad]}
+          value={priceText}
+          onChangeText={(t) => setPriceText(t.replace(/[^0-9.]/g, ''))}
+          placeholder="0"
+          placeholderTextColor={colors.slate}
+          keyboardType="decimal-pad"
+          maxLength={8}
+          autoFocus
+        />
+        <Text style={styles.fieldHint}>What the customer pays. Bills already made keep their old price.</Text>
+      </View>
+      <View style={styles.fieldBlock}>
+        <Text style={styles.fieldLabel}>What one piece cost you (₹, optional)</Text>
+        <TextInput
+          style={[styles.textInput, !costOk && styles.inputBad]}
+          value={costText}
+          onChangeText={(t) => setCostText(t.replace(/[^0-9.]/g, ''))}
+          placeholder="For the profit"
+          placeholderTextColor={colors.slate}
+          keyboardType="decimal-pad"
+          maxLength={8}
+        />
+        <Text style={styles.fieldHint}>
+          {margin != null ? `${margin >= 0 ? 'Profit' : 'Loss'} ${formatRupees(Math.abs(margin))} a piece · only you see this` : 'Only you see this.'}
+        </Text>
+      </View>
+      {error ? (
+        <View style={styles.errorRow}>
+          <IconAlert size={15} color={colors.danger} />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+    </BottomSheet>
+  );
+}
 
 /** How the customer paid: cash, UPI or both. Saved offline like every other entry. */
 function CheckoutSheet({
@@ -913,6 +1056,8 @@ const styles = StyleSheet.create({
   prodPrice: { ...typography.body, fontSize: 14, fontWeight: '800', color: PURPLE_DEEP },
   prodNoPrice: { color: colors.slate, fontWeight: '600' },
   prodLeft: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
+  priceEdit: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  bigInput: { height: 56, fontSize: 22, fontWeight: '800' },
   prodBlocked: { ...typography.caption, fontSize: 12.5, color: colors.slate, fontWeight: '700', letterSpacing: 0 },
   addChip: {
     flexDirection: 'row',

@@ -47,6 +47,7 @@ import {
   IconMinus,
   IconPlus,
   IconReceipt,
+  IconSparkle,
   IconTag,
   IconTrash,
   colors,
@@ -94,6 +95,8 @@ const MOVE_META: Record<string, { label: string; fg: string; bg: string }> = {
   gift: { label: 'Welcome gift', fg: '#BE185D', bg: '#FCE7F3' },
   sale: { label: 'Sold', fg: '#7C3AED', bg: '#EDE9FE' },
   sale_void: { label: 'Sale voided — back on the shelf', fg: colors.amberDeep, bg: '#FEF3C7' },
+  addon: { label: 'Used by an add-on', fg: '#B45309', bg: '#FEF3C7' },
+  addon_void: { label: 'Add-on put back', fg: colors.tealDeep, bg: '#DDF5EF' },
 };
 
 /** "For sale · ₹350" on rows and the item sheet. */
@@ -186,12 +189,13 @@ function Gauge({ item, height = 8 }: { item: StockItemView; height?: number }) {
 export function InventoryScreen({ navigation }: Props) {
   const { isOwner } = useAuth();
   const { online } = useSync();
-  const { stock, lowStock, refreshStock } = useShop();
+  const { stock, stockAddons, lowStock, refreshStock } = useShop();
   const [loading, setLoading] = useState(stock.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [moving, setMoving] = useState<{ item: StockItemView; kind: MoveKind } | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [form, setForm] = useState<{ item: StockItemView | null; name?: string } | null>(null);
+  const [linking, setLinking] = useState<{ item: StockItemView; serviceId: string | null } | null>(null);
   const [tab, setTab] = useState<'needs' | 'ok'>('needs');
 
   useEffect(() => {
@@ -570,6 +574,27 @@ export function InventoryScreen({ navigation }: Props) {
           setViewingId(null);
           void refreshStock();
         }}
+        addons={stockAddons}
+        onLink={(serviceId) => {
+          if (!viewing) return;
+          setViewingId(null);
+          setLinking({ item: viewing, serviceId });
+        }}
+      />
+
+      <AddonLinkSheet
+        target={linking}
+        addons={stockAddons}
+        onClose={() => {
+          const back = linking?.item.id ?? null;
+          setLinking(null);
+          setViewingId(back);
+        }}
+        onSaved={() => {
+          const back = linking?.item.id ?? null;
+          setLinking(null);
+          void refreshStock().finally(() => setViewingId(back));
+        }}
       />
 
       <ItemFormSheet
@@ -886,6 +911,8 @@ function HistoryRow({ move, unit, last }: { move: MoveRow; unit: StockUnit; last
       <IconTrash size={13} color={meta.fg} />
     ) : move.kind === 'sale' || move.kind === 'sale_void' ? (
       <IconTag size={13} color={meta.fg} />
+    ) : move.kind === 'addon' || move.kind === 'addon_void' ? (
+      <IconSparkle size={14} color={meta.fg} />
     ) : (
       <IconCheck size={14} color={meta.fg} />
     );
@@ -934,6 +961,8 @@ function ItemSheet({
   onMove,
   onEdit,
   onRemoved,
+  addons,
+  onLink,
 }: {
   item: StockItemView | null;
   isOwner: boolean;
@@ -941,6 +970,10 @@ function ItemSheet({
   onMove: (kind: MoveKind) => void;
   onEdit: () => void;
   onRemoved: () => void;
+  /** The branch's add-ons, for linking. */
+  addons: { id: string; name: string }[];
+  /** Owner: link an add-on (null = pick one) or change how much it takes. */
+  onLink: (serviceId: string | null) => void;
 }) {
   const [moves, setMoves] = useState<MoveRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1106,6 +1139,45 @@ function ItemSheet({
         </View>
       ) : null}
 
+      {item.addonUses.length > 0 || (isOwner && addons.length > 0) ? (
+        <View style={styles.addonBand}>
+          <View style={styles.addonHead}>
+            <IconSparkle size={15} color="#B45309" />
+            <Text style={[styles.addonTitle, styles.flex]}>
+              {item.addonUses.length ? 'Used by add-ons' : 'Not used by any add-on'}
+            </Text>
+            {isOwner && addons.some((a) => !item.addonUses.some((u) => u.serviceId === a.id)) ? (
+              <Pressable onPress={() => onLink(null)} hitSlop={8} accessibilityRole="button" style={({ pressed }) => pressed && styles.pressed}>
+                <Text style={styles.addonLink}>+ Link add-on</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {item.addonUses.length ? (
+            item.addonUses.map((u) => (
+              <Pressable
+                key={u.serviceId}
+                onPress={isOwner ? () => onLink(u.serviceId) : undefined}
+                disabled={!isOwner}
+                style={({ pressed }) => [styles.addonRow, pressed && styles.pressed]}
+                accessibilityRole={isOwner ? 'button' : undefined}
+                accessibilityHint={isOwner ? 'Change how much one wash takes, or unlink' : undefined}
+              >
+                <Text style={[styles.addonName, styles.flex]} numberOfLines={1}>
+                  {u.name}
+                </Text>
+                <Text style={styles.addonQty}>{formatStock(u.quantity, item.unit)} a wash</Text>
+                {isOwner ? <IconEdit size={13} color="#B45309" /> : null}
+              </Pressable>
+            ))
+          ) : (
+            <Text style={styles.addonText}>Link one and it comes off the shelf by itself each time a wash with it is paid.</Text>
+          )}
+          {item.addonUses.length ? (
+            <Text style={styles.addonText}>Taken off by itself when the wash is paid; put back if that wash is voided.</Text>
+          ) : null}
+        </View>
+      ) : null}
+
       {isOwner ? (
         <View style={styles.ownerRow}>
           <Pressable onPress={onEdit} style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]} accessibilityRole="button">
@@ -1133,6 +1205,159 @@ function ItemSheet({
           ))}
         </View>
       )}
+    </BottomSheet>
+  );
+}
+
+/** Owner: which add-on takes this item when its wash is paid, and how much one wash takes. */
+function AddonLinkSheet({
+  target,
+  addons,
+  onClose,
+  onSaved,
+}: {
+  target: { item: StockItemView; serviceId: string | null } | null;
+  addons: { id: string; name: string }[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const item = target?.item ?? null;
+  const editing = target?.serviceId ? (item?.addonUses.find((u) => u.serviceId === target.serviceId) ?? null) : null;
+  const units = item ? entryUnitsFor(item.unit) : [];
+  const [serviceId, setServiceId] = useState<string | null>(null);
+  const [amount, setAmount] = useState('');
+  const [unit, setUnit] = useState<ExpenseUnit>('pcs');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!target) return;
+    const small = entryUnitsFor(target.item.unit)[0]!;
+    const existing = target.serviceId ? target.item.addonUses.find((u) => u.serviceId === target.serviceId) : null;
+    setServiceId(target.serviceId);
+    setUnit(small);
+    // Shown in the small unit (50 ml, 30 g) — what a person measures out for one wash.
+    setAmount(existing ? String(roundStock(target.item.unit === 'pcs' ? existing.quantity : existing.quantity * 1000)) : '');
+    setError(null);
+    setBusy(false);
+  }, [target]);
+
+  if (!item) return <BottomSheet visible={false} onClose={onClose} title="" />;
+  const choices = addons.filter((a) => a.id === target?.serviceId || !item.addonUses.some((u) => u.serviceId === a.id));
+  const entered = parseAmount(amount);
+  const quantity = entered != null ? toStockQuantity(entered, unit, item.unit) : null;
+  const wholeOk = item.unit !== 'pcs' || (quantity != null && Number.isInteger(quantity));
+  const valid = serviceId != null && quantity != null && quantity > 0 && quantity <= 1000 && wholeOk;
+  const name = addons.find((a) => a.id === serviceId)?.name ?? editing?.name ?? 'This add-on';
+
+  const save = async () => {
+    if (!valid || busy || quantity == null || !serviceId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.stock[':id'].addons.$put({ param: { id: item.id }, json: { serviceId, quantity } });
+      if (!res.ok) throw new Error(await apiErrorMessage(res, 'Couldn’t save it.'));
+      showToast(`${name} takes ${formatStock(quantity, item.unit)} a wash`);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof NetworkError ? 'Linking needs a connection.' : (e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const unlink = () => {
+    if (!editing) return;
+    showAlert(
+      `Unlink ${editing.name}?`,
+      `Washes with it stop taking ${item.name} off the shelf. What was already taken stays taken.`,
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Unlink',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusy(true);
+              try {
+                const res = await api.stock[':id'].addons[':serviceId'].$delete({ param: { id: item.id, serviceId: editing.serviceId } });
+                if (!res.ok) throw new Error(await apiErrorMessage(res, 'Couldn’t unlink it.'));
+                showToast(`${editing.name} unlinked`);
+                onSaved();
+              } catch (e) {
+                setError(e instanceof NetworkError ? 'Unlinking needs a connection.' : (e as Error).message);
+                setBusy(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <BottomSheet
+      visible
+      onClose={onClose}
+      dismissable={!busy}
+      title={editing ? editing.name : 'Link an add-on'}
+      subtitle={`Uses ${item.name}`}
+      footer={
+        <View style={styles.footerRow}>
+          {editing ? (
+            <Pressable
+              onPress={unlink}
+              disabled={busy}
+              style={({ pressed }) => [styles.actBtn, styles.actGhost, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <IconTrash size={15} color={colors.danger} />
+              <Text style={[styles.actText, { color: colors.danger }]}>Unlink</Text>
+            </Pressable>
+          ) : null}
+          <View style={styles.flex}>
+            <Button label={busy ? 'Saving…' : 'Save'} onPress={() => void save()} disabled={!valid || busy} />
+          </View>
+        </View>
+      }
+    >
+      {!editing ? (
+        <>
+          <Text style={styles.fieldLabel}>Which add-on?</Text>
+          {choices.length === 0 ? (
+            <Text style={styles.historyEmpty}>Every add-on is already linked to this item.</Text>
+          ) : (
+            <View style={styles.addonChoices}>
+              {choices.map((a) => {
+                const on = a.id === serviceId;
+                return (
+                  <Pressable
+                    key={a.id}
+                    onPress={() => setServiceId(a.id)}
+                    style={({ pressed }) => [styles.addonChoice, on && styles.addonChoiceOn, pressed && styles.pressed]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                  >
+                    <Text style={[styles.addonChoiceText, on && styles.addonChoiceTextOn]}>{a.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </>
+      ) : null}
+
+      <Text style={styles.fieldLabel}>How much does one wash use?</Text>
+      <AmountField value={amount} onChange={setAmount} units={units} unit={unit} onUnit={setUnit} autoFocus={editing != null} />
+      {!wholeOk ? <Text style={styles.addonError}>Pieces are counted whole: 1, 2, 3…</Text> : null}
+      {quantity != null && quantity > 1000 ? <Text style={styles.addonError}>That looks too large for one wash.</Text> : null}
+      <Text style={styles.addonText}>
+        {quantity != null && quantity > 0 && wholeOk
+          ? `Each paid wash with ${name} takes ${formatStock(quantity, item.unit)} off ${item.name}${
+              quantity < item.balance ? ` — about ${Math.floor(item.balance / quantity)} washes from what’s on the shelf now` : ''
+            }.`
+          : 'Taken off the shelf by itself when the wash is paid, and put back if a paid wash is voided.'}
+      </Text>
+      {error ? <Text style={styles.addonError}>{error}</Text> : null}
     </BottomSheet>
   );
 }
@@ -1683,6 +1908,38 @@ const styles = StyleSheet.create({
   giftBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: '#FCE7F3' },
   giftBandText: { ...typography.caption, flex: 1, fontSize: 12.5, color: '#9D174D', letterSpacing: 0 },
   ownerRow: { flexDirection: 'row', gap: spacing.sm },
+  addonBand: { gap: 6, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: '#FFF7E6' },
+  addonHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  addonTitle: { ...typography.body, fontSize: 13.5, fontWeight: '800', color: '#92400E' },
+  addonLink: { ...typography.caption, fontSize: 13, fontWeight: '800', color: '#B45309', letterSpacing: 0 },
+  addonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: 8,
+    paddingHorizontal: spacing.sm,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    minHeight: 40,
+  },
+  addonName: { ...typography.body, fontSize: 14, fontWeight: '700', color: colors.ink },
+  addonQty: { ...typography.caption, fontSize: 13, fontWeight: '800', color: '#B45309', letterSpacing: 0 },
+  addonText: { ...typography.caption, fontSize: 12.5, color: '#92400E', letterSpacing: 0 },
+  addonError: { ...typography.caption, fontSize: 12.5, color: colors.danger, letterSpacing: 0, marginTop: 4 },
+  addonChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
+  addonChoice: {
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    backgroundColor: colors.white,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  addonChoiceOn: { backgroundColor: '#F59E0B' },
+  addonChoiceText: { ...typography.label, fontSize: 14, color: '#92400E', fontWeight: '700' },
+  addonChoiceTextOn: { color: colors.white },
   linkBtn: {
     flexDirection: 'row',
     alignItems: 'center',

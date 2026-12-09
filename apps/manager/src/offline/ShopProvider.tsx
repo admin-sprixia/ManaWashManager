@@ -75,6 +75,8 @@ export interface StockItemView {
   forSale: boolean;
   salePrice: number | null;
   costPrice: number | null;
+  /** Add-ons that take this item when their wash is paid, and how much one wash takes (item's unit). */
+  addonUses: { serviceId: string; name: string; quantity: number }[];
   /** Set on the phone when a use / count on this item hasn't synced yet. */
   pending?: boolean;
 }
@@ -159,6 +161,8 @@ interface ShopContextValue extends ShopSnapshot {
   markErrorsSeen: () => void;
   /** Inventory, cached for offline, with unsynced entries from this phone applied. */
   stock: StockItemView[];
+  /** The branch's add-ons, for linking them to stock (read with the stock, online only). */
+  stockAddons: { id: string; name: string }[];
   /** Items at or under their alert level, or out. */
   lowStock: number;
   refreshStock: () => Promise<void>;
@@ -185,6 +189,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<ShopSnapshot>(EMPTY);
   const [unseenErrors, setUnseenErrors] = useState(0);
   const [serverStock, setServerStock] = useState<StockItemView[]>([]);
+  const [stockAddons, setStockAddons] = useState<{ id: string; name: string }[]>([]);
   const [rewards, setRewardsState] = useState<RewardSettings | null>(null);
   const userId = user?.id ?? null;
 
@@ -198,6 +203,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
           ...s,
           giftsOwed: s.giftsOwed ?? 0,
           giftsOwedQuantity: s.giftsOwedQuantity ?? 0,
+          addonUses: s.addonUses ?? [],
           // Cached by builds before products were sold.
           forSale: s.forSale ?? false,
           salePrice: s.salePrice ?? null,
@@ -254,8 +260,10 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         forSale: i.forSale,
         salePrice: i.salePrice,
         costPrice: i.costPrice,
+        addonUses: i.addonUses ?? [],
       }));
       setServerStock(next);
+      setStockAddons(body.addons ?? []);
       void writeCache(CacheKeys.stock, next);
     } catch {
       // Offline: keep the cached list.
@@ -382,6 +390,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       unseenErrors,
       markErrorsSeen,
       stock,
+      stockAddons,
       lowStock,
       refreshStock,
       rewards,
@@ -397,6 +406,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       unseenErrors,
       markErrorsSeen,
       stock,
+      stockAddons,
       lowStock,
       refreshStock,
       rewards,

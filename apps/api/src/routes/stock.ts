@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isUniqueClash, rewardRepo, stockRepo } from '@mana/db';
 import {
   EXPENSE_UNITS,
+  MAX_ADDON_STOCK,
   MAX_PRODUCT_PRICE_PAISE,
   MAX_STOCK_QUANTITY,
   STOCK_NAME_MAX,
@@ -62,6 +63,13 @@ const moveSchema = z.object({
   note: z.string().trim().max(120).optional(),
 });
 
+/** How much one wash with the add-on takes, in the item's unit (0.05 = 50 ml of an item kept in L). */
+const addonLinkSchema = z.object({
+  serviceId: z.string().min(1).max(64),
+  quantity: z.number().gt(0, 'Enter how much one wash uses').max(MAX_ADDON_STOCK, 'That number looks too large'),
+});
+const addonLinkParamSchema = z.object({ id: z.string().min(1), serviceId: z.string().min(1).max(64) });
+
 function withLevel<T extends { balance: number; lowAt: number | null }>(item: T) {
   return { ...item, level: stockLevel(item.balance, item.lowAt) };
 }
@@ -77,22 +85,31 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
   .use('*', requireAuth)
   .get('/', async (c) => {
     const db = c.get('db');
-    const [items, used, owed] = await Promise.all([
+    const [items, used, owed, links, addons] = await Promise.all([
       stockRepo.list(db),
       stockRepo.usedSince(db, startOfIstDaysAgo(6)),
       rewardRepo.owedByItem(db),
+      stockRepo.addonLinks(db),
+      stockRepo.addons(db),
     ]);
     const role = c.get('session').role;
+    const addonName = new Map(addons.map((a) => [a.id, a.name]));
     const rows = items.map((i) => ({
       ...withLevel(forRole(i, role)),
       usedWeek: used.get(i.id) ?? 0,
       // Welcome gifts waiting for this item: customers, and how much they need in all.
       giftsOwed: owed.get(i.id)?.count ?? 0,
       giftsOwedQuantity: owed.get(i.id)?.quantity ?? 0,
+      // Add-ons that take this item when their wash is paid, and how much each wash takes.
+      addonUses: links
+        .filter((l) => l.itemId === i.id && addonName.has(l.serviceId))
+        .map((l) => ({ serviceId: l.serviceId, name: addonName.get(l.serviceId)!, quantity: l.quantity })),
     }));
     return c.json({
       items: rows,
       low: rows.filter((r) => r.level !== 'ok').length,
+      // The branch's add-ons, for linking them to stock.
+      addons,
     });
   })
   .post('/', requireRole('owner'), zValidator('json', createItemSchema), async (c) => {
@@ -170,6 +187,35 @@ export const stockRoutes = new Hono<{ Bindings: Env }>()
     if (item.active) await stockRepo.deactivate(db, id);
     // A removed item can't be handed out to new cars; gifts already owed stay owed.
     await rewardRepo.removeGiftItem(db, id);
+    return c.json({ ok: true as const });
+  })
+  // An add-on takes this item when its wash is paid (or changes how much one wash takes).
+  .put(
+    '/:id/addons',
+    requireRole('owner'),
+    zValidator('param', itemParamSchema),
+    zValidator('json', addonLinkSchema),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const body = c.req.valid('json');
+      const db = c.get('db');
+      const [item, addons] = await Promise.all([stockRepo.findById(db, id), stockRepo.addons(db)]);
+      if (!item || !item.active) return c.json({ error: 'not_found' as const, message: 'This item is no longer in stock.' }, 404);
+      if (!addons.some((a) => a.id === body.serviceId)) {
+        return c.json({ error: 'not_addon' as const, message: 'That add-on is no longer on this branch’s menu.' }, 400);
+      }
+      const quantity = roundStock(body.quantity);
+      if (!(quantity > 0)) return c.json({ error: 'too_small' as const, message: 'Enter at least 1 ml, 1 g or 1 piece.' }, 400);
+      if (item.unit === 'pcs' && !Number.isInteger(quantity)) {
+        return c.json({ error: 'whole_pieces' as const, message: 'Pieces are counted whole: enter 1, 2, 3…' }, 400);
+      }
+      await stockRepo.setAddonLink(db, { serviceId: body.serviceId, itemId: id, quantity, userId: c.get('session').sub });
+      return c.json({ ok: true as const });
+    },
+  )
+  .delete('/:id/addons/:serviceId', requireRole('owner'), zValidator('param', addonLinkParamSchema), async (c) => {
+    const { id, serviceId } = c.req.valid('param');
+    await stockRepo.removeAddonLink(c.get('db'), { serviceId, itemId: id });
     return c.json({ ok: true as const });
   })
   .get('/:id/moves', zValidator('param', itemParamSchema), async (c) => {

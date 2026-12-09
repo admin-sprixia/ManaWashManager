@@ -1,5 +1,13 @@
 import type { DbClient } from '../client';
-import { formatStock, roundStock, stockKey, type StockMoveKind, type StockUnit } from '@mana/domain';
+import {
+  addonStockTakes,
+  formatStock,
+  roundStock,
+  STOCK_USED_KINDS,
+  stockKey,
+  type StockMoveKind,
+  type StockUnit,
+} from '@mana/domain';
 
 const personSelect = { select: { id: true, name: true } } as const;
 
@@ -164,7 +172,7 @@ export const stockRepo = {
     data: {
       id: string;
       itemId: string;
-      kind: 'use' | 'void' | 'sale';
+      kind: 'use' | 'void' | 'sale' | 'addon';
       quantity: number;
       note: string | null;
       expenseId?: string | null;
@@ -213,14 +221,168 @@ export const stockRepo = {
 
   /**
    * Total gone per item since `from` (positive numbers), for "used this week" and how long the
-   * shelf lasts: used, plus sold less sales voided.
+   * shelf lasts: used, sold and used by add-ons, less sales and add-on washes voided.
    */
   async usedSince(db: DbClient, from: Date): Promise<Map<string, number>> {
     const rows = await db.stockMove.groupBy({
       by: ['itemId'],
-      where: { kind: { in: ['use', 'sale', 'sale_void'] }, createdAt: { gte: from } },
+      where: { kind: { in: [...STOCK_USED_KINDS] }, createdAt: { gte: from } },
       _sum: { quantity: true },
     });
     return new Map(rows.map((r) => [r.itemId, roundStock(-(r._sum.quantity ?? 0))]));
   },
+
+  /** The branch's live add-ons (an add-on only goes with a wash), for linking them to stock. */
+  async addons(db: DbClient) {
+    return db.service.findMany({
+      where: { kind: 'addon', active: true, branchHidden: false },
+      select: { id: true, name: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+  },
+
+  /** Every add-on → stock link at this branch (what one wash with the add-on uses). */
+  async addonLinks(db: DbClient) {
+    return db.serviceStock.findMany({ select: { serviceId: true, itemId: true, quantity: true } });
+  },
+
+  /** Links an add-on to an item (or changes how much one wash takes). */
+  async setAddonLink(db: DbClient, data: { serviceId: string; itemId: string; quantity: number; userId: string }) {
+    const shopId = db.$shopId();
+    const quantity = roundStock(data.quantity);
+    return db.serviceStock.upsert({
+      where: { shopId_serviceId_itemId: { shopId, serviceId: data.serviceId, itemId: data.itemId } },
+      create: { serviceId: data.serviceId, itemId: data.itemId, quantity, updatedByUserId: data.userId },
+      update: { quantity, updatedByUserId: data.userId, updatedAt: new Date() },
+    });
+  },
+
+  async removeAddonLink(db: DbClient, data: { serviceId: string; itemId: string }) {
+    return db.serviceStock.deleteMany({ where: { serviceId: data.serviceId, itemId: data.itemId } });
+  },
+
+  /**
+   * A paid wash's add-ons take their stock off the shelf: one 'addon' move per item, keyed by the
+   * wash, so paying twice (a retried request) never takes it twice. Never below zero (see
+   * takeOut). Returns how many items were touched.
+   */
+  async takeForPaidJob(db: DbClient, jobId: string, userId: string): Promise<number> {
+    const [lines, links] = await Promise.all([
+      db.jobService.findMany({
+        where: { jobId },
+        select: { serviceId: true, quantity: true, service: { select: { name: true } } },
+      }),
+      this.addonLinks(db),
+    ]);
+    const takes = addonStockTakes(lines, links);
+    if (takes.size === 0) return 0;
+    const job = await db.job.findUnique({ where: { id: jobId }, select: { vehicle: { select: { registrationNumber: true } } } });
+    let touched = 0;
+    for (const [itemId, quantity] of takes) {
+      const id = addonMoveId(jobId, itemId);
+      if (await this.findMove(db, id)) continue;
+      const used = lines
+        .filter((l) => links.some((k) => k.serviceId === l.serviceId && k.itemId === itemId))
+        .map((l) => l.service.name);
+      const note = [`Add-on: ${used.join(', ')}`, job?.vehicle.registrationNumber].filter(Boolean).join(' · ');
+      try {
+        const taken = await this.takeOut(db, { id, itemId, kind: 'addon', quantity, note, createdByUserId: userId });
+        if (taken) touched++;
+      } catch (e) {
+        // Two payments racing: the other one already wrote this move.
+        if (await this.findMove(db, id)) continue;
+        throw e;
+      }
+    }
+    return touched;
+  },
+
+  /**
+   * The owner changed a paid wash's services: an add-on put on takes its stock now, one taken off
+   * puts it back. Worked out from the lines before and after, so only the difference moves.
+   */
+  async changeForPaidJob(
+    db: DbClient,
+    data: {
+      jobId: string;
+      before: { serviceId: string; quantity: number }[];
+      after: { serviceId: string; quantity: number }[];
+      userId: string;
+      registrationNumber?: string | null;
+    },
+  ): Promise<number> {
+    const links = await this.addonLinks(db);
+    const before = addonStockTakes(data.before, links);
+    const after = addonStockTakes(data.after, links);
+    const items = new Set([...before.keys(), ...after.keys()]);
+    if (items.size === 0) return 0;
+    // What this wash really took so far: never put back more than that (a wash paid before the
+    // add-on was linked took nothing).
+    const taken = await this.takenByJob(db, data.jobId);
+    const stamp = Date.now().toString(36);
+    let touched = 0;
+    for (const itemId of items) {
+      let delta = roundStock((after.get(itemId) ?? 0) - (before.get(itemId) ?? 0));
+      if (delta < 0) delta = -Math.min(-delta, taken.get(itemId)?.taken ?? 0);
+      if (delta === 0) continue;
+      const id = `${addonMoveId(data.jobId, itemId)}:fix:${stamp}`;
+      const note = ['Wash services changed', data.registrationNumber].filter(Boolean).join(' · ');
+      const moved =
+        delta > 0
+          ? await this.takeOut(db, { id, itemId, kind: 'addon', quantity: delta, note, createdByUserId: data.userId })
+          : await this.applyMove(db, { id, itemId, kind: 'addon_void', delta: -delta, note, createdByUserId: data.userId });
+      if (moved) touched++;
+    }
+    return touched;
+  },
+
+  /** Per item, how much a wash's add-ons took off the shelf so far (net of anything put back). */
+  async takenByJob(db: DbClient, jobId: string) {
+    const moves = await db.stockMove.findMany({
+      where: { id: { startsWith: `addon:${jobId}:` } },
+      select: { itemId: true, quantity: true, note: true, kind: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const net = new Map<string, { taken: number; note: string | null }>();
+    for (const m of moves) {
+      const row = net.get(m.itemId) ?? { taken: 0, note: null };
+      row.taken = roundStock(row.taken - m.quantity);
+      if (m.kind === 'addon' && !row.note) row.note = m.note;
+      net.set(m.itemId, row);
+    }
+    return net;
+  },
+
+  /**
+   * A paid wash was voided: everything its add-ons took (less anything already put back) goes
+   * back on the shelf, once per item.
+   */
+  async returnForVoidedJob(db: DbClient, jobId: string, userId: string): Promise<number> {
+    const net = await this.takenByJob(db, jobId);
+    let touched = 0;
+    for (const [itemId, { taken, note }] of net) {
+      const id = addonBackMoveId(jobId, itemId);
+      if (!(taken > 0) || (await this.findMove(db, id))) continue;
+      try {
+        const back = await this.applyMove(db, {
+          id,
+          itemId,
+          kind: 'addon_void',
+          delta: taken,
+          note: note ? `Wash voided · ${note.replace(/^Add-on: /, '')}` : 'Wash voided',
+          createdByUserId: userId,
+        });
+        if (back) touched++;
+      } catch (e) {
+        if (await this.findMove(db, id)) continue;
+        throw e;
+      }
+    }
+    return touched;
+  },
 };
+
+/** The move a paid wash's add-on took from an item (one per wash and item). */
+export const addonMoveId = (jobId: string, itemId: string) => `addon:${jobId}:${itemId}`;
+/** The move that put it back when the wash was voided. */
+export const addonBackMoveId = (jobId: string, itemId: string) => `addon-back:${jobId}:${itemId}`;

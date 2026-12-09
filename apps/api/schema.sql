@@ -660,6 +660,21 @@ CREATE TABLE stock_items (
   FOREIGN KEY (shop_id, created_by_user_id) REFERENCES users(shop_id, id)
 );
 
+-- Add-ons that use stock: how much of an item one wash with this add-on takes (in the item's
+-- unit). Taken off with an 'addon' move when the wash is paid; put back if that wash is voided.
+CREATE TABLE service_stock (
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  service_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  quantity REAL NOT NULL CHECK (quantity > 0 AND quantity <= 1000),
+  updated_by_user_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  PRIMARY KEY (shop_id, service_id, item_id),
+  FOREIGN KEY (shop_id, service_id) REFERENCES services(shop_id, id),
+  FOREIGN KEY (shop_id, item_id) REFERENCES stock_items(shop_id, id),
+  FOREIGN KEY (shop_id, updated_by_user_id) REFERENCES users(shop_id, id)
+);
+
 -- Every edit of an expense, append-only: who changed it, why, and each field's old and new value
 -- (`changes` is a JSON list of {field, from, to}). Deleting stays a void on the expense itself.
 CREATE TABLE expense_edits (
@@ -675,13 +690,13 @@ CREATE TABLE expense_edits (
 );
 
 -- Every change to a balance, append-only: bought (from an expense or by hand), used, counted,
--- handed to a customer as a welcome gift, sold at the counter, or reversed when its expense,
--- gift or sale was voided. `quantity` is signed, in the item's unit.
+-- handed to a customer as a welcome gift, sold at the counter, used by a paid wash's add-on, or
+-- reversed when its expense, gift, sale or paid wash was voided. `quantity` is signed, in the item's unit.
 CREATE TABLE stock_moves (
   id TEXT PRIMARY KEY,               -- client-generated, so a replayed offline entry is idempotent
   shop_id TEXT NOT NULL REFERENCES shops(id),
   item_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('in', 'use', 'count', 'void', 'gift', 'sale', 'sale_void')),
+  kind TEXT NOT NULL CHECK (kind IN ('in', 'use', 'count', 'void', 'gift', 'sale', 'sale_void', 'addon', 'addon_void')),
   quantity REAL NOT NULL,
   balance_after REAL NOT NULL,
   note TEXT,
@@ -1525,6 +1540,7 @@ CREATE INDEX idx_expenses_shop_date ON expenses(shop_id, date);
 CREATE INDEX idx_expense_edits_shop_created ON expense_edits(shop_id, created_at);
 CREATE INDEX idx_expense_edits_expense ON expense_edits(shop_id, expense_id);
 CREATE UNIQUE INDEX idx_stock_items_name_live ON stock_items(shop_id, name_key) WHERE active = 1;
+CREATE INDEX idx_service_stock_item ON service_stock(shop_id, item_id);
 CREATE INDEX idx_stock_moves_item_created ON stock_moves(item_id, created_at);
 CREATE INDEX idx_stock_moves_shop_kind_created ON stock_moves(shop_id, kind, created_at);
 CREATE INDEX idx_stock_moves_expense ON stock_moves(expense_id);

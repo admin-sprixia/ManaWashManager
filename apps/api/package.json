@@ -1,6 +1,6 @@
 {
   "name": "@mana/api",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -20,6 +20,7 @@
     "test:cash": "node scripts/cash-check.mjs",
     "test:stock": "node scripts/stock-check.mjs",
     "test:products": "node scripts/products-check.mjs",
+    "test:addons": "node scripts/addons-check.mjs",
     "test:reports": "node scripts/reports-check.mjs",
     "test:services": "node scripts/services-check.mjs",
     "test:rewards": "node scripts/rewards-check.mjs",

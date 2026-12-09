@@ -78,6 +78,7 @@ jobs:
       - run: npm run test:access
       - run: npm run test:wash-changes
       - run: npm run test:products
+      - run: npm run test:addons
       - name: API log
         if: failure()
         run: cat wrangler.log

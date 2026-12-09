@@ -16,9 +16,43 @@ export const STOCK_UNIT_LABEL: Record<StockUnit, string> = {
 
 /**
  * What changed a balance: bought (in), used up, a physical count, an expense or gift voided,
- * handed to a customer as a welcome gift, sold at the counter, or a sale voided (back on the shelf).
+ * handed to a customer as a welcome gift, sold at the counter, a sale voided (back on the shelf),
+ * used by a paid wash's add-on, or that wash voided (the add-on's stock back on the shelf).
  */
-export type StockMoveKind = 'in' | 'use' | 'count' | 'void' | 'gift' | 'sale' | 'sale_void';
+export type StockMoveKind = 'in' | 'use' | 'count' | 'void' | 'gift' | 'sale' | 'sale_void' | 'addon' | 'addon_void';
+
+/** Moves that count as stock gone, for "used this week" and how long the shelf lasts. */
+export const STOCK_USED_KINDS: readonly StockMoveKind[] = ['use', 'sale', 'sale_void', 'addon', 'addon_void'];
+
+/** Most one wash's add-on can take of an item (in its unit): 1000 is a typo guard, not a limit. */
+export const MAX_ADDON_STOCK = 1000;
+
+/** How much of an item one wash with an add-on uses. */
+export interface AddonStockLink {
+  serviceId: string;
+  itemId: string;
+  quantity: number;
+}
+
+/**
+ * What a wash's add-ons take off the shelf, per item: each line's quantity times what one use
+ * takes, added up when two add-ons use the same item. Items that come to nothing are left out.
+ */
+export function addonStockTakes(
+  lines: readonly { serviceId: string; quantity: number }[],
+  links: readonly AddonStockLink[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const line of lines) {
+    if (!(line.quantity > 0)) continue;
+    for (const link of links) {
+      if (link.serviceId !== line.serviceId || !(link.quantity > 0)) continue;
+      out.set(link.itemId, roundStock((out.get(link.itemId) ?? 0) + link.quantity * line.quantity));
+    }
+  }
+  for (const [id, q] of out) if (!(q > 0)) out.delete(id);
+  return out;
+}
 
 /** Expense categories whose purchases can go into stock. */
 export const STOCK_CATEGORIES: readonly ExpenseCategory[] = ['chemicals', 'maintenance', 'other'];

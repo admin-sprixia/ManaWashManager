@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.18] - 2026-12-09
+
+### Added
+
+- **Add-ons button in New Wash.** Add-ons (windshield washer liquid, tyre shine…) are no longer
+  mixed into the wash list: after picking a wash, tap **Add-ons** to open their own list with each
+  one's price for the vehicle. Picked add-ons show under the button with their price and an ✕ to
+  take one off. The button waits until a wash is picked, since an add-on only goes with a wash.
+- **Add-ons take their stock by themselves.** In Inventory the owner opens an item and taps
+  **+ Link add-on**: pick the add-on and how much one wash uses (for example 50 ml of windshield
+  washer liquid). Each time a wash with that add-on is **paid**, that much comes off the shelf on
+  its own, shown in the item's history as “Used by an add-on” with the car number. Voiding a paid
+  wash puts it back; the owner adding or removing the add-on on a paid wash moves only the
+  difference. Paying twice never takes it twice, and the shelf never goes below zero (the history
+  notes how much was meant). Everyone sees which add-ons use an item; only the owner links them.
+
 ## [1.0.17] - 2026-12-04
 
 ### Changed

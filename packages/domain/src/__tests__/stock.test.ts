@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatStock, stockKey, stockLevel, stockUnitOf, toStockQuantity } from '../stock';
+import { addonStockTakes, formatStock, stockKey, stockLevel, stockUnitOf, toStockQuantity } from '../stock';
 
 describe('stock units', () => {
   it('maps entered units onto the unit stock is kept in', () => {
@@ -37,5 +37,35 @@ describe('stock level', () => {
 
   it('matches names regardless of case and spacing', () => {
     expect(stockKey('  Foam   Shampoo ')).toBe(stockKey('foam shampoo'));
+  });
+});
+
+describe('addonStockTakes', () => {
+  const links = [
+    { serviceId: 'washer', itemId: 'fluid', quantity: 0.05 },
+    { serviceId: 'shine', itemId: 'dressing', quantity: 0.03 },
+    { serviceId: 'shine', itemId: 'fluid', quantity: 0.01 },
+  ];
+
+  it('takes what each add-on on the wash uses, added up per item', () => {
+    const taken = addonStockTakes(
+      [
+        { serviceId: 'basic', quantity: 1 },
+        { serviceId: 'washer', quantity: 1 },
+        { serviceId: 'shine', quantity: 2 },
+      ],
+      links,
+    );
+    expect(Object.fromEntries(taken)).toEqual({ fluid: 0.07, dressing: 0.06 });
+  });
+
+  it('takes nothing for a wash without linked add-ons', () => {
+    expect(addonStockTakes([{ serviceId: 'basic', quantity: 1 }], links).size).toBe(0);
+    expect(addonStockTakes([], links).size).toBe(0);
+  });
+
+  it('ignores zero quantities', () => {
+    expect(addonStockTakes([{ serviceId: 'washer', quantity: 0 }], links).size).toBe(0);
+    expect(addonStockTakes([{ serviceId: 'washer', quantity: 1 }], [{ serviceId: 'washer', itemId: 'fluid', quantity: 0 }]).size).toBe(0);
   });
 });

@@ -202,6 +202,7 @@ model User {
   stockMoves         StockMove[]       @relation("StockMoveCreatedBy")
   productSales       ProductSale[]     @relation("ProductSaleSoldBy")
   productSalesVoided ProductSale[]     @relation("ProductSaleVoidedBy")
+  serviceStockSet    ServiceStock[]    @relation("ServiceStockUpdatedBy")
   settingsUpdated    AppSetting[]      @relation("AppSettingUpdatedBy")
   remindersSent      VehicleReminder[] @relation("VehicleReminderRemindedBy")
   remindersDismissed VehicleReminder[] @relation("VehicleReminderDismissedBy")
@@ -271,6 +272,7 @@ model Service {
   rewardRule      RewardRule?
   rewardClaims    RewardClaim[]
   priceOverrides  BranchPriceOverride[]
+  stockUses       ServiceStock[]
 
   @@index([shopId])
   @@map("services")
@@ -878,10 +880,30 @@ model StockItem {
   createdBy   User              @relation("StockItemCreatedBy", fields: [createdByUserId], references: [id])
   moves       StockMove[]
   saleLines   ProductSaleLine[]
+  addonUses   ServiceStock[]
   giftItem    RewardGiftItem?
   rewardGifts RewardGift[]
 
   @@map("stock_items")
+}
+
+/// How much of a stock item one wash with this add-on uses (in the item's unit). Taken off when
+/// the wash is paid; put back if that wash is voided.
+model ServiceStock {
+  shopId          String   @default("") @map("shop_id")
+  serviceId       String   @map("service_id")
+  itemId          String   @map("item_id")
+  quantity        Float
+  updatedByUserId String   @map("updated_by_user_id")
+  updatedAt       DateTime @default(now()) @map("updated_at")
+
+  service   Service   @relation(fields: [serviceId], references: [id])
+  item      StockItem @relation(fields: [itemId], references: [id])
+  updatedBy User      @relation("ServiceStockUpdatedBy", fields: [updatedByUserId], references: [id])
+
+  @@id([shopId, serviceId, itemId])
+  @@index([shopId, itemId])
+  @@map("service_stock")
 }
 
 /// Append-only: every change to a stock balance. `quantity` is signed, in the item's unit.
@@ -889,7 +911,7 @@ model StockMove {
   id              String   @id @default(uuid())
   shopId          String   @default("") @map("shop_id")
   itemId          String   @map("item_id")
-  kind            String // in | use | count | void | gift | sale | sale_void
+  kind            String // in | use | count | void | gift | sale | sale_void | addon | addon_void
   quantity        Float
   balanceAfter    Float    @map("balance_after")
   note            String?

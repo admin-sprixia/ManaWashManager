@@ -83,6 +83,19 @@ async function undoVoidedJobExtras(db: DbClient, d1: D1Database, jobId: string, 
   await placeOrderRepo.releaseShopWash(d1, db.$shopId(), jobId);
   await shopPlanRepo.release(d1, db.$shopId(), jobId);
   await shopPlanRepo.cancelSale(db, jobId);
+  await addonStockSafely(() => stockRepo.returnForVoidedJob(db, jobId, userId), jobId);
+}
+
+/**
+ * Add-on stock follows the money but never blocks it: a payment or void that went through stays
+ * done even if the shelf can't be updated (the owner recounts). Safe to repeat.
+ */
+async function addonStockSafely(run: () => Promise<unknown>, jobId: string) {
+  try {
+    await run();
+  } catch (e) {
+    console.error('addon stock failed', jobId, e);
+  }
 }
 
 /** Client-generated ids (offline queue) — opaque, URL-safe, bounded. */
@@ -1316,6 +1329,8 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
     // only finishes what's missing.
     const settle = async () => {
       await settleReferralForPaidJob(db, id, userId);
+      // The add-ons' stock (windshield washer liquid…) comes off the shelf.
+      await addonStockSafely(() => stockRepo.takeForPaidJob(db, id, userId), id);
       return settleRewardsForPaidJob(db, id, userId);
     };
 
@@ -1561,6 +1576,20 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
       toNames,
       reason: body.reason,
     });
-    if (changed) return c.json(changed, 200);
-    return c.json({ error: 'job_changed' as const, message: 'This job just changed. Check it and try again.' }, 409);
+    if (!changed) return c.json({ error: 'job_changed' as const, message: 'This job just changed. Check it and try again.' }, 409);
+    // A paid wash's add-ons already took their stock: move only the difference.
+    if (from === 'paid') {
+      await addonStockSafely(
+        () =>
+          stockRepo.changeForPaidJob(db, {
+            jobId: id,
+            before: job.jobServices.map((js) => ({ serviceId: js.serviceId, quantity: js.quantity })),
+            after: priced.lineItems.map((l) => ({ serviceId: l.serviceId, quantity: l.quantity })),
+            userId: session.sub,
+            registrationNumber: changed.vehicle?.registrationNumber ?? null,
+          }),
+        id,
+      );
+    }
+    return c.json(changed, 200);
   });

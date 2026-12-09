@@ -75,6 +75,7 @@ import { SellerField } from '../components/newWash/SellerField';
 import { RewardsPanel } from '../components/newWash/RewardsPanel';
 import { VisitCard } from '../components/newWash/VisitCard';
 import { SellPlanSheet } from '../components/newWash/SellPlanSheet';
+import { AddonsPicker } from '../components/newWash/AddonsPicker';
 import { VehicleModelPicker, useModelEdits } from '../components/newWash/VehicleModelPicker';
 import { BeforePhotos, type PendingPhoto } from '../components/newWash/BeforePhotos';
 import { offerPhoto } from '../utils/requiredPhoto';
@@ -675,16 +676,26 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     return parts.join(' · ');
   };
 
+  // Add-ons (windshield washer liquid, tyre shine…) sit behind their own button, apart from the
+  // washes, so the menu stays short and an add-on is never mistaken for a wash.
+  const isAddon = useCallback((s: Pick<Service, 'kind'> | undefined) => parseServiceKind(s?.kind) === 'addon', []);
+  const mainServices = useMemo(() => servicesForVehicle.filter((s) => !isAddon(s)), [servicesForVehicle, isAddon]);
+  const addonsForVehicle = useMemo(() => servicesForVehicle.filter((s) => isAddon(s)), [servicesForVehicle, isAddon]);
+  const hasWashPicked = useMemo(
+    () => [...selectedServiceIds].some((id) => !isAddon(services.find((s) => s.id === id))),
+    [selectedServiceIds, services, isAddon],
+  );
+
   const serviceGroups = useMemo(() => {
     const q = serviceQuery.trim().toLowerCase();
     const matches = q
-      ? servicesForVehicle.filter((s) => s.name.toLowerCase().includes(q))
-      : servicesForVehicle;
+      ? mainServices.filter((s) => s.name.toLowerCase().includes(q))
+      : mainServices;
     return SERVICE_GROUP_ORDER.map((group) => ({
       group,
       items: matches.filter((s) => groupForService(s) === group),
     })).filter((g) => g.items.length > 0);
-  }, [servicesForVehicle, serviceQuery]);
+  }, [mainServices, serviceQuery]);
 
   const selectedServices = useMemo(
     () => servicesForVehicle.filter((s) => selectedServiceIds.has(s.id)),
@@ -2106,13 +2117,13 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             </View>
           ) : (
             <>
-              {servicesForVehicle.length > SEARCH_THRESHOLD ? (
+              {mainServices.length > SEARCH_THRESHOLD ? (
                 <View style={styles.searchWrap}>
                   <View style={styles.search}>
                     <IconSearch size={17} color={colors.slate} />
                     <TextInput
                       style={styles.searchInput}
-                      placeholder={`Search ${servicesForVehicle.length} services`}
+                      placeholder={`Search ${mainServices.length} services`}
                       placeholderTextColor={colors.slate}
                       value={serviceQuery}
                       onChangeText={setServiceQuery}
@@ -2135,7 +2146,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
               ) : null}
 
               {serviceGroups.length === 0 ? (
-                <Text style={styles.emptySearch}>No services match “{serviceQuery}”</Text>
+                serviceQuery.trim() ? <Text style={styles.emptySearch}>No services match “{serviceQuery}”</Text> : null
               ) : (
                 serviceGroups.map(({ group, items }) => (
                   <View key={group}>
@@ -2173,6 +2184,19 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
                   </View>
                 ))
               )}
+
+              {addonsForVehicle.length > 0 ? (
+                <AddonsPicker
+                  addons={addonsForVehicle.map((s) => ({ id: s.id, name: s.name, description: s.description, price: priceFor(s.id) }))}
+                  selected={selectedServiceIds}
+                  onToggle={(id) => {
+                    animate();
+                    toggleService(id);
+                  }}
+                  hasWash={hasWashPicked}
+                  formatMoney={formatRupees}
+                />
+              ) : null}
 
               {commissionTotal > 0 && pickedSellers.length > 0 ? (
                 <SellerField

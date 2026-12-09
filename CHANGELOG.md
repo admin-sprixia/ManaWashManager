@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.19] - 2026-12-09
+
+### Added
+
+- **WhatsApp knows our customers.** When someone we have washed for writes in, the welcome shows
+  each of their vehicles: the wash plan with washes left (per wash) and the valid-till date, stamp
+  card progress or a free wash ready, a welcome gift waiting, and coupons. Then a **Menu** with Car
+  services, Bike services, **My plan** (washes left and the days used), **My washes & bills** (the
+  last 5; tap one to see its bill again), **My rewards**, **Refer a friend**, **Is it busy now?**
+  (vehicles being washed and waiting), Directions and Talk to us. New numbers keep the simple
+  welcome with three buttons.
+- **Gentle reminders inside the reply** (never sent on their own): the last wash on a plan, a plan
+  ending within 7 days (renew at the counter, 1 unused wash carries over), and "due for a wash?"
+  after 15 days.
+- **Typed shortcuts:** plan / balance / washes left, bill, rewards, busy, refer, in English and
+  Telugu. Each person only ever sees their own vehicles and bills.
+
 ## [1.0.18] - 2026-12-09
 
 ### Added

@@ -15,6 +15,7 @@ import {
   WA_MAX_LIST_ROWS,
   WA_ROW_DESCRIPTION_MAX,
   WA_ROW_TITLE_MAX,
+  type ChatAccount,
   type ChatBranch,
   type ChatContext,
   type ChatMessage,
@@ -854,5 +855,253 @@ describe('WhatsApp assistant: the Services & Prices Flow', () => {
     const ids = WA_FLOW_JSON.screens.map((sc) => sc.id);
     expect(Object.keys(WA_FLOW_JSON.routing_model)).toEqual(ids);
     expect(JSON.stringify(WA_FLOW_JSON).length).toBeLessThan(10_000_000);
+  });
+});
+
+// ─── A customer we know: their plan, rewards, bills ───────────────────────────
+
+describe('WhatsApp assistant: a customer we know', () => {
+  // 28 Oct 2026 (India), as `ctx`.
+  const gnani: ChatAccount = {
+    phone: '7680071169',
+    canRefer: true,
+    vehicles: [
+      {
+        branchId: 'b1',
+        registrationNumber: 'AP40NF1169',
+        category: 'car',
+        lastWashOn: '2026-10-26',
+        plans: [
+          {
+            title: 'Express Plus',
+            useBy: '2027-01-11',
+            washesLeft: 2,
+            washesTotal: 4,
+            items: [
+              { name: 'Express Wash', left: 1 },
+              { name: 'Basic Wash', left: 1 },
+            ],
+            usedOn: ['2026-10-26', '2026-10-12'],
+          },
+        ],
+        cards: [{ name: 'Basic Wash', stamps: 4, every: 6, free: 0 }],
+        gifts: ['Car perfume'],
+        coupons: [],
+      },
+      {
+        branchId: 'b1',
+        registrationNumber: 'AP39KK1234',
+        category: 'bike',
+        lastWashOn: '2026-09-30',
+        plans: [],
+        cards: [{ name: 'Bike Basic Wash', stamps: 0, every: 5, free: 1 }],
+        gifts: [],
+        coupons: [{ percent: 10, useBy: '2026-11-05' }],
+      },
+    ],
+    washes: [
+      {
+        id: 'job_2',
+        branchId: 'b1',
+        paidAt: '2026-10-26T04:12:00Z',
+        registrationNumber: 'AP40NF1169',
+        lines: [{ name: 'Express Wash', quantity: 1, amount: 29900 }],
+        subtotal: 29900,
+        discount: 29900,
+        discountReason: 'Plan wash',
+        total: 0,
+        method: 'upi',
+        cashAmount: null,
+        planWash: true,
+      },
+      {
+        id: 'job_1',
+        branchId: 'b1',
+        paidAt: '2026-10-05T12:51:00Z',
+        registrationNumber: 'AP40NF1169',
+        lines: [
+          { name: 'Basic Wash', quantity: 1, amount: 49900 },
+          { name: 'Tyre Shine', quantity: 1, amount: 4900 },
+        ],
+        subtotal: 54800,
+        discount: 4800,
+        discountReason: 'Regular',
+        total: 50000,
+        method: 'upi',
+        cashAmount: 20000,
+        planWash: false,
+      },
+    ],
+  };
+  const known = (account = gnani, lang: ChatPerson['lang'] = null, c: ChatContext = ctx): ChatContext => ({
+    ...c,
+    person: { name: 'Gnani', returning: true, lang, account },
+  });
+  const say = (input: Parameters<typeof chatReply>[0], c: ChatContext = known()) => chatReply(input, c).messages;
+
+  it('welcomes them with their plan, stamps, gift, free wash and coupon, and a menu', () => {
+    const m = as(only(say({ kind: 'text', text: 'Hi' })), 'list');
+    expectValid([m]);
+    expect(m.text).toContain('Welcome back, Gnani! 👋');
+    expect(m.text).toContain('🚗 *AP40NF1169*');
+    expect(m.text).toContain('📦 *Express Plus*: *2 washes left* (1 Express Wash, 1 Basic Wash)');
+    expect(m.text).toContain('Valid till 11 Jan 2027');
+    expect(m.text).toContain('⭐ Basic Wash card: 4 of 6 stamps · 2 more for a free one');
+    expect(m.text).toContain('🎁 Your welcome gift (Car perfume) is waiting — ask at the counter');
+    expect(m.text).toContain('🏍️ *AP39KK1234*');
+    expect(m.text).toContain('🎉 *Free Bike Basic Wash ready* — just tell us at the counter');
+    expect(m.text).toContain('🏷️ *10% off* your next wash · use by 5 Nov');
+    expect(m.text).toContain('🚿 Last washed on 30 Sep — due for a wash?');
+    expect(m.text).not.toContain('Last washed on 26 Oct');
+    expect(m.text).toContain('🕗 Open today: 7 am – 8 pm');
+    expect(m.rows.map((r) => r.id)).toEqual(['cat|b1|car', 'cat|b1|bike', 'me|b1|plan', 'me|b1|washes', 'me|b1|rewards', 'me|b1|refer', 'busy|b1', 'loc|b1', 'talk|b1']);
+    expect(m.rows.find((r) => r.id === 'me|b1|plan')?.description).toBe('2 washes left · washes used and when');
+    expect(m.rows.find((r) => r.id === 'me|b1|washes')?.description).toBe('Last: 26 Oct · ₹0');
+    expect(m.rows.find((r) => r.id === 'me|b1|rewards')?.description).toBe('A free wash is ready for you 🎉');
+  });
+
+  it('nudges when the plan is on its last wash, or about to end', () => {
+    const last = { ...gnani, vehicles: [{ ...gnani.vehicles[0]!, plans: [{ ...gnani.vehicles[0]!.plans[0]!, washesLeft: 1, items: [{ name: 'Basic Wash', left: 1 }] }] }] };
+    let m = as(only(say({ kind: 'text', text: 'hi' }, known(last))), 'list');
+    expect(m.text).toContain('*1 wash left* (Basic Wash)');
+    expect(m.text).toContain('⏳ Last wash on your plan — renew at the counter to keep saving.');
+    const ending = { ...gnani, vehicles: [{ ...gnani.vehicles[0]!, plans: [{ ...gnani.vehicles[0]!.plans[0]!, useBy: '2026-11-01' }] }] };
+    m = as(only(say({ kind: 'text', text: 'hi' }, known(ending))), 'list');
+    expect(m.text).toContain('⏳ Ends in 4 days — use your 2 washes, or renew at the counter and 1 unused wash carries over.');
+    const used = { ...gnani, vehicles: [{ ...gnani.vehicles[0]!, plans: [{ ...gnani.vehicles[0]!.plans[0]!, washesLeft: 0, items: [] }] }] };
+    m = as(only(say({ kind: 'text', text: 'hi' }, known(used))), 'list');
+    expect(m.text).toContain('✅ All washes used — renew at the counter to keep saving.');
+  });
+
+  it('keeps a quiet welcome for a customer with nothing to report, and no menu rows they can’t use', () => {
+    const plain: ChatAccount = { phone: '9000000001', canRefer: false, washes: [], vehicles: [{ ...gnani.vehicles[0]!, plans: [], cards: [], gifts: [], coupons: [], lastWashOn: '2026-10-27' }] };
+    const m = as(only(say({ kind: 'text', text: 'Hello' }, known(plain))), 'list');
+    expectValid([m]);
+    expect(m.text).not.toContain('AP40NF1169');
+    expect(m.rows.map((r) => r.id)).toEqual(['cat|b1|car', 'cat|b1|bike', 'busy|b1', 'loc|b1', 'talk|b1']);
+  });
+
+  it('shows three vehicles at most in the welcome', () => {
+    const many = { ...gnani, vehicles: Array.from({ length: 5 }, (_, i) => ({ ...gnani.vehicles[1]!, registrationNumber: `AP39KK000${i}` })) };
+    const m = as(only(say({ kind: 'text', text: 'hi' }, known(many))), 'list');
+    expect(m.text.match(/AP39KK000/g)).toHaveLength(3);
+    expect(m.text).toContain('+2 more — tap *My plan* or *My rewards*');
+  });
+
+  it('My plan: what’s left of each wash, until when, and the days used', () => {
+    const m = as(only(say({ kind: 'choice', id: 'me|b1|plan' })), 'buttons');
+    expectValid([m]);
+    expect(m.text).toContain('📦 *Your wash plan*');
+    expect(m.text).toContain('🚗 *AP40NF1169*');
+    expect(m.text).toContain('Used 2 of 4: 26 Oct, 12 Oct');
+    expect(m.text).not.toContain('AP39KK1234');
+    expect(m.buttons.map((b) => b.id)).toEqual(['cat|b1|car', 'cat|b1|bike', 'loc|b1']);
+  });
+
+  it('typing "balance", "my plan" or "plan" (with a plan) opens My plan', () => {
+    for (const word of ['balance', 'My plan', 'washes left?', 'plan', 'నా ప్లాన్']) {
+      expect(bodyOf(only(say({ kind: 'text', text: word })))).toContain('Express Plus');
+    }
+  });
+
+  it('"plan" without a plan still shows the plans to buy', () => {
+    const none = { ...gnani, vehicles: gnani.vehicles.map((v) => ({ ...v, plans: [] })) };
+    const r = say({ kind: 'text', text: 'plan' }, known(none));
+    expect(r.map(bodyOf).join('\n')).toContain('Pick your vehicle first');
+    expect(bodyOf(only(say({ kind: 'choice', id: 'me|b1|plan' }, known(none))))).toContain("You don't have a wash plan right now.");
+  });
+
+  it('My washes lists the last bills; a row opens the bill', () => {
+    const list = as(only(say({ kind: 'text', text: 'bill' })), 'list');
+    expectValid([list]);
+    expect(list.rows).toEqual([
+      { id: 'bill|b1|job_2', title: '26 Oct · AP40NF1169', description: 'Express Wash · plan wash' },
+      { id: 'bill|b1|job_1', title: '5 Oct · AP40NF1169', description: 'Basic Wash + Tyre Shine · ₹500' },
+    ]);
+    const bill = only(say({ kind: 'choice', id: 'bill|b1|job_1' }));
+    expect(bill.type).toBe('text');
+    expect(bodyOf(bill)).toBe(
+      [
+        '🧾 *Bill* · Sri Mana Wash',
+        '📅 5 Oct, 6:21 pm',
+        '🚗 AP40NF1169',
+        '',
+        '• Basic Wash — ₹499',
+        '• Tyre Shine — ₹49',
+        '• Discount (Regular) — −₹48',
+        '',
+        '*Total: ₹500*',
+        '✅ Paid: ₹200 cash + ₹300 UPI',
+      ].join('\n'),
+    );
+    expect(bodyOf(only(say({ kind: 'choice', id: 'bill|b1|job_2' })))).toContain('✅ Paid from your wash plan');
+    expect(bodyOf(only(say({ kind: 'choice', id: 'bill|b1|job_old' })))).toContain("That bill isn't in your last few washes");
+  });
+
+  it('never shows a bill to someone it doesn’t belong to', () => {
+    const stranger: ChatContext = { ...ctx, person: { name: null, returning: true, lang: null } };
+    expect(bodyOf(only(say({ kind: 'choice', id: 'bill|b1|job_1' }, stranger)))).toContain("That bill isn't in your last few washes");
+    expect(bodyOf(only(say({ kind: 'text', text: 'my bills' }, stranger)))).toContain("We can't find a paid wash for this number yet.");
+    expect(bodyOf(only(say({ kind: 'choice', id: 'me|b1|refer' }, stranger)))).toContain('opens after your first paid wash');
+  });
+
+  it('My rewards: stamps, free washes, gifts and coupons per vehicle', () => {
+    const m = as(only(say({ kind: 'text', text: 'rewards' })), 'buttons');
+    expectValid([m]);
+    expect(m.text).toContain('⭐ *Your rewards*');
+    expect(m.text).toContain('4 of 6 stamps');
+    expect(m.text).toContain('Free Bike Basic Wash ready');
+    expect(m.text).toContain('10% off');
+    expect(m.text).not.toContain('Express Plus');
+  });
+
+  it('Refer a friend: give the counter my number', () => {
+    const m = only(say({ kind: 'choice', id: 'me|b1|refer' }));
+    expect(bodyOf(m)).toContain('*+91 76800 71169*');
+    expect(bodyOf(m)).toContain('5–10% off');
+    expect(bodyOf(only(say({ kind: 'text', text: 'Refer a friend' })))).toContain('*+91 76800 71169*');
+  });
+
+  it('Is it busy now? counts the board, and knows when it’s closed', () => {
+    const at = (queue: ChatBranch['queue'], now = EVENING): ChatContext => known(gnani, null, { ...ctx, now, branches: [{ ...hub, queue }] });
+    expect(bodyOf(only(say({ kind: 'choice', id: 'busy|b1' }, at({ washing: 0, waiting: 0 }))))).toContain('*No queue right now*');
+    const busy = as(only(say({ kind: 'text', text: 'is it busy now?' }, at({ washing: 2, waiting: 3 }))), 'buttons');
+    expectValid([busy]);
+    expect(busy.text).toContain('🚿 Being washed: 2 vehicles');
+    expect(busy.text).toContain('⏳ Waiting: 3 vehicles');
+    expect(busy.buttons.map((b) => b.id)).toEqual(['loc|b1', 'talk|b1']);
+    expect(bodyOf(only(say({ kind: 'choice', id: 'busy|b1' }, at({ washing: 1, waiting: 0 }))))).toContain('you\'ll be next');
+    const late = at({ washing: 0, waiting: 0 }, new Date('2026-10-28T15:00:00Z'));
+    expect(bodyOf(only(say({ kind: 'choice', id: 'busy|b1' }, late)))).toContain("We're closed right now.");
+    // Anyone can ask, customer or not.
+    expect(bodyOf(only(chatReply({ kind: 'text', text: 'busy' }, { ...ctx, branches: [{ ...hub, queue: { washing: 0, waiting: 1 } }] }).messages))).toContain('Waiting: 1 vehicle');
+  });
+
+  it('speaks Telugu', () => {
+    const c = known(gnani, 'te');
+    const m = as(only(say({ kind: 'text', text: 'హాయ్' }, c)), 'list');
+    expectValid([m]);
+    expect(m.text).toContain('మళ్ళీ స్వాగతం, Gnani గారు! 👋');
+    expect(m.text).toContain('*2 వాష్‌లు మిగిలాయి*');
+    expect(m.text).toContain('11 జనవరి 2027 వరకు');
+    expect(m.button).toBe('మెనూ');
+    for (const id of ['me|b1|plan', 'me|b1|washes', 'me|b1|rewards', 'me|b1|refer', 'busy|b1', 'bill|b1|job_1']) {
+      const r = say({ kind: 'choice', id }, c);
+      expectValid(r);
+      expect(r.map(bodyOf).join('')).toMatch(/[ఀ-౿]/u);
+    }
+  });
+
+  it('every reply fits WhatsApp’s limits, even with long names', () => {
+    const long = 'Super Long Service Name That Keeps Going On';
+    const big = {
+      ...gnani,
+      washes: Array.from({ length: 5 }, (_, i) => ({ ...gnani.washes[1]!, id: `job_${i}`, registrationNumber: 'TS09FG8012', lines: [{ name: long, quantity: 2, amount: 100 }, { name: long, quantity: 1, amount: 100 }] })),
+      vehicles: gnani.vehicles.map((v) => ({ ...v, plans: v.plans.map((p) => ({ ...p, title: long, items: [{ name: long, left: 1 }, { name: long, left: 1 }] })) })),
+    };
+    for (const input of ['hi', 'balance', 'bill', 'rewards', 'refer', 'busy'].map((text) => ({ kind: 'text' as const, text }))) {
+      expectValid(say(input, known(big)));
+    }
+    expectValid(say({ kind: 'choice', id: 'bill|b1|job_3' }, known(big)));
   });
 });

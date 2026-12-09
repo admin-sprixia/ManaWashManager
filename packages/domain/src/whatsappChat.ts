@@ -5,6 +5,7 @@ import { buildPlan, MONTHLY_PLAN_VALID_MONTHS, PLAN_GRACE_DAYS, PLAN_LENGTHS, PL
 import type { ServiceKind } from './serviceNetwork';
 import { bodyTypeDef, bodyTypeForName } from './vehicleCatalog';
 import { VEHICLE_MAKES, vehicleGuideRows, vehicleTypeKeysFor, type VehicleGuideRow, type VehicleModelEdit } from './vehicleMakes';
+import { istDay } from './places';
 
 /**
  * The WhatsApp assistant on the business number. "Hi" gets the welcome: the banner, a greeting by
@@ -30,6 +31,7 @@ export const WA_BUTTON_TITLE_MAX = 20;
 export const WA_ROW_TITLE_MAX = 24;
 export const WA_ROW_DESCRIPTION_MAX = 72;
 export const WA_BUTTONS_BODY_MAX = 1024;
+export const WA_LIST_BODY_MAX = 4096;
 export const WA_FOOTER_MAX = 60;
 export const WA_ID_MAX = 200;
 
@@ -58,6 +60,8 @@ export interface ChatBranch {
     durationMin?: number | null;
     prices: { vehicleTypeId: string; price: number }[];
   }[];
+  /** Cars in the shop right now (for "Is it busy now?"); absent = not known. */
+  queue?: { washing: number; waiting: number } | null;
   /** Wash plans sold at the shop, prices in paise. */
   plans: {
     name: string;
@@ -85,7 +89,75 @@ export interface ChatPerson {
   context?: string | null;
   /** A teammate replied lately: typed messages go to them, not the assistant. */
   paused?: boolean;
+  /** They're a customer on our books: their vehicles, plans, rewards and recent bills. */
+  account?: ChatAccount | null;
 }
+
+/**
+ * A customer's own details, read for the number writing to us (never anyone else's): shown in
+ * the welcome and in My plan / My washes / My rewards. Days are India dates (YYYY-MM-DD).
+ */
+export interface ChatAccount {
+  /** Their number, for Refer a friend ("give the counter my number"). */
+  phone: string;
+  vehicles: ChatAccountVehicle[];
+  /** Their last paid washes, newest first (at most CHAT_WASHES_MAX). */
+  washes: ChatAccountWash[];
+  /** They've had a paid wash, so they can refer friends. */
+  canRefer: boolean;
+}
+
+export interface ChatAccountVehicle {
+  branchId: string;
+  registrationNumber: string;
+  category: VehicleCategory;
+  /** India date of the last paid wash; null = none yet. */
+  lastWashOn: string | null;
+  /** Running wash plans: what's left of each wash in the pack, and the days washes were used. */
+  plans: {
+    title: string;
+    /** Last day to use it (the plan's end plus its grace week). */
+    useBy: string;
+    washesLeft: number;
+    washesTotal: number;
+    items: { name: string; left: number }[];
+    /** Days a wash was used, newest first. */
+    usedOn: string[];
+  }[];
+  /** Stamp cards with something on them. */
+  cards: { name: string; stamps: number; every: number; free: number }[];
+  /** Welcome gifts waiting at the counter. */
+  gifts: string[];
+  /** Discount coupons to use on this vehicle. */
+  coupons: { percent: number; useBy: string }[];
+}
+
+export interface ChatAccountWash {
+  id: string;
+  branchId: string;
+  /** When it was paid (ISO). */
+  paidAt: string;
+  registrationNumber: string;
+  lines: { name: string; quantity: number; amount: number }[];
+  subtotal: number;
+  discount: number;
+  discountReason: string | null;
+  total: number;
+  method: 'cash' | 'upi' | 'other' | null;
+  /** Split bill: its cash part (the rest by `method`). */
+  cashAmount: number | null;
+  /** A wash plan paid for it. */
+  planWash: boolean;
+}
+
+/** A vehicle shows "last washed on …" in the welcome this many days after its last wash. */
+export const CHAT_DUE_DAYS = 15;
+/** A plan this close to its last day gets the "use them or renew" line. */
+export const CHAT_PLAN_ENDING_DAYS = 7;
+/** Bills kept for My washes. */
+export const CHAT_WASHES_MAX = 5;
+/** Vehicles shown in the welcome; the rest are in My plan / My rewards. */
+const WELCOME_VEHICLES_MAX = 3;
 
 export interface ChatContext {
   /** The name customers know, e.g. "Sri Mana Wash". */
@@ -149,6 +221,21 @@ const TELUGU_WORDS = new Set(['telugu', 'తెలుగు']);
 /** Asks for the wash plans of the last price list. */
 const PLAN_WORDS = new Set(['plan', 'plans', 'monthly plan', 'monthly plans', 'wash plan', 'wash plans', 'ప్లాన్', 'ప్లాన్లు', 'ప్లాన్‌లు']);
 const ENGLISH_WORDS = new Set(['english', 'ఇంగ్లీష్']);
+/** Typed shortcuts to a customer's own details. Matched on the message with punctuation dropped. */
+const MY_PLAN_WORDS = new Set([
+  'my plan', 'my plans', 'balance', 'plan balance', 'my balance', 'washes left', 'how many washes left', 'how many washes',
+  'remaining washes', 'remaining', 'pending washes', 'నా ప్లాన్', 'బ్యాలెన్స్', 'ఎన్ని వాష్‌లు ఉన్నాయి', 'మిగిలిన వాష్‌లు',
+]);
+const BILL_WORDS = new Set([
+  'bill', 'bills', 'my bill', 'my bills', 'last bill', 'receipt', 'invoice', 'my washes', 'history', 'wash history', 'బిల్లు', 'బిల్', 'బిల్లులు',
+]);
+const REWARD_WORDS = new Set([
+  'reward', 'rewards', 'my rewards', 'stamp', 'stamps', 'stamp card', 'free wash', 'gift', 'my gift', 'coupon', 'coupons', 'రివార్డ్స్', 'గిఫ్ట్', 'కూపన్',
+]);
+const BUSY_WORDS = new Set([
+  'busy', 'is it busy', 'is it busy now', 'rush', 'queue', 'any queue', 'waiting time', 'wait time', 'crowd', 'రద్దీ', 'రష్', 'క్యూ',
+]);
+const REFER_WORDS = new Set(['refer', 'referral', 'refer a friend', 'invite', 'invite a friend', 'రెఫర్']);
 
 /** The language a message is written in, if it says: Telugu script means Telugu. */
 export function chatLanguageOf(text: string): ChatLang | null {
@@ -353,7 +440,9 @@ function greeting(t: Turn): string {
  * The banner, a greeting with today's hours, and Car services / Bike services / Get Directions.
  * There's no language button: a line says how to switch, and writing in Telugu switches anyway.
  */
-function welcome(t: Turn, b: ChatBranch): Extract<ChatMessage, { type: 'buttons' }> {
+function welcome(t: Turn, b: ChatBranch): ChatMessage {
+  const account = t.ctx.person?.account;
+  if (account) return accountWelcome(t, b, account);
   const returning = !!t.ctx.person?.returning;
   const where = branchLine(t, b);
   const cats = categoriesAt(b, t.edits);
@@ -395,6 +484,405 @@ function welcome(t: Turn, b: ChatBranch): Extract<ChatMessage, { type: 'buttons'
     text,
     buttons: mainButtons(t, b),
   };
+}
+
+// ─── Their account: plans, stamps, gifts and bills ───────────────────────────
+
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const TE_MONTHS = ['జనవరి', 'ఫిబ్రవరి', 'మార్చి', 'ఏప్రిల్', 'మే', 'జూన్', 'జులై', 'ఆగస్టు', 'సెప్టెంబర్', 'అక్టోబర్', 'నవంబర్', 'డిసెంబర్'] as const;
+
+/** "6 Dec", or "6 Dec 2027" when it isn't this year. Telugu month names in Telugu. */
+function dayText(t: Turn, day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  if (!y || !m || !d) return day;
+  const month = te(t) ? TE_MONTHS[m - 1]! : EN_MONTHS[m - 1]!;
+  const year = y === Number(istDay(t.now).slice(0, 4)) ? '' : ` ${y}`;
+  return `${d} ${month}${year}`;
+}
+
+/** Whole days from today (India) to `day`; negative when it's past. */
+function daysUntil(t: Turn, day: string): number {
+  const at = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+  return Math.round((at(day) - at(istDay(t.now))) / 86_400_000);
+}
+
+/** "8 Dec, 10:42 AM" in India time. */
+function paidText(t: Turn, iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const ist = new Date(at.getTime() + IST_OFFSET_MINUTES * 60_000);
+  const hh = String(ist.getUTCHours()).padStart(2, '0');
+  const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+  return `${dayText(t, istDay(at))}, ${clock(t, `${hh}:${mm}`)}`;
+}
+
+const plural = (t: Turn, n: number, en: string, enMany: string, telugu: string) => (te(t) ? `${n} ${telugu}` : `${n} ${n === 1 ? en : enMany}`);
+const washesText = (t: Turn, n: number) => plural(t, n, 'wash', 'washes', 'వాష్‌లు');
+const vehicleEmoji = (v: Pick<ChatAccountVehicle, 'category'>) => (v.category === 'bike' ? '🏍️' : '🚗');
+const methodText = (t: Turn, m: ChatAccountWash['method']) =>
+  m === 'upi' ? 'UPI' : m === 'cash' ? say(t, 'cash', 'నగదు') : say(t, 'other', 'ఇతర');
+
+/** Vehicles with a plan first, then the most recently washed. */
+function vehicleOrder(account: ChatAccount): ChatAccountVehicle[] {
+  return [...account.vehicles].sort(
+    (a, b) => Number(b.plans.length > 0) - Number(a.plans.length > 0) || (b.lastWashOn ?? '').localeCompare(a.lastWashOn ?? ''),
+  );
+}
+
+/** "(1 Express Wash, 1 Basic Wash)" — what's left, by wash. */
+function planLeftItems(t: Turn, p: ChatAccountVehicle['plans'][number]): string {
+  const left = p.items.filter((i) => i.left > 0);
+  if (!left.length) return '';
+  return ` (${left.map((i) => (left.length === 1 && i.left === p.washesLeft ? i.name : `${i.left} ${i.name}`)).join(', ')})`;
+}
+
+/** The "use them or renew" nudge for a plan running out, if it is. */
+function planNudge(t: Turn, p: ChatAccountVehicle['plans'][number]): string | null {
+  const days = daysUntil(t, p.useBy);
+  if (p.washesLeft === 0) {
+    return say(t, '✅ All washes used — renew at the counter to keep saving.', '✅ అన్ని వాష్‌లు వాడేశారు — ఆదా కొనసాగించడానికి కౌంటర్‌లో రెన్యూ చేయండి.');
+  }
+  if (days <= CHAT_PLAN_ENDING_DAYS) {
+    const when =
+      days <= 0 ? say(t, 'today', 'ఈరోజే') : days === 1 ? say(t, 'tomorrow', 'రేపు') : say(t, `in ${days} days`, `${days} రోజుల్లో`);
+    return say(
+      t,
+      `⏳ Ends ${when} — use your ${washesText(t, p.washesLeft)}, or renew at the counter and 1 unused wash carries over.`,
+      `⏳ ${when} ముగుస్తుంది — మీ ${washesText(t, p.washesLeft)} వాడుకోండి, లేదా కౌంటర్‌లో రెన్యూ చేస్తే 1 మిగిలిన వాష్ కొత్త ప్లాన్‌కి వస్తుంది.`,
+    );
+  }
+  if (p.washesLeft === 1) {
+    return say(t, '⏳ Last wash on your plan — renew at the counter to keep saving.', '⏳ మీ ప్లాన్‌లో ఇదే చివరి వాష్ — ఆదా కొనసాగించడానికి కౌంటర్‌లో రెన్యూ చేయండి.');
+  }
+  return null;
+}
+
+/** A plan in two or three lines: what's left, until when, and any nudge. */
+function planLines(t: Turn, p: ChatAccountVehicle['plans'][number]): string[] {
+  const nudge = planNudge(t, p);
+  return [
+    say(
+      t,
+      `📦 *${p.title}*: *${washesText(t, p.washesLeft)} left*${planLeftItems(t, p)}`,
+      `📦 *${p.title}*: *${washesText(t, p.washesLeft)} మిగిలాయి*${planLeftItems(t, p)}`,
+    ),
+    say(t, `      Valid till ${dayText(t, p.useBy)}`, `      ${dayText(t, p.useBy)} వరకు`),
+    ...(nudge ? [nudge] : []),
+  ];
+}
+
+function cardLines(t: Turn, c: ChatAccountVehicle['cards'][number]): string[] {
+  if (c.free > 0) {
+    const times = c.free > 1 ? ` ×${c.free}` : '';
+    return [say(t, `🎉 *Free ${c.name} ready*${times} — just tell us at the counter`, `🎉 *ఉచిత ${c.name} రెడీ*${times} — కౌంటర్‌లో చెప్పండి చాలు`)];
+  }
+  if (c.stamps <= 0) return [];
+  const togo = Math.max(0, c.every - c.stamps);
+  return [
+    say(
+      t,
+      `⭐ ${c.name} card: ${c.stamps} of ${c.every} stamps · ${togo} more for a free one`,
+      `⭐ ${c.name} కార్డ్: ${c.every} లో ${c.stamps} స్టాంప్‌లు · ఇంకా ${togo} తో ఒకటి ఉచితం`,
+    ),
+  ];
+}
+
+function rewardLines(t: Turn, v: ChatAccountVehicle): string[] {
+  return [
+    ...v.cards.flatMap((c) => cardLines(t, c)),
+    ...(v.gifts.length
+      ? [say(t, `🎁 Your welcome gift (${v.gifts.join(', ')}) is waiting — ask at the counter`, `🎁 మీ వెల్‌కమ్ గిఫ్ట్ (${v.gifts.join(', ')}) రెడీగా ఉంది — కౌంటర్‌లో అడగండి`)]
+      : []),
+    ...v.coupons.map((c) =>
+      say(t, `🏷️ *${c.percent}% off* your next wash · use by ${dayText(t, c.useBy)}`, `🏷️ తదుపరి వాష్‌పై *${c.percent}% తగ్గింపు* · ${dayText(t, c.useBy)} లోపు`),
+    ),
+  ];
+}
+
+function dueLine(t: Turn, v: ChatAccountVehicle): string | null {
+  if (!v.lastWashOn || -daysUntil(t, v.lastWashOn) < CHAT_DUE_DAYS) return null;
+  return say(t, `🚿 Last washed on ${dayText(t, v.lastWashOn)} — due for a wash?`, `🚿 చివరి వాష్ ${dayText(t, v.lastWashOn)} న — మళ్ళీ వాష్ చేయిద్దామా?`);
+}
+
+/** Everything worth knowing about one vehicle, or nothing when there's nothing to say. */
+function vehicleBlock(t: Turn, v: ChatAccountVehicle): string[] {
+  const due = dueLine(t, v);
+  const lines = [...v.plans.flatMap((p) => planLines(t, p)), ...rewardLines(t, v), ...(due ? [due] : [])];
+  return lines.length ? [`${vehicleEmoji(v)} *${v.registrationNumber}*`, ...lines] : [];
+}
+
+const hasRewards = (account: ChatAccount) =>
+  account.vehicles.some((v) => v.gifts.length || v.coupons.length || v.cards.some((c) => c.free > 0 || c.stamps > 0));
+
+/** The menu for a customer we know: services, their plan, bills and rewards, and the usual help. */
+function accountRows(t: Turn, b: ChatBranch, account: ChatAccount): ChatRow[] {
+  const rows: ChatRow[] = categoriesAt(b, t.edits).map((c) => ({
+    id: id('cat', b.id, c),
+    title: c === 'bike' ? say(t, '🏍️ Bike services', '🏍️ బైక్ సర్వీసులు') : say(t, '🚗 Car services', '🚗 కార్ సర్వీసులు'),
+    description: c === 'bike' ? say(t, 'Prices and plans for bikes', 'బైక్‌ల ధరలు, ప్లాన్‌లు') : say(t, 'Prices and plans for cars', 'కార్ల ధరలు, ప్లాన్‌లు'),
+  }));
+  const plans = account.vehicles.flatMap((v) => v.plans);
+  if (plans.length) {
+    const left = plans.reduce((n, p) => n + p.washesLeft, 0);
+    rows.push({
+      id: id('me', b.id, 'plan'),
+      title: say(t, '📦 My plan', '📦 నా ప్లాన్'),
+      description: say(t, `${washesText(t, left)} left · washes used and when`, `${washesText(t, left)} మిగిలాయి · ఎప్పుడు వాడారో`),
+    });
+  }
+  if (account.washes.length) {
+    const last = account.washes[0]!;
+    rows.push({
+      id: id('me', b.id, 'washes'),
+      title: say(t, '🧾 My washes & bills', '🧾 నా వాష్‌లు, బిల్లులు'),
+      description: say(t, `Last: ${dayText(t, istDay(new Date(last.paidAt)))} · ${rupees(last.total)}`, `చివరిది: ${dayText(t, istDay(new Date(last.paidAt)))} · ${rupees(last.total)}`),
+    });
+  }
+  if (hasRewards(account)) {
+    const free = account.vehicles.some((v) => v.cards.some((c) => c.free > 0));
+    rows.push({
+      id: id('me', b.id, 'rewards'),
+      title: say(t, '⭐ My rewards', '⭐ నా రివార్డ్స్'),
+      description: free ? say(t, 'A free wash is ready for you 🎉', 'మీకు ఉచిత వాష్ రెడీ 🎉') : say(t, 'Stamps, gifts and offers', 'స్టాంప్‌లు, గిఫ్ట్‌లు, ఆఫర్లు'),
+    });
+  }
+  if (account.canRefer) {
+    rows.push({
+      id: id('me', b.id, 'refer'),
+      title: say(t, '👥 Refer a friend', '👥 స్నేహితుడిని పరిచయం చేయండి'),
+      description: say(t, 'They save on their first wash, you get a coupon', 'వారికి మొదటి వాష్‌పై తగ్గింపు, మీకు కూపన్'),
+    });
+  }
+  rows.push(
+    { id: id('busy', b.id), title: say(t, '🕒 Is it busy now?', '🕒 ఇప్పుడు రద్దీగా ఉందా?'), description: say(t, 'Cars in the shop right now', 'ఇప్పుడు షాప్‌లో ఉన్న వాహనాలు') },
+    { id: id('loc', b.id), title: say(t, '📍 Get directions', '📍 దారి చూపించు'), description: b.address ? b.address : undefined },
+    { id: id('talk', b.id), title: say(t, '📞 Talk to us', '📞 మాతో మాట్లాడండి'), description: say(t, 'Call or visit us', 'కాల్ చేయండి లేదా రండి') },
+  );
+  return rows.slice(0, WA_MAX_LIST_ROWS).map((r) => ({
+    ...r,
+    title: cut(r.title, WA_ROW_TITLE_MAX),
+    ...(r.description ? { description: cut(r.description, WA_ROW_DESCRIPTION_MAX) } : {}),
+  }));
+}
+
+/** The welcome for a customer we know: their vehicles' plans, stamps and gifts, then the menu. */
+function accountWelcome(t: Turn, b: ChatBranch, account: ChatAccount): ChatMessage {
+  const blocks = vehicleOrder(account)
+    .map((v) => vehicleBlock(t, v))
+    .filter((x) => x.length);
+  const shown = blocks.slice(0, WELCOME_VEHICLES_MAX);
+  const more = blocks.length - shown.length;
+  const today = todayLine(t, b.hours);
+  const text = [
+    greeting(t),
+    say(t, `Great to see you again at ${branchLine(t, b)}.`, `${branchLine(t, b)} కి మళ్ళీ వచ్చినందుకు సంతోషం.`),
+    ...shown.flatMap((x) => ['', ...x]),
+    ...(more > 0 ? ['', say(t, `+${more} more — tap *My plan* or *My rewards*`, `+${more} ఇంకా — *నా ప్లాన్* లేదా *నా రివార్డ్స్* నొక్కండి`)] : []),
+    '',
+    ...(today ? [today] : []),
+    say(t, 'How can we help you today? Tap *Menu* 👇', 'మీకు ఎలా సహాయం చేయగలం? *మెనూ* నొక్కండి 👇'),
+    say(t, '(తెలుగు కోసం "తెలుగు" అని టైప్ చేయండి)', '(For English, type "English")'),
+  ].join('\n');
+  return {
+    type: 'list',
+    text: cut(text, WA_LIST_BODY_MAX),
+    button: say(t, 'Menu', 'మెనూ'),
+    title: say(t, 'How can we help?', 'ఎలా సహాయం చేయాలి?'),
+    rows: accountRows(t, b, account),
+    footer: menuFooter(t),
+  };
+}
+
+/** My plan: every plan on their vehicles, what's left of each wash, and the days they were used. */
+function myPlanReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undefined): ChatMessage[] {
+  const withPlans = (account ? vehicleOrder(account) : []).filter((v) => v.plans.length);
+  if (!withPlans.length) {
+    return [
+      {
+        type: 'buttons',
+        text: say(
+          t,
+          "You don't have a wash plan right now. 📦\n\nA plan is 4 washes to use on any days you like, and saves 8%. Pick your vehicle to see its plans 👇",
+          'ఇప్పుడు మీకు వాష్ ప్లాన్ లేదు. 📦\n\nప్లాన్ అంటే నచ్చిన రోజుల్లో వాడుకునే 4 వాష్‌లు, 8% ఆదా. ప్లాన్‌లు చూడటానికి మీ వాహనం ఎంచుకోండి 👇',
+        ),
+        buttons: mainButtons(t, b),
+      },
+    ];
+  }
+  const blocks = withPlans.map((v) => [
+    `${vehicleEmoji(v)} *${v.registrationNumber}*`,
+    ...v.plans.flatMap((p) => [
+      ...planLines(t, p),
+      ...(p.usedOn.length
+        ? [
+            say(
+              t,
+              `      Used ${p.washesTotal - p.washesLeft} of ${p.washesTotal}: ${p.usedOn.slice(0, 6).map((d) => dayText(t, d)).join(', ')}`,
+              `      ${p.washesTotal} లో ${p.washesTotal - p.washesLeft} వాడారు: ${p.usedOn.slice(0, 6).map((d) => dayText(t, d)).join(', ')}`,
+            ),
+          ]
+        : [say(t, `      None used yet — ${washesText(t, p.washesTotal)} to go`, `      ఇంకా ఏదీ వాడలేదు — ${washesText(t, p.washesTotal)}`)]),
+    ]),
+  ]);
+  const text = [
+    say(t, '📦 *Your wash plan*', '📦 *మీ వాష్ ప్లాన్*'),
+    ...blocks.flatMap((x) => ['', ...x]),
+    '',
+    say(t, 'Just tell us at the counter to use a plan wash (one a day).', 'ప్లాన్ వాష్ వాడాలంటే కౌంటర్‌లో చెప్పండి (రోజుకు ఒకటి).'),
+  ].join('\n');
+  return [{ type: 'buttons', text: cut(text, WA_BUTTONS_BODY_MAX), buttons: mainButtons(t, b), footer: menuFooter(t) }];
+}
+
+/** My washes: their last bills, one row each; a row opens the bill. */
+function myWashesReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undefined): ChatMessage[] {
+  const washes = account?.washes ?? [];
+  if (!washes.length) {
+    return [
+      {
+        type: 'buttons',
+        text: say(
+          t,
+          "We can't find a paid wash for this number yet. 🧾 If you gave another number at the counter, bills go there.",
+          'ఈ నంబర్‌కు ఇంకా చెల్లించిన వాష్ కనిపించలేదు. 🧾 కౌంటర్‌లో వేరే నంబర్ ఇచ్చి ఉంటే, బిల్లులు ఆ నంబర్‌కే వెళ్తాయి.',
+        ),
+        buttons: mainButtons(t, b),
+      },
+    ];
+  }
+  return [
+    {
+      type: 'list',
+      text: say(t, `🧾 *Your last ${washes.length === 1 ? 'wash' : `${washes.length} washes`}*\n\nTap one to see its bill.`, `🧾 *మీ చివరి ${washes.length} వాష్‌లు*\n\nబిల్లు చూడటానికి ఒకటి నొక్కండి.`),
+      button: say(t, 'See bills', 'బిల్లులు చూడండి'),
+      title: say(t, 'Your washes', 'మీ వాష్‌లు'),
+      rows: washes.slice(0, WA_MAX_LIST_ROWS).map((w) => ({
+        id: id('bill', b.id, w.id),
+        title: cut(`${dayText(t, istDay(new Date(w.paidAt)))} · ${w.registrationNumber}`, WA_ROW_TITLE_MAX),
+        description: cut(`${w.lines.map((l) => l.name).join(' + ')} · ${w.planWash ? say(t, 'plan wash', 'ప్లాన్ వాష్') : rupees(w.total)}`, WA_ROW_DESCRIPTION_MAX),
+      })),
+      footer: menuFooter(t),
+    },
+  ];
+}
+
+/** One bill again: what was done, the amounts, and how it was paid. */
+function billReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undefined, jobId: string): ChatMessage[] {
+  const w = account?.washes.find((x) => x.id === jobId);
+  if (!w) {
+    return [
+      {
+        type: 'text',
+        text: say(t, "That bill isn't in your last few washes any more. Send *Hi* for your latest, or ask us at the counter. 🙏", 'ఆ బిల్లు మీ ఇటీవలి వాష్‌లలో లేదు. తాజా బిల్లుల కోసం *Hi* పంపండి, లేదా కౌంటర్‌లో అడగండి. 🙏'),
+      },
+    ];
+  }
+  const branch = branchOf(t.ctx, w.branchId) ?? b;
+  const split = w.cashAmount != null && w.cashAmount > 0 && w.cashAmount < w.total;
+  const paid = w.planWash
+    ? say(t, '✅ Paid from your wash plan', '✅ మీ వాష్ ప్లాన్ నుండి')
+    : w.total === 0
+      ? say(t, '✅ Free wash', '✅ ఉచిత వాష్')
+      : split
+        ? say(t, `✅ Paid: ${rupees(w.cashAmount!)} cash + ${rupees(w.total - w.cashAmount!)} ${methodText(t, w.method)}`, `✅ చెల్లించారు: ${rupees(w.cashAmount!)} నగదు + ${rupees(w.total - w.cashAmount!)} ${methodText(t, w.method)}`)
+        : say(t, `✅ Paid by ${methodText(t, w.method)}`, `✅ ${methodText(t, w.method)} ద్వారా చెల్లించారు`);
+  const text = [
+    say(t, `🧾 *Bill* · ${placeName(t, branch)}`, `🧾 *బిల్లు* · ${placeName(t, branch)}`),
+    `📅 ${paidText(t, w.paidAt)}`,
+    `${w.registrationNumber.startsWith('WALK-IN') ? '🚘' : '🚗'} ${w.registrationNumber}`,
+    '',
+    ...w.lines.map((l) => `• ${l.name}${l.quantity > 1 ? ` ×${l.quantity}` : ''} — ${rupees(l.amount)}`),
+    ...(w.discount > 0
+      ? [say(t, `• Discount${w.discountReason ? ` (${cut(w.discountReason, 40)})` : ''} — −${rupees(w.discount)}`, `• తగ్గింపు${w.discountReason ? ` (${cut(w.discountReason, 40)})` : ''} — −${rupees(w.discount)}`)]
+      : []),
+    '',
+    say(t, `*Total: ${rupees(w.total)}*`, `*మొత్తం: ${rupees(w.total)}*`),
+    paid,
+  ].join('\n');
+  return [{ type: 'text', text: cut(text, WA_BUTTONS_BODY_MAX) }];
+}
+
+/** My rewards: stamp cards, free washes ready, gifts and coupons, vehicle by vehicle. */
+function myRewardsReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undefined): ChatMessage[] {
+  const blocks = (account ? vehicleOrder(account) : [])
+    .map((v) => {
+      const lines = rewardLines(t, v);
+      return lines.length ? [`${vehicleEmoji(v)} *${v.registrationNumber}*`, ...lines] : [];
+    })
+    .filter((x) => x.length);
+  const text = blocks.length
+    ? [say(t, '⭐ *Your rewards*', '⭐ *మీ రివార్డ్స్*'), ...blocks.flatMap((x) => ['', ...x]), '', say(t, 'Free washes and gifts are given at the counter — just ask. 😊', 'ఉచిత వాష్‌లు, గిఫ్ట్‌లు కౌంటర్‌లో ఇస్తాం — అడగండి చాలు. 😊')].join('\n')
+    : say(
+        t,
+        '⭐ No rewards on your vehicles yet.\n\nEvery paid wash adds a stamp to your card — a full card is a free wash. 🎉',
+        '⭐ మీ వాహనాలకు ఇంకా రివార్డ్స్ లేవు.\n\nప్రతి చెల్లించిన వాష్‌కు ఒక స్టాంప్ — కార్డ్ నిండితే ఒక వాష్ ఉచితం. 🎉',
+      );
+  return [{ type: 'buttons', text: cut(text, WA_BUTTONS_BODY_MAX), buttons: mainButtons(t, b), footer: menuFooter(t) }];
+}
+
+/** Refer a friend: they give the counter this number on their first wash. */
+function referReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undefined): ChatMessage[] {
+  if (!account?.canRefer) {
+    return [
+      {
+        type: 'buttons',
+        text: say(
+          t,
+          '👥 Referring friends opens after your first paid wash with us. See you soon! 😊',
+          '👥 మా దగ్గర మీ మొదటి చెల్లించిన వాష్ తర్వాత స్నేహితులను పరిచయం చేయవచ్చు. త్వరలో కలుద్దాం! 😊',
+        ),
+        buttons: mainButtons(t, b),
+      },
+    ];
+  }
+  const number = formatPhone(account.phone);
+  return [
+    {
+      type: 'text',
+      text: [
+        say(t, '👥 *Refer a friend*', '👥 *స్నేహితుడిని పరిచయం చేయండి*'),
+        '',
+        say(t, `1. Your friend comes for their first wash and gives your number at the counter: *${number}*`, `1. మీ స్నేహితుడు మొదటి వాష్‌కు వచ్చి కౌంటర్‌లో మీ నంబర్ చెప్పాలి: *${number}*`),
+        say(t, '2. They get *5–10% off* that wash.', '2. వారికి ఆ వాష్‌పై *5–10% తగ్గింపు*.'),
+        say(t, '3. Once they pay, you get a *5–10% off* coupon for your next wash, sent here. 🎉', '3. వారు చెల్లించగానే, మీ తదుపరి వాష్‌కు *5–10% తగ్గింపు* కూపన్ ఇక్కడికే వస్తుంది. 🎉'),
+        '',
+        say(t, 'For friends visiting us for the first time, with a new vehicle.', 'మా దగ్గరకు మొదటిసారి, కొత్త వాహనంతో వచ్చే స్నేహితులకు మాత్రమే.'),
+      ].join('\n'),
+    },
+  ];
+}
+
+/** Open right now (India time), by the branch's hours. */
+function openNow(t: Turn, h: OpeningHours): boolean {
+  if (!h.opensAt || !h.closesAt) return false;
+  const { day, minutes } = indiaClock(t.now);
+  return !offDaysOf(h).includes(day) && minutes >= clockMinutes(h.opensAt) && minutes < clockMinutes(h.closesAt);
+}
+
+/** Is it busy now? The cars being washed and waiting, from the shop's board. */
+function busyReply(t: Turn, b: ChatBranch): ChatMessage[] {
+  const today = todayLine(t, b.hours);
+  const buttons = [directionsButton(t, b), talkButton(t, b)];
+  if (!openNow(t, b.hours)) {
+    return [{ type: 'buttons', text: [say(t, "🕒 We're closed right now.", '🕒 ఇప్పుడు మూసి ఉంది.'), ...(today ? [today] : []), '', say(t, 'See you then! 😊', 'అప్పుడు కలుద్దాం! 😊')].join('\n'), buttons }];
+  }
+  const q = b.queue;
+  if (!q) {
+    return [{ type: 'buttons', text: [say(t, "🕒 We're open — come over any time.", '🕒 తెరిచే ఉంది — ఎప్పుడైనా రండి.'), ...(today ? [today] : [])].join('\n'), buttons }];
+  }
+  const cars = (n: number) => plural(t, n, 'vehicle', 'vehicles', 'వాహనాలు');
+  const text =
+    q.washing + q.waiting === 0
+      ? say(t, "✅ *No queue right now* — come in and we'll start straight away. 🚿", '✅ *ఇప్పుడు క్యూ లేదు* — రండి, వెంటనే మొదలుపెడతాం. 🚿')
+      : [
+          say(t, '🕒 *Right now at the shop*', '🕒 *ఇప్పుడు షాప్‌లో*'),
+          say(t, `🚿 Being washed: ${cars(q.washing)}`, `🚿 వాష్ అవుతున్నవి: ${cars(q.washing)}`),
+          say(t, `⏳ Waiting: ${cars(q.waiting)}`, `⏳ వేచి ఉన్నవి: ${cars(q.waiting)}`),
+          '',
+          q.waiting === 0
+            ? say(t, 'Come over — you\'ll be next. 😊', 'రండి — తర్వాత మీదే. 😊')
+            : say(t, 'Call us before you leave and we\'ll tell you the wait.', 'బయలుదేరే ముందు కాల్ చేయండి, ఎంతసేపు పడుతుందో చెబుతాం.'),
+        ].join('\n');
+  return [{ type: 'buttons', text: [text, ...(today ? ['', today] : [])].join('\n'), buttons }];
 }
 
 /** More than one branch: which one first. */
@@ -1436,6 +1924,16 @@ export function chatReply(input: ChatInput, ctx: ChatContext): ChatResult {
     const seenTarget = seenBranch ? (seen[0] === 'pl' ? targetOf(t, seenBranch, seen[2], seen.slice(3)) : targetOf(t, seenBranch, seen[0], seen.slice(2))) : null;
     const pick = /^\d{1,2}$/.test(text) ? Number(text) : null;
     if (pick && seenBranch && seenTarget) return done(details(t, seenBranch, seenTarget, pick));
+    // Their own details: plan balance, bills, rewards; and how busy the shop is.
+    const asked = lower.replace(/[^\p{L}\p{M}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    const account = ctx.person?.account ?? null;
+    const home = only ?? ctx.branches[0]!;
+    const hasPlan = !!account?.vehicles.some((v) => v.plans.length);
+    if (MY_PLAN_WORDS.has(asked) || (PLAN_WORDS.has(lower) && hasPlan)) return done(myPlanReply(t, home, account));
+    if (BILL_WORDS.has(asked)) return done(myWashesReply(t, home, account));
+    if (REWARD_WORDS.has(asked)) return done(myRewardsReply(t, home, account));
+    if (BUSY_WORDS.has(asked)) return done(busyReply(t, home));
+    if (REFER_WORDS.has(asked)) return done(referReply(t, home, account));
     if (PLAN_WORDS.has(lower)) {
       if (seenBranch && seenTarget) return done(planStart(t, seenBranch, seenTarget));
       const b = only ?? ctx.branches[0]!;
@@ -1514,6 +2012,19 @@ export function chatReply(input: ChatInput, ctx: ChatContext): ChatResult {
       return done(talkReply(t, b));
     case 'rate':
       return done(rateReply(t, b));
+    // A customer's own details (the menu we show customers we know).
+    case 'me': {
+      const account = ctx.person?.account ?? null;
+      if (rest[0] === 'plan') return done(myPlanReply(t, b, account));
+      if (rest[0] === 'washes') return done(myWashesReply(t, b, account));
+      if (rest[0] === 'rewards') return done(myRewardsReply(t, b, account));
+      if (rest[0] === 'refer') return done(referReply(t, b, account));
+      return done(start(t));
+    }
+    case 'bill':
+      return done(billReply(t, b, ctx.person?.account ?? null, rest.join('|')));
+    case 'busy':
+      return done(busyReply(t, b));
     default:
       return done(start(t));
   }

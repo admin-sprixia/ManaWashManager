@@ -7,6 +7,7 @@ import { catalogFeed, catalogProducts, chatFlowChoice, chatFlowReply, chatReply,
 import banner from '../assets/whatsapp-banner.jpg';
 import makeLogos from '../assets/make-logos.json';
 import { reportError } from '../lib/alerts';
+import { chatAccount, shopQueue } from '../lib/chatAccount';
 import { countHit } from '../lib/rateLimit';
 import { runFollowUps } from '../lib/followUps';
 import { isDevMode } from '../lib/recovery';
@@ -136,9 +137,11 @@ async function chatContext(env: Env, origin: string): Promise<ChatContext> {
     businessId ? vehicleModelRepo.list(pdb, businessId) : [],
   ]);
   const hubs = branches.filter((b) => b.modes.includes('hub'));
-  const [plans, soon] = await Promise.all([
+  const [plans, soon, queues] = await Promise.all([
     Promise.all(hubs.map((b) => shopPlanRepo.menu(env.DB, b.id).catch(() => []))),
     businessId ? catalogRepo.comingSoon(env.DB, businessId) : [],
+    // For "Is it busy now?": the board as it is right now.
+    Promise.all(hubs.map((b) => shopQueue(env.DB, b.id))),
   ]);
   return {
     businessName: business?.name ?? hubs[0]?.name ?? 'our car wash',
@@ -156,6 +159,7 @@ async function chatContext(env: Env, origin: string): Promise<ChatContext> {
         hours: b.hours,
         reviewUrl: b.reviewUrl,
         vehicleTypes: b.vehicleTypes,
+        queue: queues[i] ?? null,
         services: [
           ...b.services.map((s) => ({
             id: s.id,
@@ -229,7 +233,13 @@ async function answer(
 ) {
   const { count } = await countHit(env, `wa:${phone}`, WINDOW_SECONDS);
   if (count > REPLIES_PER_WINDOW) return;
-  const result = chatReply(input, { ...(await getContext()), person });
+  // A customer on our books sees their own plan, rewards and bills (only for this number). Not
+  // needed while a teammate is talking with them, nor for a photo or voice note.
+  const account =
+    input.kind !== 'media' && !(person.paused && input.kind !== 'choice')
+      ? await chatAccount(env.DB, phone, env.WHATSAPP_BUSINESS_ID?.trim() || null)
+      : null;
+  const result = chatReply(input, { ...(await getContext()), person: { ...person, account } });
   if (input.kind === 'media' && result.forTeam && (await countHit(env, `wa-media-ack:${phone}`, MEDIA_ACK_SECONDS)).count > 1) {
     // Already told them the team will reply: just keep them on the waiting list.
     await setAwaiting(env, phone);

@@ -1,4 +1,5 @@
-// Builds the Android launcher icon from branding/android-icon/app-icon.svg (the source artwork).
+// Builds the Android launcher icon: the drop and night of branding/android-icon/app-icon.svg (the source
+// artwork) with a soft open lotus behind the drop.
 //   node branding/build-android-icon.mjs
 //
 // The artwork uses blurred glows, shadows and masks, which Android vector drawables cannot express, so the
@@ -37,19 +38,37 @@ if (groupAt < 0) throw new Error('app-icon.svg: could not find the drop group');
 const backgroundArt = afterDefs.slice(0, groupAt); // tile, glow, stars
 const dropArt = afterDefs.slice(groupAt).replace(/^<g transform="[^"]*">/, '').replace(/<\/g>$/, '');
 
-// The drop in the 108 dp adaptive layer. Its height (with thickness) is 235 source units; this scale makes it
-// about 45 dp tall: launchers show only the middle ~72 dp, so anything bigger looks zoomed in.
-const K = 108 / 512;
-const SCALE = 0.9 * K;
-const DROP_CENTRE_Y = 131.5; // the drop spans y 14–249 in source units, including its thickness
+// The logo as on the app's scan page (apps/manager/src/components/cards/ScanStage.tsx), in the 108 dp
+// adaptive layer: the drop in front of an open lotus with no lines, only soft petals that fade out
+// towards the foot. Launchers show only the middle ~72 dp and promise the middle 66 dp.
+const LOTUS_H = 49;
+const LOTUS_FOOT_Y = 78.5;
+const LOTUS_PETALS = [[-66, 0.6, 0.2], [66, 0.6, 0.2], [-44, 0.8, 0.24], [44, 0.8, 0.24], [-21, 0.94, 0.26], [21, 0.94, 0.26], [0, 1, 0.27]];
+const n = (v) => v.toFixed(2);
+const petal = (len, wid) =>
+  `M0 0C${n(wid)} ${n(-len * 0.32)} ${n(wid * 0.62)} ${n(-len * 0.8)} 0 ${n(-len)}C${n(-wid * 0.62)} ${n(-len * 0.8)} ${n(-wid)} ${n(-len * 0.32)} 0 0Z`;
+const lotusArt =
+  `<defs><linearGradient id="lotus" gradientUnits="userSpaceOnUse" x1="0" y1="${-LOTUS_H}" x2="0" y2="0"><stop offset="0" stop-color="#DCE6FF" stop-opacity="0.4"/><stop offset="1" stop-color="#DCE6FF" stop-opacity="0"/></linearGradient></defs>` +
+  `<g transform="translate(54 ${LOTUS_FOOT_Y})" fill="url(#lotus)">` +
+  LOTUS_PETALS.map(([a, l, w]) => `<path transform="rotate(${a})" d="${petal(LOTUS_H * l, LOTUS_H * w)}"/>`).join('') +
+  '</g>' +
+  // The artwork's own stars fall outside what a launcher shows, so a few sit around the lotus.
+  [[37, 27, 0.4], [69, 26, 0.35], [76, 31, 0.45], [27, 38, 0.35], [83, 42, 0.35]]
+    .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity="0.7"/>`)
+    .join('');
+
+const DROP_H = 39;
+const SCALE = DROP_H / 235; // the drop is 235 source units tall, including its thickness
+const DROP_CENTRE_Y = 131.5; // it spans y 14–249 in source units
 const TX = 54 - 128 * SCALE;
-const TY = 54 - DROP_CENTRE_Y * SCALE;
+const TY = LOTUS_FOOT_Y - LOTUS_H * 0.53 - DROP_CENTRE_Y * SCALE;
 
 const svgOpen = (vb) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="108" height="108">`;
 const backgroundSvg = `${svgOpen('0 0 512 512')}<defs>${defs}</defs>${backgroundArt}</svg>\n`;
-const foregroundSvg =
-  `${svgOpen('0 0 108 108')}<defs>${defs}</defs>` +
-  `<g transform="translate(${TX.toFixed(3)} ${TY.toFixed(3)}) scale(${SCALE.toFixed(4)})">${dropArt}</g></svg>\n`;
+const foregroundArt =
+  lotusArt +
+  `<g transform="translate(${TX.toFixed(3)} ${TY.toFixed(3)}) scale(${SCALE.toFixed(4)})">${dropArt}</g>`;
+const foregroundSvg = `${svgOpen('0 0 108 108')}<defs>${defs}</defs>${foregroundArt}</svg>\n`;
 put(join(SRC_DIR, 'background.svg'), backgroundSvg);
 put(join(SRC_DIR, 'foreground.svg'), foregroundSvg);
 
@@ -126,7 +145,11 @@ for (const res of RES_DIRS) {
 }
 
 // ─── Legacy launcher PNGs + Play Store ─────────────────────────────────────────
-const iconSvg = Buffer.from(src);
+// The same picture as the adaptive icon: the middle 72 dp of its layers.
+const iconSvg = Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512"><defs>${defs}</defs>` +
+    `<g transform="translate(18 18) scale(${72 / 512})">${backgroundArt}</g>${foregroundArt}</svg>`,
+);
 async function raster(size, shape) {
   const img = sharp(iconSvg, { density: 288 }).resize(size, size, { kernel: 'lanczos3' });
   if (shape === 'square') return img.png({ compressionLevel: 9 }).toBuffer();

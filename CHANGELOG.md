@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.22] - 2026-12-25
+
+### Changed
+
+- The app icon is the logo as on the scan page: the drop in front of a soft open lotus.
+
 ## [1.0.20] - 2026-12-25
 
 ### Added

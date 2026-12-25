@@ -14,6 +14,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from './page/look';
 import { SheetHead, SheetNotice, SheetPill } from './SheetBits';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
@@ -182,7 +183,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingVertical: spacing.sm + 4 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   rowIcon: {
     width: 38,
     height: 38,

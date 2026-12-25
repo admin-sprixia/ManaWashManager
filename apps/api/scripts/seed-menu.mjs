@@ -155,7 +155,7 @@ const SERVICES = [
   {
     name: 'Premium Care',
     // Every wash already uses a high-lubricity, pH-neutral daily maintenance wash (WhatsApp says
-    // so); Premium Care is the step up: Wavex yellow snow foam, Wavex Wash and Wax, a gloss finish.
+    // so); Premium Care is the step up: richer snow foam, a wash with wax, a gloss finish.
     description: 'Our thick yellow snow foam and a wash-and-wax lather for a deep, glossy shine that protects the paint.',
     kind: 'addon',
     comingSoon: true,
@@ -433,7 +433,7 @@ for (const b of catalog.branches.filter((x) => x.status !== 'closed')) {
   // Premium Care is new on every branch: switch it on wherever the menu lacks it.
   const missing = keep.filter((id) => !b.menu.includes(id) && (added.includes(id) || id === serviceId('Premium Care')));
   if (missing.length) {
-    await call(owner, 'PUT', `/business/branches/${b.id}/menu`, { serviceIds: [...b.menu, ...missing] });
+    await call(owner, 'PUT', `/business/branches/${b.id}/menu`, { serviceIds: [...b.menu.filter((id) => keep.includes(id)), ...missing] });
     const names = missing.map((id) => catalog.services.find((x) => x.id === id)?.name ?? id).join(', ');
     console.log(`  ${b.name}: switched on ${names}`);
   }

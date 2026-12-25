@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { IconLock, IconLogout, IconPerson, IconPhone, colors, showAlert, showToast } from '@mana/ui';
-import { EdgeGroup, EdgeRow } from './EdgeList';
+import { IconLogout, colors, showAlert, showToast, IconLock, IconPerson, IconPhone } from '@mana/ui';
+import { Tile, TileCard } from './TileCard';
 import { SetPinSheet } from './SetPinSheet';
 import { PhonesSheet } from './PhonesSheet';
 import { api, apiErrorMessage } from '../api/client';
@@ -12,7 +12,15 @@ import { useSync } from '../offline/SyncProvider';
  * Edit profile, change PIN, your phones and sign out. The screen owns the profile sheet (its
  * hero opens it too). `senior`: held to a 6-digit PIN (owners, managers and HQ).
  */
-export function AccountGroup({ onEditProfile, senior }: { onEditProfile: () => void; senior: boolean }) {
+export function AccountGroup({
+  title,
+  onEditProfile,
+  senior,
+}: {
+  title?: string;
+  onEditProfile: () => void;
+  senior: boolean;
+}) {
   const { user, signOut, signIn } = useAuth();
   const { myItems } = useSync();
   const [pinOpen, setPinOpen] = useState(false);
@@ -36,34 +44,27 @@ export function AccountGroup({ onEditProfile, senior }: { onEditProfile: () => v
 
   return (
     <>
-      <EdgeGroup>
-        <EdgeRow
-          icon={<IconPerson size={19} color={colors.waterDeep} />}
-          title="Edit profile"
-          subtitle="Your name and mobile number"
+      <TileCard title={title}>
+        <Tile
+          Icon={IconPerson}
+          label="Edit profile"
+          hint="Your name and mobile number"
           onPress={onEditProfile}
         />
-        <EdgeRow
-          icon={<IconLock size={19} color={colors.waterDeep} />}
-          title="Change PIN"
-          subtitle={senior ? 'Your 6-digit sign-in code' : 'Your sign-in code on this or any shop phone'}
+        <Tile
+          Icon={IconLock}
+          label="Change PIN"
+          hint={senior ? 'Your 6-digit sign-in code' : 'Your sign-in code'}
           onPress={() => setPinOpen(true)}
         />
-        <EdgeRow
-          icon={<IconPhone size={19} color={colors.waterDeep} />}
-          title="Your phones"
-          subtitle="See where you’re signed in, sign out other phones"
+        <Tile
+          Icon={IconPhone}
+          label="Your phones"
+          hint="See where you’re signed in, sign out other phones"
           onPress={() => setPhonesOpen(true)}
         />
-        <EdgeRow
-          icon={<IconLogout size={19} color={colors.danger} />}
-          iconBg="#FEE2E2"
-          title="Sign out"
-          tone="danger"
-          chevron={false}
-          onPress={confirmSignOut}
-        />
-      </EdgeGroup>
+        <Tile Icon={IconLogout} label="Sign out" danger onPress={confirmSignOut} />
+      </TileCard>
 
       <PhonesSheet visible={phonesOpen} onClose={() => setPhonesOpen(false)} />
       <SetPinSheet
@@ -86,7 +87,9 @@ export function AccountGroup({ onEditProfile, senior }: { onEditProfile: () => v
             showToast('PIN saved. Other phones signed in as you will need the new PIN.');
             return null;
           } catch (e) {
-            return e instanceof NetworkError ? 'Setting a PIN needs a connection.' : 'Couldn’t save your PIN.';
+            return e instanceof NetworkError
+              ? 'Setting a PIN needs a connection.'
+              : 'Couldn’t save your PIN.';
           }
         }}
       />

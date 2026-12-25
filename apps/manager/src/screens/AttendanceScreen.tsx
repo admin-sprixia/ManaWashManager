@@ -12,7 +12,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ATTENDANCE_LABEL, ATTENDANCE_STATUSES, type AttendanceStatus } from '@mana/domain';
 import {
   ScreenContainer,
-  ScreenHeader,
   Avatar,
   Button,
   showToast,
@@ -28,6 +27,8 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { Band, BandRow, ScreenHero, SectionTitle, TipBand } from '../components/ScreenChrome';
 import { CalendarSheet, markTone, type DayMarks } from '../components/CalendarSheet';
 import { api, apiErrorMessage } from '../api/client';
@@ -67,8 +68,8 @@ const MONTH_NAME = new Intl.DateTimeFormat('en-IN', {
 });
 
 const TONE: Record<AttendanceStatus, { bg: string; fg: string; solid: string }> = {
-  present: { bg: '#CCFBF1', fg: colors.tealDeep, solid: colors.teal },
-  half: { bg: '#FEF3C7', fg: colors.amberDeep, solid: colors.amber },
+  present: { bg: colors.tealPale, fg: colors.tealDeep, solid: colors.teal },
+  half: { bg: colors.amberPale, fg: colors.amberDeep, solid: colors.amber },
   absent: { bg: '#FEE2E2', fg: colors.danger, solid: colors.danger },
 };
 
@@ -213,24 +214,14 @@ export function AttendanceScreen({ navigation }: Props) {
     date === today ? 'Today' : date === shiftDate(today, -1) ? 'Yesterday' : formatDay(date);
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Attendance"
-          onBack={() => navigation.goBack()}
-          right={
-            <Pressable
-              onPress={() => setCalendarOpen(true)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.calendarBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Open calendar"
-            >
-              <IconCalendar size={18} color={colors.waterDeep} />
-            </Pressable>
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Attendance"
+        onBack={() => navigation.goBack()}
+        right={
+          <HeaderButton Icon={IconCalendar} label="Open calendar" onPress={() => setCalendarOpen(true)} />
+        }
+      />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -249,12 +240,14 @@ export function AttendanceScreen({ navigation }: Props) {
         }
       >
         <ScreenHero
-          eyebrow="Attendance"
+          eyebrow={formatDay(date)}
           title={dayTitle}
           meta={
             rows.length > 0
-              ? `${formatDay(date)} · ${allDone ? 'everyone marked' : `${markedCount} of ${rows.length} marked`}`
-              : formatDay(date)
+              ? allDone
+                ? 'Everyone marked'
+                : `${markedCount} of ${rows.length} marked`
+              : undefined
           }
           right={
             allDone ? (
@@ -303,7 +296,6 @@ export function AttendanceScreen({ navigation }: Props) {
                 <Text style={styles.dateTitle}>{formatDay(date)}</Text>
                 <IconChevronDown size={15} color={colors.waterDeep} />
               </View>
-              <Text style={styles.dateMeta}>Tap for calendar</Text>
             </Pressable>
             <Pressable
               onPress={() => setDate(shiftDate(date, 1))}
@@ -482,9 +474,7 @@ export function AttendanceScreen({ navigation }: Props) {
               ))}
             </Band>
             <Text style={styles.footnote}>
-              Tap a choice again to clear it. A half day counts as 0.5 days worked. The owner marks
-              everyone, their own day too; a manager marks staff for today and yesterday, not their own.
-              Staff see their own days in More.
+              Tap a choice again to clear it.
             </Text>
 
             {monthPeople.length > 0 ? (
@@ -537,22 +527,14 @@ export function AttendanceScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, paddingTop: spacing.xs, gap: spacing.sm + 2 },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm + 2 },
   pressed: { opacity: 0.65 },
   loader: { marginTop: spacing.xxl },
-  calendarBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   dayBand: {
+    marginHorizontal: spacing.md,
+    borderRadius: 22,
     backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm + 4,
@@ -572,10 +554,9 @@ const styles = StyleSheet.create({
   dateCopy: { flex: 1, alignItems: 'center', gap: 1 },
   dateTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dateTitle: { ...typography.heading, fontSize: 19, color: colors.waterInk },
-  dateMeta: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
   week: { flexDirection: 'row', justifyContent: 'space-between' },
   weekDay: { width: 42, alignItems: 'center', paddingVertical: 6, borderRadius: radius.md, gap: 3 },
-  weekDayOn: { backgroundColor: colors.waterInk },
+  weekDayOn: { backgroundColor: colors.indigoTile },
   weekDayPressed: { backgroundColor: colors.waterPale },
   weekLetter: {
     ...typography.caption,
@@ -625,10 +606,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 12,
-    height: 32,
+    height: 40,
     marginBottom: 2,
-    borderRadius: radius.pill,
-    backgroundColor: colors.teal,
+    borderRadius: 13,
+    backgroundColor: '#1F2C82',
   },
   restBtnText: {
     ...typography.caption,
@@ -637,7 +618,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0,
   },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   statusBadge: {
     position: 'absolute',
     right: -2,
@@ -672,11 +653,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    height: 40,
-    borderRadius: radius.pill,
+    height: 46,
+    borderRadius: 13,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: '#D3DBF5',
+    backgroundColor: colors.white,
   },
   choicePressed: { backgroundColor: colors.waterPale },
   choiceOff: { opacity: 0.45 },
@@ -699,7 +680,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0,
   },
-  choiceText: { ...typography.label, fontSize: 13.5, color: colors.slateDeep },
+  choiceText: { ...typography.label, fontSize: 14.5, color: colors.ink },
   choiceTextOn: { color: colors.white, fontWeight: '800' },
   footnote: {
     ...typography.caption,

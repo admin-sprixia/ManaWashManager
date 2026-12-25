@@ -3,7 +3,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { InferResponseType } from 'hono/client';
-import { Button, IconCar, IconChevronRight, Notice, ScreenContainer, ScreenHeader, colors, showToast, spacing } from '@mana/ui';
+import { Button, IconCar, IconChevronRight, Notice, ScreenContainer, colors, showToast, spacing } from '@mana/ui';
+import { PageHeader } from '../components/page/PageHeader';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useShop } from '../offline/ShopProvider';
@@ -59,10 +60,8 @@ export function BranchVehiclesScreen({ navigation }: Props) {
   const kindsIn = (keys: string[]) => (data?.vehicles ?? []).filter((id) => keys.includes(keyOf.get(classOf.get(id) ?? '') ?? '')).length;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Vehicles" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Vehicles" onBack={() => navigation.goBack()} />
       {!data ? (
         error ? (
           <View style={styles.pad}>
@@ -75,9 +74,9 @@ export function BranchVehiclesScreen({ navigation }: Props) {
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
           <ScreenHero
-            eyebrow={`VEHICLES · ${(info?.name ?? 'THIS BRANCH').toUpperCase()}`}
+            eyebrow={info?.name ?? 'This branch'}
             title={`${data.vehicles.length} of ${data.bodyTypes.length} kinds on`}
-            meta="Switch on what this branch washes. Staff pick one on every new wash; its size, and so its price, is HQ’s."
+            meta="Switch on what this branch washes."
             chips={[
               { label: 'Groups', value: `${groupsOn} of ${groupsAll}` },
               { label: 'Two-wheelers', value: kindsIn(['twoWheeler']) },
@@ -104,10 +103,9 @@ export function BranchVehiclesScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   pad: { paddingHorizontal: spacing.md, gap: spacing.md },
   loading: { marginTop: spacing.xl },
-  scroll: { paddingTop: spacing.sm, gap: spacing.md },
+  scroll: { gap: spacing.md },
   band: { marginTop: spacing.xs },
   bottomPad: { height: spacing.xxl },
 });

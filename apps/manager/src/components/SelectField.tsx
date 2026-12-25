@@ -12,6 +12,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from './page/look';
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -495,7 +496,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.slate,
     letterSpacing: 0.7,
-    textTransform: 'uppercase',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: 6,
@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 6,
     backgroundColor: colors.white,
   },
-  rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  rowDivider: look.dividerTop,
   longList: {
     flexGrow: 0,
     flexShrink: 1,

@@ -1,56 +1,34 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { MAX_PHOTO_BYTES, MAX_PHOTOS_PER_KIND } from '@mana/domain';
-import { IconCamera, IconClose, colors, radius, showToast, spacing, typography } from '@mana/ui';
-import { deleteLocalCopy, keepLocalCopy } from '../../offline/photoFiles';
-import { newId } from '../../utils/id';
-import { pickPhotos } from '../../utils/photoPicker';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MAX_PHOTOS_PER_KIND } from '@mana/domain';
+import { IconCamera, IconClose, colors, spacing } from '@mana/ui';
+import { deleteLocalCopy } from '../../offline/photoFiles';
+import { takePhoto, type TakenPhoto } from '../../utils/requiredPhoto';
+import { PhotoThumb, PhotoViewer } from '../PhotoViewer';
+import { look } from '../page/look';
 
 /** A before photo kept on this phone until the wash is started (then it uploads with it). */
-export interface PendingPhoto {
-  id: string;
-  uri: string;
-  contentType: string;
-}
+export type PendingPhoto = TakenPhoto;
 
 /**
- * Before photos, taken while the vehicle arrives: dents and scratches on record before anyone
- * touches it. They're attached to the wash when it's started and upload when there's signal.
+ * Before photos: dents and scratches on record before anyone touches the vehicle. They can
+ * be skipped. A tap goes straight to the camera; they upload with the wash when there's signal.
  */
 export function BeforePhotos({ photos, onChange }: { photos: PendingPhoto[]; onChange: (next: PendingPhoto[]) => void }) {
   const [adding, setAdding] = useState(false);
-  const left = MAX_PHOTOS_PER_KIND - photos.length;
+  const busy = useRef(false);
+  const [viewing, setViewing] = useState<string | null>(null);
 
   const add = async () => {
-    const picked = await pickPhotos('Before photo', `Scratches, dents, anything to note. You can add ${left} more.`, left);
-    if (!picked || picked.didCancel) return;
-    const assets = (picked.assets ?? []).filter((a) => a.uri).slice(0, left);
-    if (picked.errorCode || assets.length === 0) {
-      showToast(picked.errorMessage ?? 'Couldn’t get that photo.', 'error');
-      return;
-    }
+    if (busy.current) return;
+    busy.current = true;
     setAdding(true);
-    const next = [...photos];
-    let tooBig = 0;
     try {
-      for (const a of assets) {
-        if (a.fileSize && a.fileSize > MAX_PHOTO_BYTES) {
-          tooBig += 1;
-          continue;
-        }
-        const contentType = a.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const id = newId();
-        const uri = await keepLocalCopy(a.uri!, id, contentType === 'image/png' ? 'png' : 'jpg');
-        next.push({ id, uri, contentType });
-      }
-    } catch {
-      showToast('Couldn’t save that photo.', 'error');
+      const taken = await takePhoto();
+      if (taken) onChange([...photos, taken]);
     } finally {
+      busy.current = false;
       setAdding(false);
-    }
-    onChange(next);
-    if (tooBig > 0) {
-      showToast(`${tooBig === 1 ? 'A photo was' : `${tooBig} photos were`} too large even after shrinking and skipped.`, 'error');
     }
   };
 
@@ -60,74 +38,70 @@ export function BeforePhotos({ photos, onChange }: { photos: PendingPhoto[]; onC
   };
 
   return (
-    <View style={styles.wrap}>
-      <View style={styles.head}>
-        <Text style={styles.title}>Before photos</Text>
-        <Text style={styles.count}>
-          {photos.length > 0 ? `${photos.length}/${MAX_PHOTOS_PER_KIND}` : 'Required · at least one before the wash starts'}
-        </Text>
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles}>
-        {left > 0 ? (
-          <Pressable
-            onPress={() => void add()}
-            disabled={adding}
-            style={({ pressed }) => [styles.tile, styles.addTile, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Add a before photo"
-          >
-            {adding ? <ActivityIndicator color={colors.indigo} /> : <IconCamera size={22} color={colors.indigo} />}
-            <Text style={styles.addText}>{photos.length ? 'Add' : 'Take'}</Text>
-          </Pressable>
-        ) : null}
-        {photos.map((p) => (
-          <View key={p.id} style={styles.tile}>
-            <Image source={{ uri: p.uri }} style={styles.image} />
-            <Pressable
-              onPress={() => remove(p)}
-              hitSlop={8}
-              style={styles.remove}
-              accessibilityRole="button"
-              accessibilityLabel="Remove this photo"
-            >
-              <IconClose size={11} color={colors.white} />
-            </Pressable>
-          </View>
-        ))}
-      </ScrollView>
+    <View style={styles.row}>
+      {photos.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.flex} contentContainerStyle={styles.tiles}>
+          {photos.map((p) => (
+            <View key={p.id} style={styles.tile}>
+              <Pressable onPress={() => setViewing(p.id)} style={styles.flex} accessibilityRole="imagebutton" accessibilityLabel="Before photo, open">
+                <PhotoThumb photo={p} />
+              </Pressable>
+              <Pressable
+                onPress={() => remove(p)}
+                hitSlop={8}
+                style={styles.remove}
+                accessibilityRole="button"
+                accessibilityLabel="Remove this photo"
+              >
+                <IconClose size={11} color={colors.white} />
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+      ) : (
+        <Text style={[styles.label, styles.flex]}>Before photo</Text>
+      )}
+      {photos.length < MAX_PHOTOS_PER_KIND ? (
+        <Pressable
+          onPress={() => void add()}
+          disabled={adding}
+          style={({ pressed }) => [styles.camera, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel={photos.length ? 'Add another before photo' : 'Take the before photo'}
+        >
+          {adding ? <ActivityIndicator color={colors.indigoTile} /> : <IconCamera size={24} color={colors.indigoTile} />}
+        </Pressable>
+      ) : null}
+      <PhotoViewer photos={photos.map((p) => ({ id: p.id, uri: p.uri, title: 'Before' }))} openId={viewing} onClose={() => setViewing(null)} />
     </View>
   );
 }
 
-const TILE = 76;
-
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.sm },
-  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
-  title: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
-  count: { ...typography.caption, color: colors.slate, fontSize: 12.5, letterSpacing: 0 },
-  tiles: { gap: spacing.sm, paddingRight: spacing.md },
-  tile: { width: TILE, height: TILE, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surface },
-  image: { width: '100%', height: '100%' },
-  addTile: {
+  flex: { flex: 1 },
+  row: {
+    ...look.card,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: '#C7D2FE',
-    backgroundColor: colors.indigoPale,
+    gap: 12,
+    minHeight: 76,
+    paddingLeft: spacing.md,
+    paddingRight: 10,
+    paddingVertical: 10,
   },
-  addText: { ...typography.label, color: colors.indigo, fontSize: 12 },
+  label: { fontSize: 16.5, fontWeight: '700', color: colors.ink },
+  camera: { width: 84, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DDE4FF' },
+  tiles: { gap: 8 },
+  tile: { width: 72, height: 56, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.surface },
   pressed: { opacity: 0.7 },
   remove: {
     position: 'absolute',
     top: 4,
     right: 4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(15,23,42,0.6)',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(15,23,67,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
   },

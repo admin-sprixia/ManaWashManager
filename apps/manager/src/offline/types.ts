@@ -60,6 +60,8 @@ export interface BoardJob {
   createdAt: string;
   /** When the job was marked paid — used for "Paid today" and report day boundaries. */
   completedAt?: string | null;
+  /** Set on the bill a card or plan was sold on: money in, but not a wash. */
+  planSaleId?: string | null;
   /** Where the car is washed; rows saved before doorstep washing have none (the hub). */
   deliveryMode?: string;
   paymentMethod: PaymentMethod | null;
@@ -270,6 +272,10 @@ export interface OutboxItem {
   nextAttemptAt?: number;
   state: 'pending' | 'failed';
   error?: string;
+  /** Just made with signal and going out right now: nothing to warn about yet. */
+  live?: boolean;
+  /** When the server took it (ms): kept on top of the board until a newer download has it. */
+  sentAt?: number;
   op: OutboxOp;
 }
 

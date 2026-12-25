@@ -27,7 +27,6 @@ import {
   IconClose,
   IconPlus,
   ScreenContainer,
-  ScreenHeader,
   TextField,
   colors,
   showAlert,
@@ -36,6 +35,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api, apiErrorMessage } from '../../api/client';
 import { formatRupees } from '../../utils/format';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
@@ -62,10 +62,8 @@ export function ServiceEditorScreen({ navigation, route }: Props) {
 
   if (!catalog) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title={serviceId ? 'Edit service' : 'New service'} onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader foot title={serviceId ? 'Edit service' : 'New service'} onBack={() => navigation.goBack()} />
         {loadError ? (
           <View style={styles.centerPad}>
             <Text style={styles.error}>{loadError}</Text>
@@ -260,10 +258,8 @@ function Editor({
   const position = group && service ? group.items.findIndex((s) => s.id === service.id) : -1;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title={service ? service.name : 'New service'} onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader foot title={service ? service.name : 'New service'} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* 1 · The basics */}
         <EditorCard title="The basics">
@@ -364,7 +360,7 @@ function Editor({
               <Switch
                 value={isCombo}
                 onValueChange={setIsCombo}
-                trackColor={{ true: colors.indigo, false: colors.border }}
+                trackColor={{ false: colors.border, true: colors.indigoTile }}
                 thumbColor={colors.white}
                 accessibilityLabel="Sell several services together as one combo"
               />
@@ -551,6 +547,18 @@ function Editor({
 }
 
 const styles = StyleSheet.create({
+  tile: {
+    width: '31%',
+    flexGrow: 1,
+    minHeight: 84,
+    padding: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    gap: 4,
+  },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   timeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
   stepBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.indigoPale, alignItems: 'center', justifyContent: 'center' },
   stepText: { ...typography.heading, fontSize: 20, color: colors.indigo, lineHeight: 22 },
@@ -569,7 +577,7 @@ const styles = StyleSheet.create({
   },
   unitSegment: { flexDirection: 'row', padding: 3, borderRadius: radius.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   unitItem: { paddingHorizontal: 12, height: 34, borderRadius: radius.pill, justifyContent: 'center' },
-  unitItemOn: { backgroundColor: colors.indigo },
+  unitItemOn: { backgroundColor: colors.indigoTile },
   unitText: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, fontWeight: '700', letterSpacing: 0 },
   unitTextOn: { color: colors.white },
   tagBox: {
@@ -597,10 +605,8 @@ const styles = StyleSheet.create({
   },
   tagText: { ...typography.caption, flexShrink: 1, fontSize: 13, color: colors.indigo, fontWeight: '700', letterSpacing: 0 },
   tagInput: { ...typography.body, flexGrow: 1, minWidth: 120, fontSize: 14.5, color: colors.ink, paddingVertical: 4 },
-  flex: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.35 },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
   scroll: { padding: spacing.md, paddingBottom: spacing.xxl, gap: spacing.md },
@@ -620,7 +626,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     gap: 4,
   },
-  placeCardOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
+  placeCardOn: { borderColor: colors.indigoTile, backgroundColor: colors.indigoPale },
   placeLabel: { ...typography.bodyStrong, fontSize: 14.5, color: colors.ink, fontWeight: '800' },
   placeLabelOn: { color: colors.indigo },
   placeHint: { ...typography.caption, fontSize: 11, color: colors.slateDeep, letterSpacing: 0 },
@@ -634,59 +640,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tickOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  tickOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
 
-  classBlock: { gap: 6, paddingTop: spacing.xs },
-  classHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  className: { ...typography.bodyStrong, fontSize: 15, color: colors.waterInk, fontWeight: '800' },
-  priceHeadRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: 56 },
-  priceHead: { ...typography.caption, fontSize: 11, color: colors.slate, letterSpacing: 0.3 },
-  priceHeadCol: { ...typography.caption, width: 84, fontSize: 11, color: colors.slate, letterSpacing: 0.3, textAlign: 'center' },
-  sizeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 4 },
-  sizeRowOff: { opacity: 0.5 },
-  sizeName: { ...typography.bodyStrong, fontSize: 14, color: colors.ink, fontWeight: '700' },
-  sizeKinds: { ...typography.caption, fontSize: 11.5, color: colors.slateDeep, letterSpacing: 0 },
-  priceInput: {
-    ...typography.bodyStrong,
-    width: 84,
-    height: 40,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    textAlign: 'center',
-    fontSize: 15,
-    color: colors.ink,
-    paddingVertical: 0,
-  },
-  quickRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  quickLabel: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0, fontWeight: '700' },
-  quick: {
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    justifyContent: 'center',
-  },
-  quickOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
-  quickText: { ...typography.caption, fontSize: 12.5, color: colors.indigo, fontWeight: '700', letterSpacing: 0 },
-  quickTextOn: { color: colors.white },
-
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  tile: {
-    width: '31%',
-    flexGrow: 1,
-    minHeight: 84,
-    padding: spacing.sm,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    gap: 4,
-  },
-  tileOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
+  tileOn: { borderColor: colors.indigoTile, backgroundColor: colors.indigoPale },
   tileTick: {
     width: 20,
     height: 20,
@@ -700,47 +656,6 @@ const styles = StyleSheet.create({
   tileName: { ...typography.bodyStrong, fontSize: 13, color: colors.ink, fontWeight: '700' },
   tileNameOn: { color: colors.indigo },
   tilePrice: { ...typography.caption, fontSize: 11, color: colors.slateDeep, letterSpacing: 0 },
-  savings: { borderRadius: radius.lg, backgroundColor: '#ECFDF5', padding: spacing.sm + 2, gap: 6 },
-  savingsRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  savingsSize: { ...typography.bodyStrong, width: 64, fontSize: 13, color: colors.ink, fontWeight: '800' },
-  savingsSep: { ...typography.caption, fontSize: 13, color: colors.slateDeep, textDecorationLine: 'line-through', letterSpacing: 0 },
-  savingsArrow: { ...typography.caption, fontSize: 13, color: colors.slate },
-  savingsCombo: { ...typography.bodyStrong, fontSize: 14, color: colors.tealDeep, fontWeight: '800' },
-  savingsSave: { ...typography.caption, fontSize: 12, color: colors.tealDeep, fontWeight: '700', letterSpacing: 0 },
-  savingsBad: { color: colors.danger },
-
-  minutesField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    gap: 4,
-  },
-  minutesInput: { ...typography.bodyStrong, width: 44, fontSize: 13.5, color: colors.ink, paddingVertical: 0, textAlign: 'center' },
-  minutesUnit: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 2 },
-  checkText: { ...typography.body, fontSize: 14.5, color: colors.ink },
-  addRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  addInput: {
-    ...typography.body,
-    flex: 1,
-    height: 42,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    fontSize: 14.5,
-    color: colors.ink,
-  },
-  addBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.indigo, alignItems: 'center', justifyContent: 'center' },
-  idea: { paddingHorizontal: 10, height: 30, borderRadius: radius.pill, backgroundColor: colors.indigoPale, justifyContent: 'center' },
-  ideaText: { ...typography.caption, fontSize: 12, color: colors.indigo, fontWeight: '700', letterSpacing: 0 },
-
 
   moveRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xs },
   moveLabel: { ...typography.label, color: colors.slateDeep, flex: 1 },

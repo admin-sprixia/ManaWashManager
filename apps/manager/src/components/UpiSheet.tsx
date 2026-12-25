@@ -134,7 +134,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.indigo,
     letterSpacing: 0.6,
-    textTransform: 'uppercase',
   },
   previewHint: { ...typography.caption, color: colors.slateDeep, textAlign: 'center', letterSpacing: 0 },
 });

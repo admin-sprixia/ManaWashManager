@@ -421,6 +421,8 @@ model Vehicle {
   vehicleTypeId      String   @map("vehicle_type_id")
   /// Sync cursor for the phones' offline customer directory — see apps/api/schema.sql.
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at")
+  /// Deleted from the customer's profile; the row stays for its old washes. A new wash clears it.
+  removedAt          DateTime? @map("removed_at")
 
   customer       Customer         @relation(fields: [customerId], references: [id])
   vehicleType    VehicleType      @relation(fields: [vehicleTypeId], references: [id])
@@ -1558,6 +1560,8 @@ model WashPlan {
   soldAt           String   @default("community") @map("sold_at")
   /// A community plan can also pay for a wash at the shop.
   shopUse          Boolean  @default(true) @map("shop_use")
+  /// The membership card this plan is sold on: "blue" | "gold" | "black" | "platinum"; null = no card.
+  cardTier         String?  @map("card_tier")
 
   @@unique([businessId, id])
   @@index([businessId, sortOrder])
@@ -1593,18 +1597,28 @@ model ShopPlanOrder {
   soldByUserId     String    @map("sold_by_user_id")
   createdAt        DateTime  @default(now()) @map("created_at")
   endedAt          DateTime? @map("ended_at")
+  /// Sold on a membership card: its colour; null for every other plan.
+  cardTier         String?   @map("card_tier")
+  /// The car size it's priced for ("S" | "M" | "L") and the vehicle type whose prices that is.
+  cardSize         String?   @map("card_size")
+  cardTypeId       String?   @map("card_type_id")
+  /// JSON: the CardTerms it was sold with.
+  cardTerms        String?   @map("card_terms")
+  creditUsed       Int       @default(0) @map("credit_used")
+  transferredAt    DateTime? @map("transferred_at")
 
   @@unique([shopId, id])
   @@index([shopId, vehicleId, status])
   @@map("shop_plan_orders")
 }
 
-/// One wash a shop plan paid for (one a day).
+/// One wash a shop plan paid for (one a day per vehicle).
 model ShopPlanUse {
   id               String   @id @default(uuid())
   shopId           String   @default("") @map("shop_id")
   orderId          String   @map("order_id")
   jobId            String   @map("job_id")
+  vehicleId        String   @map("vehicle_id")
   day              String
   /// "base" (an everyday wash of the pack) or "upgrade" (one of its better washes). Legacy:
   /// catalogServiceId says which wash it took.
@@ -1613,9 +1627,94 @@ model ShopPlanUse {
   catalogServiceId String?  @map("catalog_service_id")
   createdAt        DateTime @default(now()) @map("created_at")
 
-  @@unique([shopId, orderId, day])
+  @@unique([shopId, orderId, vehicleId, day])
   @@unique([shopId, jobId])
   @@map("shop_plan_uses")
+}
+
+/// A numbered plastic membership card, and the plan on it now.
+model MemberCard {
+  id            String    @id @default(uuid())
+  shopId        String    @default("") @map("shop_id")
+  number        Int
+  code          String    @unique
+  tier          String
+  status        String    @default("new") // new | active | blocked
+  orderId       String?   @map("order_id")
+  blockedAt     DateTime? @map("blocked_at")
+  blockedReason String?   @map("blocked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([shopId, id])
+  @@unique([shopId, number])
+  @@map("member_cards")
+}
+
+/// A car registered on a card (its row stays after it's taken off).
+model CardVehicle {
+  id              String    @id @default(uuid())
+  shopId          String    @default("") @map("shop_id")
+  orderId         String    @map("order_id")
+  vehicleId       String    @map("vehicle_id")
+  addedByUserId   String    @map("added_by_user_id")
+  addedAt         DateTime  @default(now()) @map("added_at")
+  removedAt       DateTime? @map("removed_at")
+  removedByUserId String?   @map("removed_by_user_id")
+  removedReason   String?   @map("removed_reason") // changed | mistake | new_owner | sale_void
+
+  @@index([shopId, vehicleId])
+  @@map("card_vehicles")
+}
+
+/// Credit one smaller car's wash saved for the next card.
+model CardCredit {
+  id        String   @id @default(uuid())
+  shopId    String   @default("") @map("shop_id")
+  orderId   String   @map("order_id")
+  jobId     String   @map("job_id")
+  amount    Int
+  spent     Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([shopId, id])
+  @@unique([shopId, jobId])
+  @@index([shopId, orderId])
+  @@map("card_credits")
+}
+
+/// Money taken on a card after it was sold (a bigger car, a lost card), on its own bill.
+model CardFee {
+  id              String    @id @default(uuid())
+  shopId          String    @default("") @map("shop_id")
+  orderId         String    @map("order_id")
+  jobId           String    @map("job_id")
+  kind            String // upgrade | replacement
+  amount          Int
+  fromSize        String?   @map("from_size")
+  fromTypeId      String?   @map("from_type_id")
+  createdByUserId String    @map("created_by_user_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  voidedAt        DateTime? @map("voided_at")
+
+  @@unique([shopId, jobId])
+  @@index([shopId, orderId])
+  @@map("card_fees")
+}
+
+/// Everything done to a card, by whom.
+model CardEvent {
+  id        String   @id @default(uuid())
+  shopId    String   @default("") @map("shop_id")
+  cardId    String   @map("card_id")
+  orderId   String?  @map("order_id")
+  kind      String
+  note      String?
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([shopId, cardId, createdAt])
+  @@map("card_events")
 }
 
 /// A shop plan's pack, wash by wash: so many of this wash, so many used.

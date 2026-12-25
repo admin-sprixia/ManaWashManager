@@ -5,13 +5,19 @@ import type { BoardJob, OutboxItem } from './types';
  * wash started or paid with no signal looks done immediately. Rows touched by a queued
  * change are flagged so the UI can show they're still waiting to sync.
  */
+/** What to lay over a download that began at `fetchedFrom`: sent changes it can't have yet, then the waiting ones. */
+export function overlay(landed: OutboxItem[], items: OutboxItem[], fetchedFrom: number): OutboxItem[] {
+  return [...landed.filter((i) => (i.sentAt ?? 0) >= fetchedFrom), ...items];
+}
+
 export function applyOutbox(jobs: BoardJob[], items: OutboxItem[]): BoardJob[] {
   const byId = new Map(jobs.map((j) => [j.id, { ...j }]));
   const order = jobs.map((j) => j.id);
 
   for (const item of items) {
     const { op } = item;
-    const flag = item.state === 'failed' ? 'failed' : 'pending';
+    const quiet = item.live || item.sentAt != null;
+    const flag = item.state === 'failed' ? 'failed' : quiet ? undefined : 'pending';
 
     if (op.kind === 'job.start') {
       if (byId.has(op.payload.id)) continue; // already on the server
@@ -75,7 +81,7 @@ export function applyOutbox(jobs: BoardJob[], items: OutboxItem[]): BoardJob[] {
       job.paidBy = { id: item.userId, name: item.userName };
     }
     if (op.kind === 'job.void') job.status = 'void';
-    job.syncState = job.syncState === 'failed' ? 'failed' : 'pending';
+    if (!quiet) job.syncState = job.syncState === 'failed' ? 'failed' : 'pending';
   }
 
   return order.map((id) => byId.get(id)!).filter(Boolean);

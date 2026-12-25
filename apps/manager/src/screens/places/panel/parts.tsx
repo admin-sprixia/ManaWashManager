@@ -5,7 +5,7 @@ import { IconCheck, colors, radius, shadow, spacing, typography } from '@mana/ui
 
 export const TEAL = colors.tealDeep;
 export const TEAL_MID = colors.teal;
-export const TEAL_PALE = '#CCFBF1';
+export const TEAL_PALE = colors.tealPale;
 export const TEAL_MIST = '#F0FDFA';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -62,7 +62,7 @@ export function ProgressRing({ done, total, size = 46 }: { done: number; total: 
 /** Rounded square with a community's initials, like an app icon. */
 export function PlaceTile({ name, muted, tone = 'teal' }: { name: string; muted?: boolean; tone?: 'teal' | 'amber' | 'slate' }) {
   const t = muted ? 'slate' : tone;
-  const bg = t === 'amber' ? '#FEF3C7' : t === 'slate' ? colors.surface : TEAL_PALE;
+  const bg = t === 'amber' ? colors.amberPale : t === 'slate' ? colors.surface : TEAL_PALE;
   const fg = t === 'amber' ? colors.amberDeep : t === 'slate' ? colors.slate : TEAL;
   return (
     <View style={[tile.box, { backgroundColor: bg }]}>
@@ -77,7 +77,7 @@ const CHIP: Record<ChipTone, { bg: string; fg: string; border: string }> = {
   teal: { bg: '#ECFDF5', fg: TEAL, border: '#A7F3D0' },
   danger: { bg: '#FEF2F2', fg: colors.danger, border: '#FECACA' },
   amber: { bg: '#FFFBEB', fg: colors.amberDeep, border: colors.amberLight },
-  slate: { bg: '#F1F5F9', fg: colors.slateDeep, border: '#E2E8F0' },
+  slate: { bg: colors.surface, fg: colors.slateDeep, border: '#E2E8F0' },
   water: { bg: colors.waterPale, fg: colors.waterDeep, border: '#BAE6FD' },
 };
 

@@ -35,7 +35,7 @@ const SHOP = {
   whatsapp: 'https://wa.me/919154752999',
   maps: 'https://maps.google.com/?cid=10658237330665318327',
   review: 'https://g.page/r/CbcnHephqumTEBM/review',
-  hours: '7 AM – 8 PM',
+  hours: '8 AM – 7 PM',
   days: 'Open every day',
 };
 const UPDATED = '4 December 2026';
@@ -96,6 +96,8 @@ const bikeWashes = info.products
 const plans = info.products
   .filter((p) => p.id.endsWith('--small') && p.kind === 'plan' && !/-\d+-months?--/.test(p.id))
   .map((p) => p.id.split('--')[0]);
+/** Membership cards on sale, with a price per car size (S, M, L). */
+const memberCards = info.cards ?? [];
 if (!washes.length || !bikeWashes.length)
   throw new Error('The catalog has no washes: check the API.');
 
@@ -190,13 +192,24 @@ function planCard(id) {
 </article>`;
 }
 
+const CARD_SIZES = { S: 'Hatchback', M: 'Sedan / Compact SUV', L: 'SUV / 7-seater' };
+function memberCard(c) {
+  const row = c.prices.map((p) => `<tr><td>${CARD_SIZES[p.size]}</td><td class="num">₹${(p.price / 100).toLocaleString('en-IN')}</td></tr>`).join('');
+  return `<article class="card tier ${esc(c.tier)}">
+  <h3>${esc(c.name)} <span class="chip">${esc(c.colour)}</span></h3>
+  <p class="sub">${c.washesTotal} washes · ${c.months === 12 ? 'valid 1 year' : `valid ${c.months} months`}</p>
+  ${ticks(c.washes.map((w) => `${w.count} ${w.name}${w.count > 1 ? 'es' : ''}`))}
+  <table class="prices">${row}</table>
+</article>`;
+}
+
 // ─── Pages ───────────────────────────────────────────────────────────────────
 const sizesNote = SIZES.map(([, label, eg]) => `<b>${label}</b>: ${eg}`).join(' · ');
 
 const home = page(
   'index.html',
   `${SHOP.name} · Car & bike wash in Kovur`,
-  `${SHOP.name}, Kovur: careful car and bike washes on a lift, monthly wash plans. Near the highway by the Sai Baba Temple. Open every day, 7 AM – 8 PM.`,
+  `${SHOP.name}, Kovur: careful car and bike washes on a lift, membership cards. Near the highway by the Sai Baba Temple. Open every day, 8 AM – 7 PM.`,
   `
 <section class="intro">
   <div class="facts">
@@ -217,11 +230,24 @@ const home = page(
   <div class="grid">${bikeWashes.map(bikeCard).join('')}</div>
 </section>
 
-<section>
+${
+  memberCards.length
+    ? `<section id="cards">
+  <h2>Membership cards <span class="te">మెంబర్‌షిప్ కార్డ్‌లు</span></h2>
+  <p class="lead">Pay once and every wash costs less. One card can be used by up to 4 cars at home: the biggest car sets the price, and smaller cars earn credit for your next card. Buy it at our counter.</p>
+  <div class="grid">${memberCards.map(memberCard).join('')}</div>
+</section>`
+    : ''
+}
+${
+  plans.length
+    ? `<section>
   <h2>Wash plans <span class="te">వాష్ ప్లాన్‌లు</span></h2>
   <p class="lead">Pay once for 4 washes and save. Ask at the counter or on WhatsApp.</p>
   <div class="grid">${plans.map(planCard).join('')}</div>
-</section>
+</section>`
+    : ''
+}
 
 <section class="how">
   <h2>How it works <span class="te">ఎలా పనిచేస్తుంది</span></h2>
@@ -242,7 +268,7 @@ const home = page(
   <h1>A careful wash, <em>every time.</em></h1>
   <p class="te-hero">కోవూరులో మీ కారు, బైక్‌కి జాగ్రత్తగా వాష్</p>
   <p class="lede">Foam, hand wash, vacuum and shine, on a lift. Walk in, or message us on WhatsApp.</p>
-  <p class="cta"><a class="btn gold" href="#prices">See prices</a> <a class="btn light" href="${SHOP.whatsapp}">WhatsApp us</a></p>
+  <p class="cta"><a class="btn gold" href="#prices">See prices</a> <a class="btn light" href="${SHOP.whatsapp}">WhatsApp</a></p>
 </div></div>`,
   },
 );
@@ -308,6 +334,10 @@ const terms = legal(
       'Prices and payment',
       'Prices are in Indian Rupees and include all taxes. The price depends on the vehicle size and the service chosen. The amount on your bill is final for that visit.',
       'You pay at the counter when you collect your vehicle, by UPI (scanning our shop QR code) or in cash. UPI payments go through your own UPI app and bank; we never see or store your UPI PIN or bank details.',
+    ],
+    [
+      'Membership cards',
+      'A membership card is a prepaid pack of washes for the cars registered on it (up to 4 cars at one home), used before its last day. Each car can have one card wash a day. The price is set by the biggest car on the card. A bigger car added later pays the difference. A smaller car’s wash earns credit, which only comes off your next card and ends 3 months after the card it came from. Credit is never paid in cash. Taxis, company cars and dealer cars cannot be registered. A lost card can be replaced for ₹100; its washes stay safe. Cards are not refundable.',
     ],
     [
       'Wash plans',
@@ -392,9 +422,8 @@ const refunds = legal(
       'Please check your vehicle before you leave and tell us anything we missed. We will redo that part free, right away. If something comes up later, message us on WhatsApp within 24 hours with photos, and we will make it right.',
     ],
     [
-      'Wash plans',
-      'You can cancel a wash plan within 7 days of buying it if you have not used any wash from it, for a full refund.',
-      'After a wash from the plan has been used, or after 7 days, plans are not refundable. Unused washes end when the plan period ends.',
+      'Membership cards and wash plans',
+      'Membership cards and wash plans are prepaid and are not refundable. Please use your washes before the last day; unused washes end then.',
     ],
     [
       'Paid twice or paid the wrong amount?',
@@ -495,8 +524,154 @@ h1.page { font-family: inherit; font-weight: 700; font-size: 32px; color: var(--
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 20px; }
 .links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 22px 0 8px; padding-top: 16px; border-top: 1px solid rgba(196,204,240,.2); }
 .foot .small { color: var(--soft); }
+.tier { border-top: 6px solid var(--tier); }
+.tier.blue { --tier: #2B4CC4; } .tier.gold { --tier: #D9AE57; } .tier.black { --tier: #1A1B22; } .tier.platinum { --tier: #A9B2C3; }
+.chip { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--pale); color: var(--indigo); vertical-align: middle; }
 body { overflow-wrap: anywhere; }
 @media (max-width: 560px) { nav { gap: 14px; font-size: 15px; } .logo img { height: 40px; } .hero { padding: 24px 0 48px; } }
+`;
+
+// ─── A card's own page ───────────────────────────────────────────────────────
+// What a card's QR code opens (/c/<code>): washes left, the last day and any credit. One page for
+// every card (worker.js serves it); it asks the API for the card in the address. Never a name,
+// number or vehicle: anyone holding the card can open it.
+const cardPage = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Your wash card · ${SHOP.name}</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/card.css">
+</head>
+<body>
+<header><img src="/logo.svg" alt="${SHOP.name}" width="190" height="56"></header>
+<main id="card" aria-live="polite"><div class="wait"><span></span>Checking your card…</div></main>
+<noscript><p class="note">Please call us on ${SHOP.phones[0][0]} to know your washes left.</p></noscript>
+<footer>
+  <div class="actions">
+    <a class="btn gold" href="${SHOP.whatsapp}">WhatsApp</a>
+    <a class="btn" href="tel:${SHOP.phones[0][1]}">Call</a>
+    <a class="btn" href="${SHOP.maps}">Directions</a>
+  </div>
+  <p>${SHOP.hours} · ${SHOP.days}<br>${SHOP.address[0]}, Kovur</p>
+</footer>
+<script src="/card.js"></script>
+</body>
+</html>
+`;
+
+const cardJs = `'use strict';
+(function () {
+  var box = document.getElementById('card');
+  var code = decodeURIComponent(location.pathname.split('/')[2] || '').toUpperCase();
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function day(iso) {
+    var p = iso.split('-').map(Number);
+    return p[2] + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][p[1] - 1] + ' ' + p[0];
+  }
+  function rupees(paise) { return '\\u20B9' + (paise / 100).toLocaleString('en-IN'); }
+  function show(nodes) { box.replaceChildren.apply(box, nodes); }
+  function message(title, text, retry) {
+    var m = el('section', 'panel message');
+    m.append(el('h1', '', title), el('p', '', text));
+    if (retry) { var b = el('button', 'btn gold', 'Try again'); b.onclick = load; m.append(b); }
+    return m;
+  }
+  function face(c) {
+    var f = el('section', 'face ' + c.tier);
+    f.append(el('span', 'name', c.name), el('span', 'number', c.label));
+    return f;
+  }
+  function plan(c) {
+    var p = el('section', 'panel');
+    var big = el('p', 'big');
+    big.append(el('b', '', String(c.washesLeft)), el('span', '', 'of ' + c.washesTotal + ' washes left'));
+    p.append(big);
+    c.washes.forEach(function (w) {
+      var row = el('div', 'row');
+      var dots = el('span', 'dots');
+      dots.setAttribute('aria-hidden', 'true');
+      for (var i = 0; i < w.total; i++) dots.append(el('i', i < w.left ? 'on' : ''));
+      row.append(el('b', '', w.name), el('span', 'count', w.left + ' of ' + w.total), dots);
+      p.append(row);
+    });
+    if (c.endsOn) {
+      var end = el('p', 'line');
+      end.append(el('span', '', c.state === 'ended' ? 'Ended on' : 'Use before'), el('b', '', day(c.endsOn)));
+      p.append(end);
+    }
+    if (c.credit > 0) {
+      var cr = el('p', 'line credit');
+      cr.append(el('span', '', 'Credit for your next card'), el('b', '', rupees(c.credit)));
+      p.append(cr);
+      if (c.creditUseBy) p.append(el('p', 'note', 'Take your next card by ' + day(c.creditUseBy) + ' to use it.'));
+    }
+    return p;
+  }
+  function render(c) {
+    if (c.state === 'new') return show([face(c), message('Not in use yet', 'This card starts when you buy it at our counter.')]);
+    if (c.state === 'blocked') return show([face(c), message('Please contact us', 'This card is stopped. If it is yours, call us or come to the counter.')]);
+    var out = [face(c), plan(c)];
+    if (c.state === 'finished') out.push(message('All washes used', 'Thank you! Renew this same card at our counter.'));
+    if (c.state === 'ended') out.push(message('This card has ended', 'Renew this same card at our counter.'));
+    show(out);
+  }
+  function load() {
+    show([el('div', 'wait', 'Checking your card\\u2026')]);
+    fetch('${API}/c/' + encodeURIComponent(code), { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) return show([message('Card not found', 'Please scan the QR on your card again, or call us.')]);
+        if (r.status === 429) return show([message('One moment', 'Please try again in a few minutes.', true)]);
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json().then(render);
+      })
+      .catch(function () { show([message('Could not check your card', 'Please check your internet and try again.', true)]); });
+  }
+  load();
+})();
+`;
+
+const cardCss = `
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; font-family: "Avenir Next", "Segoe UI", Roboto, "Noto Sans", system-ui, sans-serif; line-height: 1.5; color: #0F1743; background: linear-gradient(172deg, #1F2E86 0, #0E1650 300px, #F4F6FF 300px); }
+header { padding: 22px 20px 14px; text-align: center; }
+header img { height: 48px; width: auto; }
+main, footer { max-width: 440px; margin: 0 auto; padding: 0 18px; }
+.face { aspect-ratio: 85.6 / 54; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; box-shadow: 0 16px 40px rgba(6,10,34,.35); }
+.face.blue { background: linear-gradient(135deg, #3E62E0, #14226F); }
+.face.gold { background: linear-gradient(135deg, #F6DE9F, #C08E33); color: #3A2600; }
+.face.black { background: linear-gradient(135deg, #3A3C47, #08080B); }
+.face.platinum { background: linear-gradient(135deg, #EEF1F6, #98A2B5); color: #1C2333; }
+.name { font-size: 28px; font-weight: 700; }
+.number { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.panel { background: #fff; border: 1px solid #E2E7FB; border-radius: 18px; padding: 20px; margin: 16px 0; box-shadow: 0 8px 24px rgba(12,20,66,.08); }
+.big { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: 18px; color: #4A5280; }
+.big b { font-size: 52px; line-height: 1; color: #1B2878; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid #E2E7FB; }
+.count { color: #4A5280; }
+.dots { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #C4CCF0; }
+.dots i.on { background: #3A4DB0; border-color: #3A4DB0; }
+.line { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 12px 0; border-top: 1px solid #E2E7FB; }
+.credit { background: #FFF7E3; border: 0; border-radius: 12px; padding: 12px 14px; margin-top: 4px; }
+.message h1 { font-size: 20px; margin: 0 0 4px; color: #1B2878; }
+.message p { margin: 0; color: #4A5280; }
+.message .btn { margin-top: 14px; }
+.wait { background: #fff; border-radius: 18px; padding: 60px 20px; text-align: center; color: #4A5280; }
+.note { color: #4A5280; font-size: 14px; margin: 8px 0 0; text-align: center; }
+.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.btn { font: inherit; font-weight: 700; font-size: 15px; text-align: center; text-decoration: none; padding: 13px 8px; border-radius: 999px; border: 1px solid #C4CCF0; background: #fff; color: #1B2878; cursor: pointer; }
+.btn.gold { background: linear-gradient(180deg, #F8E2B0, #E2BD76); border-color: #E2BD76; color: #4D2F00; }
+.message .btn { padding: 11px 22px; }
+footer { text-align: center; color: #4A5280; font-size: 14px; padding-bottom: 30px; }
 `;
 
 // ─── Write ───────────────────────────────────────────────────────────────────
@@ -508,7 +683,10 @@ const files = {
   'refunds.html': refunds,
   'service-policy.html': service,
   'site.css': css,
-  'robots.txt': 'User-agent: *\nAllow: /\n',
+  'card.html': cardPage,
+  'card.js': cardJs,
+  'card.css': cardCss,
+  'robots.txt': 'User-agent: *\nDisallow: /c/\nAllow: /\n',
   '404.html': page(
     '404.html',
     `Page not found · ${SHOP.name}`,
@@ -527,7 +705,7 @@ const LOGO = join(ROOT, 'branding/sri-mana-wash-logo');
 copyFileSync(join(LOGO, 'sri-mana-wash-horizontal-on-dark.svg'), join(DIST, 'logo.svg'));
 copyFileSync(join(LOGO, 'sri-mana-wash-mark.svg'), join(DIST, 'mark.svg'));
 console.log(
-  `Built ${Object.keys(files).length + 2} files in website/dist (${washes.length} car washes, ${bikeWashes.length} bike washes, ${plans.length} plans).`,
+  `Built ${Object.keys(files).length + 2} files in website/dist (${washes.length} car washes, ${bikeWashes.length} bike washes, ${plans.length} plans, ${memberCards.length} membership cards).`,
 );
 
 if (process.argv.includes('--deploy')) {

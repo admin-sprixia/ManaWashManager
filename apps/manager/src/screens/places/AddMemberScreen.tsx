@@ -13,7 +13,6 @@ import {
   Notice,
   Pill,
   ScreenContainer,
-  ScreenHeader,
   SectionLabel,
   TextField,
   colors,
@@ -21,6 +20,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api, apiErrorMessage } from '../../api/client';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { openWhatsApp } from '../../utils/whatsapp';
@@ -173,10 +173,8 @@ export function AddMemberScreen({ navigation, route }: Props) {
   if (joined) {
     const toPay = joined.orders.filter((o) => o.status === 'awaiting_payment');
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="Member added" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader foot title="Member added" onBack={() => navigation.goBack()} />
         <ScrollView contentContainerStyle={styles.scroll}>
           <View style={styles.pad}>
             <Notice tone="success" title={`${unitTitle(noun, flat)} is in`}>
@@ -219,10 +217,8 @@ export function AddMemberScreen({ navigation, route }: Props) {
   }
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Add a member" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader foot title="Add a member" onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <SectionLabel>Their number</SectionLabel>
@@ -332,7 +328,6 @@ export function AddMemberScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  headerPad: { paddingHorizontal: spacing.md },
   scroll: { paddingTop: spacing.sm },
   panel: { gap: spacing.md },
   gapTop: { marginTop: spacing.sm },

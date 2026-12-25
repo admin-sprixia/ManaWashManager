@@ -5,6 +5,9 @@ import { JobBoardScreen } from '../screens/JobBoardScreen';
 import { NewWashScreen } from '../screens/NewWashScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { CustomerProfileScreen } from '../screens/CustomerProfileScreen';
+import { CustomersScreen } from '../screens/customers/CustomersScreen';
+import { EditCustomerScreen } from '../screens/customers/EditCustomerScreen';
+import { EditVehicleScreen } from '../screens/customers/EditVehicleScreen';
 import { ReportsScreen } from '../screens/ReportsScreen';
 import { DayWashesScreen } from '../screens/DayWashesScreen';
 import { JobDetailScreen } from '../screens/JobDetailScreen';
@@ -44,9 +47,25 @@ import { PlaceDayScreen } from '../screens/places/PlaceDayScreen';
 import { PlaceFormScreen } from '../screens/places/PlaceFormScreen';
 import { PlaceLiveScreen } from '../screens/places/PlaceLiveScreen';
 import { PlaceScreen } from '../screens/places/PlaceScreen';
+import { MemberCardsScreen } from '../screens/cards/MemberCardsScreen';
+import { MemberCardScreen } from '../screens/cards/MemberCardScreen';
+import { SellCardScreen } from '../screens/cards/SellCardScreen';
+import type { PickedCar } from '../components/cards/cardApi';
 import { useAuth } from '../api/auth';
 import { colors } from '@mana/ui';
-import type { DeliveryMode } from '@mana/domain';
+import type { CardTier, DeliveryMode } from '@mana/domain';
+
+/** Who a membership card is being sold to, when that's known already. */
+export interface CardBuyer {
+  /** Saved already. */
+  customerId?: string;
+  phone: string;
+  name: string;
+  /** Picked for the card already. */
+  cars: PickedCar[];
+  /** The size to show card prices for first, when no car is picked. */
+  priceFor?: string;
+}
 
 export type RootStackParamList = {
   JobBoard: undefined;
@@ -58,6 +77,12 @@ export type RootStackParamList = {
   NewWash: { registration?: string; mode?: DeliveryMode; addVehicleFor?: string; services?: string[] } | undefined;
   JobDetail: { jobId: string };
   CustomerProfile: { customerId: string };
+  /** Everyone who has washed here, to look up or (owner, manager) add. */
+  Customers: undefined;
+  /** Owner, manager: a customer's name, number and vehicles; no id adds a new one. */
+  EditCustomer: { customerId: string } | undefined;
+  /** Owner, manager: one vehicle; no id adds it. */
+  EditVehicle: { customerId: string; vehicleId?: string };
   More: undefined;
   /** `added`: the date of an expense just saved, so the list shows the period it falls in. */
   Expenses: { added?: string } | undefined;
@@ -79,6 +104,10 @@ export type RootStackParamList = {
   /** Products sold at the counter: anyone sells; the owner sees profit and voids. */
   Products: undefined;
   Rewards: undefined;
+  /** Membership cards: find, sell and use them. `scan`: open the scanner at once. */
+  MemberCards: { scan?: boolean; sellTo?: CardBuyer } | undefined;
+  MemberCard: { cardId: string; sellTo?: CardBuyer };
+  SellCard: { card: { id: string; label: string; tier: CardTier; name: string }; sellTo?: CardBuyer; /** The holder's own card, filled again. */ renew?: boolean };
   /** The owner's branch details: name, contact, hours, holiday, location, how far it washes. */
   BranchProfile: undefined;
   BranchVehicles: undefined;
@@ -158,9 +187,11 @@ export function RootNavigator() {
           just duplicate it. */}
       <Stack.Navigator initialRouteName="JobBoard" screenOptions={{ headerShown: false }}>
         <Stack.Screen name="JobBoard" component={JobBoardScreen} />
-        <Stack.Screen name="NewWash" component={NewWashScreen} options={slide} />
+        {/* Its own page per car: "Wash" on a card must not reopen a wash begun for another car. */}
+        <Stack.Screen name="NewWash" component={NewWashScreen} options={slide} getId={({ params }) => params?.registration ?? params?.addVehicleFor} />
         <Stack.Screen name="JobDetail" component={JobDetailScreen} options={slide} />
         <Stack.Screen name="CustomerProfile" component={CustomerProfileScreen} options={slide} />
+        <Stack.Screen name="Customers" component={CustomersScreen} options={slide} />
         <Stack.Screen name="More" component={MoreScreen} options={slide} />
         <Stack.Screen name="Expenses" component={ExpensesScreen} options={slide} />
         <Stack.Screen name="AddExpense" component={AddExpenseScreen} options={slide} />
@@ -172,6 +203,10 @@ export function RootNavigator() {
         <Stack.Screen name="Products" component={ProductsScreen} options={slide} />
         <Stack.Screen name="Rewards" component={RewardsScreen} options={slide} />
         <Stack.Screen name="Menu" component={MenuScreen} options={slide} />
+        <Stack.Screen name="MemberCards" component={MemberCardsScreen} options={slide} />
+        <Stack.Screen name="MemberCard" component={MemberCardScreen} options={slide} />
+        {/* Its own page per card: renewing from another card's sale must not reopen that sale. */}
+        <Stack.Screen name="SellCard" component={SellCardScreen} options={slide} getId={({ params }) => params.card.id} />
         {/* Business admins are picked by phone, so the API decides who may use these. */}
         <Stack.Screen name="Business" component={BusinessScreen} options={slide} />
         <Stack.Screen name="BusinessServices" component={CatalogServicesScreen} options={slide} />
@@ -194,6 +229,8 @@ export function RootNavigator() {
             attendance only. */}
         {canManageTeam ? (
           <>
+            <Stack.Screen name="EditCustomer" component={EditCustomerScreen} options={slide} />
+            <Stack.Screen name="EditVehicle" component={EditVehicleScreen} options={slide} />
             <Stack.Screen name="Team" component={TeamScreen} options={slide} />
             <Stack.Screen name="Attendance" component={AttendanceScreen} options={slide} />
           </>

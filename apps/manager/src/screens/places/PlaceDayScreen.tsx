@@ -15,7 +15,6 @@ import {
   Notice,
   Pill,
   ScreenContainer,
-  ScreenHeader,
   SectionLabel,
   TextField,
   colors,
@@ -24,6 +23,7 @@ import {
   typography,
   type PillTone,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api, apiErrorMessage, uploadVisitPhoto, type ApiResponse } from '../../api/client';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { formatTime } from '../../utils/jobs';
@@ -169,10 +169,8 @@ export function PlaceDayScreen({ navigation, route }: Props) {
   const row = rows.find((r) => r.orderId === open) ?? null;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title={list.data ? placeTitle(list.data.place) : 'Wash day'} onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader foot title={list.data ? placeTitle(list.data.place) : 'Wash day'} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={styles.scroll} refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={() => void list.refresh()} />}>
         <View style={styles.pad}>
           <ChoiceChips options={dayOptions} value={day} onChange={setDay} />
@@ -452,7 +450,6 @@ function VisitSheet({
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   scroll: { paddingTop: spacing.sm },
   pad: { paddingHorizontal: spacing.md, gap: spacing.md },

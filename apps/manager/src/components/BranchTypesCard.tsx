@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
 import { branchServicesProblem, type BranchServiceKey, type BranchServices } from '@mana/domain';
-import { IconAlert, IconBuilding, IconHome, IconLock, IconStore, colors, radius, showToast, spacing, typography } from '@mana/ui';
+import { IconAlert, IconBuilding, IconHome, IconLock, IconStore, colors, showToast, spacing, typography } from '@mana/ui';
+import { look } from './page/look';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { announceLanes } from './board/lanes';
@@ -9,13 +10,13 @@ import { announceLanes } from './board/lanes';
 type Services = { allowed: BranchServices; offered: BranchServices; live: BranchServices };
 
 export const SERVICE_ROWS: { key: BranchServiceKey; title: string; text: string; color: string; bg: string; Icon: typeof IconStore }[] = [
-  { key: 'hub', title: 'Hub', text: 'Customers bring the vehicle to the shop.', color: '#1B2878', bg: '#EEF0FF', Icon: IconStore },
+  { key: 'hub', title: 'Hub', text: 'Customers bring the vehicle to the shop.', color: '#1B2878', bg: colors.indigoPale, Icon: IconStore },
   {
     key: 'community',
     title: 'Community',
     text: 'The team washes plan cars at apartments and colonies on fixed days.',
     color: '#0B5F57',
-    bg: '#E7F8F3',
+    bg: colors.tealPale,
     Icon: IconBuilding,
   },
   { key: 'doorstep', title: 'Doorstep', text: 'The same team washes at a customer’s home when they ask.', color: '#9A5B00', bg: '#FFF6DF', Icon: IconHome },
@@ -82,8 +83,8 @@ export function BranchTypesCard({ onChanged }: { onChanged?: () => void } = {}) 
         const on = services.live[t.key];
         return (
           <View key={t.key} style={[styles.row, i < SERVICE_ROWS.length - 1 && styles.divider]}>
-            <View style={[styles.icon, { backgroundColor: on ? t.bg : colors.surface }]}>
-              <t.Icon size={18} color={on ? t.color : colors.slate} />
+            <View style={[styles.icon, { backgroundColor: on ? colors.indigoTile : colors.surface }]}>
+              <t.Icon size={18} color={on ? colors.white : colors.slate} />
             </View>
             <View style={styles.copy}>
               <Text style={[styles.title, !on && styles.titleOff]}>{t.title}</Text>
@@ -96,8 +97,8 @@ export function BranchTypesCard({ onChanged }: { onChanged?: () => void } = {}) 
                 value={on}
                 disabled={busy != null}
                 onValueChange={(v) => void toggle(t.key, v)}
-                trackColor={{ false: colors.border, true: colors.indigoMist }}
-                thumbColor={on ? colors.indigo : colors.white}
+                trackColor={{ false: colors.border, true: colors.indigoTile }}
+                thumbColor={colors.white}
                 accessibilityLabel={`${t.title}: ${on ? 'on' : 'off'}`}
               />
             ) : (
@@ -120,10 +121,10 @@ export function BranchTypesCard({ onChanged }: { onChanged?: () => void } = {}) 
 
 const styles = StyleSheet.create({
   loading: { marginVertical: spacing.lg },
-  card: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: spacing.sm + 4 },
+  card: { borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: spacing.sm + 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingVertical: spacing.sm + 4 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  icon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  divider: look.divider,
+  icon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, gap: 2, minWidth: 0 },
   title: { ...typography.bodyStrong, fontSize: 15.5, fontWeight: '800', color: colors.ink },
   titleOff: { color: colors.slateDeep },

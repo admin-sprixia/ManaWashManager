@@ -49,7 +49,6 @@ import {
   Notice,
   PhoneField,
   ScreenContainer,
-  ScreenHeader,
   TextField,
   colors,
   formatPhone,
@@ -59,6 +58,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api, apiErrorMessage, uploadPlacePhoto } from '../../api/client';
 import { useAuth } from '../../api/auth';
 import { NetworkError } from '../../api/network';
@@ -343,10 +343,8 @@ export function CommunitySetupScreen({ navigation, route }: Props) {
 
   if (placeId && !place) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title={title} onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader foot title={title} onBack={() => navigation.goBack()} />
         {detail.error ? (
           <View style={styles.pad}>
             <Notice tone="danger">{detail.error}</Notice>
@@ -591,20 +589,18 @@ export function CommunitySetupScreen({ navigation, route }: Props) {
         : step.what;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title={title}
-          onBack={() => navigation.goBack()}
-          right={
-            canEdit && placeId && stage === 'draft' ? (
-              <Pressable onPress={() => void onSaveOnly()} disabled={busy != null} hitSlop={10} accessibilityRole="button">
-                <Text style={styles.saveLink}>{busy === 'save' ? 'Saving…' : 'Save'}</Text>
-              </Pressable>
-            ) : undefined
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader foot
+        title={title}
+        onBack={() => navigation.goBack()}
+        right={
+          canEdit && placeId && stage === 'draft' ? (
+            <Pressable onPress={() => void onSaveOnly()} disabled={busy != null} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.saveLink}>{busy === 'save' ? 'Saving…' : 'Save'}</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
       {/* The step track: every step, the one you're on, and the ones that are done. */}
       <View style={styles.track}>
@@ -724,7 +720,6 @@ const DOT = 28;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', gap: spacing.md },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   pad: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.md },
   pressed: { opacity: 0.75 },

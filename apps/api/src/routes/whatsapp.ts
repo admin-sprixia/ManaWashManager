@@ -2,8 +2,8 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="../assets.d.ts" />
 import { Hono, type Context } from 'hono';
-import { branchDirectoryRepo, catalogRepo, createPlatformDb, shopPlanRepo, vehicleModelRepo } from '@mana/db';
-import { catalogFeed, catalogProducts, chatFlowChoice, chatFlowReply, chatReply, type ChatBranch, type ChatContext, type ChatFlowRequest, type ChatInput } from '@mana/domain';
+import { branchDirectoryRepo, catalogRepo, createPlatformDb, memberCardRepo, shopPlanRepo, vehicleModelRepo } from '@mana/db';
+import { CARD_TIER_INFO, catalogFeed, catalogProducts, chatFlowChoice, chatFlowReply, chatReply, type ChatBranch, type ChatContext, type ChatFlowRequest, type ChatInput } from '@mana/domain';
 import banner from '../assets/whatsapp-banner.jpg';
 import makeLogos from '../assets/make-logos.json';
 import { reportError } from '../lib/alerts';
@@ -137,8 +137,9 @@ async function chatContext(env: Env, origin: string): Promise<ChatContext> {
     businessId ? vehicleModelRepo.list(pdb, businessId) : [],
   ]);
   const hubs = branches.filter((b) => b.modes.includes('hub'));
-  const [plans, soon, queues] = await Promise.all([
+  const [plans, cards, soon, queues] = await Promise.all([
     Promise.all(hubs.map((b) => shopPlanRepo.menu(env.DB, b.id).catch(() => []))),
+    Promise.all(hubs.map((b) => memberCardRepo.offers(env.DB, b.id).catch(() => []))),
     businessId ? catalogRepo.comingSoon(env.DB, businessId) : [],
     // For "Is it busy now?": the board as it is right now.
     Promise.all(hubs.map((b) => shopQueue(env.DB, b.id))),
@@ -197,6 +198,13 @@ async function chatContext(env: Env, origin: string): Promise<ChatContext> {
           serviceName: p.serviceName,
           upgrade: p.upgrade ? { every: p.upgrade.every, name: p.upgrade.name } : null,
           prices: p.prices.map((x) => ({ vehicleTypeId: x.vehicleTypeId, total: x.total, listTotal: x.listTotal })),
+        })),
+        cards: (cards[i] ?? []).map((c) => ({
+          name: c.name,
+          colour: CARD_TIER_INFO[c.tier].colour,
+          months: c.months,
+          washes: c.washes,
+          prices: c.prices.flatMap((p) => p.vehicleTypeIds.map((vehicleTypeId) => ({ vehicleTypeId, total: p.price, listTotal: p.listTotal }))),
         })),
       }),
     ),
@@ -353,6 +361,8 @@ export const whatsappRoutes = new Hono<{ Bindings: Env }>()
       businessName: ctx.businessName,
       city: branch?.city ?? null,
       products: products.map((p) => ({ id: p.id, kind: p.kind, title: p.title, section: p.section.label, card: p.card })),
+      /** Membership cards with their price by car size, for the website. */
+      cards: branch ? (await memberCardRepo.offers(c.env.DB, branch.id)).map((o) => ({ ...o, colour: CARD_TIER_INFO[o.tier].colour, prices: o.prices.map(({ size, price }) => ({ size, price })) })) : [],
       /** Not on sale yet, with the prices waiting for them: printed posters show them as normal. */
       comingSoon: soonServices.filter((c) => c.shopId === branch?.id).map(({ shopId: _shop, ...c }) => c),
     });

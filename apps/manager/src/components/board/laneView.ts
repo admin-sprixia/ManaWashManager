@@ -1,3 +1,4 @@
+import { IconBuilding, IconCalendarCheck, IconCarSide, IconRupee, IconStore } from '@mana/ui';
 import { formatClock, type JobStatus } from '@mana/domain';
 import type { BoardJob } from '../../offline/types';
 import { activityAt, isToday } from '../../utils/jobs';
@@ -23,7 +24,8 @@ export interface JobStats {
 export function jobStats(jobs: readonly BoardJob[]): JobStats {
   const paidToday = jobs.filter((j) => j.status === 'paid' && isToday(activityAt(j)));
   return {
-    cars: paidToday.length,
+    // A card's own bill is money in, not a car washed.
+    cars: paidToday.filter((j) => !j.planSaleId).length,
     revenue: paidToday.reduce((sum, j) => sum + j.total, 0),
     open: jobs.filter((j) => OPEN.includes(j.status)).length,
   };
@@ -48,8 +50,8 @@ export function sectionDefs(lane: Lane): SectionDef[] {
 
 /** What the board says when a jobs tab has nothing yet. */
 export const LANE_EMPTY: Record<Exclude<Lane, 'community'>, { title: string; body: string }> = {
-  hub: { title: 'No washes yet today', body: 'Tap New Wash when the first vehicle rolls in.' },
-  doorstep: { title: 'No doorstep washes yet', body: 'Tap Doorstep wash to book a wash at a customer’s home.' },
+  hub: { title: 'No washes yet today', body: 'Tap New Wash to start.' },
+  doorstep: { title: 'No doorstep washes yet', body: 'Tap Doorstep wash to book one.' },
 };
 
 /** The floating button for each tab. */
@@ -60,6 +62,9 @@ export const LANE_FAB: Record<Lane, string> = {
 };
 
 export interface LaneHero {
+  /** The one big number. */
+  focus: HeroFigure;
+  /** The smaller ones under it. */
   figures: HeroFigure[];
   tagline: string | null;
   taglineWarn: boolean;
@@ -84,10 +89,12 @@ export function laneHero({
   if (lane === 'community') {
     const { places, due, done, unpaid, review, far } = community;
     return {
+      focus: { label: 'Washed today', value: due ? `${done}/${due}` : String(done), Icon: IconCarSide },
       figures: [
-        { label: 'Washed today', value: due ? `${done}/${due}` : String(done) },
-        { label: 'Places today', value: String(places.length) },
-        isOwner ? { label: 'To approve', value: String(review) } : { label: 'Not paid', value: String(unpaid) },
+        { label: 'Places', value: String(places.length), Icon: IconBuilding },
+        isOwner
+          ? { label: 'To approve', value: String(review), Icon: IconCalendarCheck }
+          : { label: 'Not paid', value: String(unpaid), Icon: IconRupee },
       ],
       tagline: far
         ? `${plural(far, 'wash', 'washes')} recorded away from the community`
@@ -102,11 +109,11 @@ export function laneHero({
 
   const doorstep = lane === 'doorstep';
   const openLabel = doorstep ? 'Open' : 'In shop';
-  const figures: HeroFigure[] = [
-    { label: 'Washes', value: String(stats.cars) },
-    ...(isOwner ? [{ label: 'Revenue', value: formatRupees(stats.revenue) }] : []),
-    { label: openLabel, value: String(stats.open) },
-  ];
+  const washed: HeroFigure = { label: isOwner ? 'Washes' : 'Washed today', value: String(stats.cars), Icon: IconCarSide };
+  const open: HeroFigure = { label: openLabel, value: String(stats.open), Icon: IconStore };
+  // The owner sees the money first; the team, the washes.
+  const focus: HeroFigure = isOwner ? { label: 'Earned today', value: formatRupees(stats.revenue), Icon: IconRupee } : washed;
+  const figures = isOwner ? [washed, open] : [open];
   const washes = plural(stats.cars, 'wash', 'washes');
   const tagline = doorstep
     ? stats.open
@@ -120,6 +127,7 @@ export function laneHero({
           ? `${washes} done at the hub today`
           : 'Ready for the first car of the day';
   return {
+    focus,
     figures,
     tagline,
     taglineWarn: false,

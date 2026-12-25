@@ -1,3 +1,5 @@
+import { checkSplit } from '../lib/splitPayment';
+import { planCover } from '../lib/planCover';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -10,6 +12,7 @@ import {
   customerRepo,
   expenseRepo,
   jobRepo,
+  memberCardRepo,
   menuRepo,
   placeOrderRepo,
   referralRepo,
@@ -27,7 +30,6 @@ import {
   calculatePrice,
   canCorrectPayment,
   PAYMENT_FIX_MINUTES,
-  MAX_ROUND_OFF,
   canChangeServices,
   canTransition,
   canVoidJob,
@@ -40,7 +42,6 @@ import {
   MIN_REASON_LENGTH,
   normalizeCouponCode,
   normalizePhone,
-  parseServiceKind,
   PriceNotFoundError,
   referralProblemMessage,
   stockLevel,
@@ -83,6 +84,7 @@ async function undoVoidedJobExtras(db: DbClient, d1: D1Database, jobId: string, 
   await placeOrderRepo.releaseShopWash(d1, db.$shopId(), jobId);
   await shopPlanRepo.release(d1, db.$shopId(), jobId);
   await shopPlanRepo.cancelSale(db, jobId);
+  await memberCardRepo.undoBill(d1, db.$shopId(), jobId, userId);
   await addonStockSafely(() => stockRepo.returnForVoidedJob(db, jobId, userId), jobId);
 }
 
@@ -282,30 +284,6 @@ const paymentCorrectionSchema = z.object({
   reason: reasonSchema,
   ...splitFields,
 });
-
-/**
- * The split checked against the bill: a cash part only alongside UPI or other and below the total,
- * and cash handed over never below the cash due nor more than MAX_ROUND_OFF over it.
- */
-function checkSplit(
-  total: number,
-  body: { paymentMethod: PaymentMethod; cashAmount?: number | null; cashReceived?: number | null },
-): { cashAmount: number | null; cashReceived: number | null } | { message: string } {
-  const cashAmount = body.paymentMethod === 'cash' ? null : body.cashAmount || null;
-  if (cashAmount != null && cashAmount >= total) {
-    return { message: 'The cash part must be less than the bill. Choose Cash for all of it.' };
-  }
-  const cashDue = body.paymentMethod === 'cash' ? total : (cashAmount ?? 0);
-  const cashReceived = body.cashReceived ?? null;
-  if (cashReceived != null) {
-    if (cashDue === 0) return { message: 'No cash is due on this bill.' };
-    if (cashReceived < cashDue) return { message: 'Cash received can’t be less than the cash due.' };
-    if (cashReceived - cashDue > MAX_ROUND_OFF) {
-      return { message: `More than ₹${MAX_ROUND_OFF / 100} over the bill: give the change back instead.` };
-    }
-  }
-  return { cashAmount, cashReceived: cashReceived != null && cashReceived > cashDue ? cashReceived : null };
-}
 
 type PricingInput = z.infer<typeof createJobSchema>;
 
@@ -612,14 +590,18 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
       jobId: body.id,
     };
     const phone = body.customer.phone;
-    const existing = await jobRepo.findBoardRow(db, body.id);
-    if (existing) return c.json(await finishReplayedJob(db, existing, body, session.sub, visit), 200);
-
-    // Price first so a bad selection never leaves a half-created customer behind. A wash that
-    // reaches us well after it happened (it waited offline) keeps the prices it was quoted.
+    // Asked together, so the counter waits for one trip to the database instead of three.
     const late = Date.now() - createdAt.getTime() > LATE_SYNC_MS;
     const quoted = late && body.quoted?.length ? new Map(body.quoted.map((q) => [q.serviceId, q.price])) : undefined;
-    const priced = await priceJob(db, body, visit, quoted);
+    const [existing, priced, counterPlans] = await Promise.all([
+      jobRepo.findBoardRow(db, body.id),
+      priceJob(db, body, visit, quoted),
+      body.shopPlanId ? shopPlanRepo.forVehicle(c.env.DB, session.shopId, body.registrationNumber, new Date()) : [],
+    ]);
+    if (existing) return c.json(await finishReplayedJob(db, existing, body, session.sub, visit), 200);
+
+    // A bad selection never leaves a half-created customer behind. A wash that reaches us well
+    // after it happened (it waited offline) keeps the prices it was quoted.
     if ('error' in priced) return c.json({ error: priced.error, message: priced.message }, 400);
 
     // Coupons are checked against the vehicle and owner as they stand *before* this request
@@ -713,51 +695,17 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
     // difference.
     if (body.shopPlanId) {
       if (body.ownership) return planInvalid('A plan wash can’t be used while the vehicle’s owner is being changed.');
-      const plans = await shopPlanRepo.forVehicle(c.env.DB, session.shopId, body.registrationNumber, now);
-      const found = plans.find((p) => p.orderId === body.shopPlanId);
+      const found = counterPlans.find((p) => p.orderId === body.shopPlanId);
       if (!found) return planInvalid('This plan isn’t running for this vehicle any more.');
       if (found.problem) return planInvalid(found.problem);
-      const lineFor = (serviceId: string | undefined) => priced.lineItems.find((l) => l.serviceId === serviceId);
-      const usable = found.options.filter((o) => o.left > 0 && o.service);
-      const option = body.shopPlanWash
-        ? found.options.find((o) => o.key === body.shopPlanWash)
-        : body.shopPlanUse
-          ? found.options.find((o) => o.kind === body.shopPlanUse)
-          : // Not said: the plan's wash that's on the bill (the better one first), else its first.
-            (usable.filter((o) => lineFor(o.service?.id)).at(-1) ?? usable[0]);
-      if (!option) return planInvalid(body.shopPlanWash ? 'This plan doesn’t cover that wash.' : 'This plan has no better wash.');
-      if (option.left === 0) return planInvalid(`No ${option.name} left on this plan.`);
-      if (!option.service) return planInvalid(`${option.name} isn’t on this branch’s menu.`);
-      const left = found.washesTotal - found.washesUsed - 1;
-      const direct = lineFor(option.service.id);
-      if (direct) {
-        planWash = {
-          discount: direct.priceAtTime,
-          reason: `Plan wash · ${found.title} · ${option.name} · ${left} left`.slice(0, 200),
-          serviceId: direct.serviceId,
-          wash: option.key,
-        };
-      } else {
-        // Pay the difference: the plan's wash at today's price, towards the dearest wash on the bill.
-        const coveredPrice = (await serviceRepo.listPrices(db, body.vehicleTypeId)).find(
-          (p) => p.serviceId === option.service!.id && p.mode === 'hub',
-        )?.price;
-        const washIds = new Set(
-          (await db.service.findMany({ where: { id: { in: priced.lineItems.map((l) => l.serviceId) } }, select: { id: true, kind: true } }))
-            .filter((s) => parseServiceKind(s.kind) === 'wash')
-            .map((s) => s.id),
-        );
-        const better = priced.lineItems
-          .filter((l) => washIds.has(l.serviceId) && coveredPrice != null && l.priceAtTime > coveredPrice)
-          .sort((a, b) => b.priceAtTime - a.priceAtTime)[0];
-        if (!better || coveredPrice == null) return planInvalid(`Add ${option.service.name} (or a better wash) to the bill to use the plan.`);
-        planWash = {
-          discount: coveredPrice,
-          reason: `Plan wash · ${found.title} · ${option.name} towards a better wash · ${left} left`.slice(0, 200),
-          serviceId: better.serviceId,
-          wash: option.key,
-        };
-      }
+      const covered = await planCover(db, found, {
+        lineItems: priced.lineItems,
+        vehicleTypeId: body.vehicleTypeId,
+        wash: body.shopPlanWash,
+        kind: body.shopPlanUse,
+      });
+      if ('message' in covered) return planInvalid(covered.message);
+      planWash = covered;
     }
 
     const percentOff = coupon?.percent ?? referral?.percent ?? null;
@@ -966,12 +914,21 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
     const query = c.req.valid('query');
     const window = resolveReportWindow(query);
     if ('error' in window) return c.json({ error: window.error }, 400);
-    const [stats, pendingNow, expenses, plans] = await Promise.all([
-      jobRepo.getStats(db, window.from, window.to),
-      jobRepo.countPending(db),
-      expenseRepo.total(db, window.from, window.to),
-      placeOrderRepo.income(db, window.from, window.to),
-    ]);
+    // The same number of days just before, to compare with.
+    const prevFrom = new Date(
+      window.from.getTime() - (window.to.getTime() - window.from.getTime()),
+    );
+    const [stats, pendingNow, expenses, plans, trend, prevStats, prevExpenses, prevPlans] =
+      await Promise.all([
+        jobRepo.getStats(db, window.from, window.to),
+        jobRepo.countPending(db),
+        expenseRepo.total(db, window.from, window.to),
+        placeOrderRepo.income(db, window.from, window.to),
+        jobRepo.getTrend(db, window.from, window.to),
+        jobRepo.getStats(db, prevFrom, window.from),
+        expenseRepo.total(db, prevFrom, window.from),
+        placeOrderRepo.income(db, prevFrom, window.from),
+      ]);
 
     return c.json({
       ...stats,
@@ -980,6 +937,13 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
       planIncome: plans.amount,
       planPayments: plans.count,
       net: stats.revenue + plans.amount - expenses,
+      trend,
+      previous: {
+        carsWashed: prevStats.carsWashed,
+        revenue: prevStats.revenue,
+        expenses: prevExpenses,
+        net: prevStats.revenue + prevPlans.amount - prevExpenses,
+      },
       ...windowMeta(query, window),
     });
   })
@@ -1422,7 +1386,8 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
     }
     // A plan's sale bill: voiding it cancels the plan, but not once a wash on it is used.
     if (job.planSaleId) {
-      const inUse = await shopPlanRepo.saleInUse(db, id);
+      const inUse =
+        (await shopPlanRepo.saleInUse(db, id)) ?? (await memberCardRepo.billProblem(db, id));
       if (inUse) return c.json({ error: 'plan_in_use' as const, message: inUse }, 409);
     }
 
@@ -1524,7 +1489,8 @@ export const jobRoutes = new Hono<{ Bindings: Env }>()
     if (from === 'paid' && job.cashAmount != null) {
       return refuse('This bill was split between UPI and cash. Change the payment to one method first.');
     }
-    if (job.planSaleId) return refuse('This bill sold a plan. Its services can’t change.');
+    if (job.planSaleId)
+      return refuse('This bill sold a plan or a card. Its services can’t change.');
     if (job.planServiceId) return refuse('A plan paid for this wash. Void it and enter it again.');
     if (job.deliveryMode === 'doorstep') return refuse('This is a home wash. Void it and enter it again.');
     const [coupon, referral, freeWashes] = await Promise.all([

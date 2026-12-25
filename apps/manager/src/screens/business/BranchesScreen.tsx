@@ -8,13 +8,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, G, Path } from 'react-native-svg';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { InferResponseType } from 'hono/client';
 import {
-  BRAND_MARK,
   BottomSheet,
   Button,
   ChoiceChips,
@@ -22,16 +19,16 @@ import {
   IconStore,
   IconTag,
   ScreenContainer,
-  ScreenHeader,
   TextField,
-  brandGradients,
   colors,
   radius,
-  shadow,
   showAlert,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHero } from '../../components/page/PageHero';
+import { look } from '../../components/page/look';
+import { HeaderButton, PageHeader } from '../../components/page/PageHeader';
 import { PRICE_BOOK_NAME_MAX } from '@mana/domain';
 import { api } from '../../api/client';
 import { formatRupees } from '../../utils/format';
@@ -44,22 +41,11 @@ type Overview = InferResponseType<(typeof api)['business']['overview']['$get'], 
 
 const NO_BOOK = 'none';
 
-const HERO_ALERT = ['#F59E0B', '#D97706', '#92400E'] as const;
-const HERO_OK = ['#0F766E', '#0B4F4A', '#062B28'] as const;
-
-const STARS = [
-  [24, 26, 1.2, 0.5],
-  [88, 12, 0.9, 0.4],
-  [150, 40, 1.1, 0.3],
-  [214, 18, 1.2, 0.45],
-  [40, 86, 0.8, 0.3],
-  [190, 96, 1, 0.3],
-] as const;
 
 function statusTone(status: string): { label: string; fg: string; bg: string } {
-  if (status === 'paused') return { label: 'Paused', fg: colors.amberDeep, bg: '#FEF3C7' };
-  if (status === 'closed') return { label: 'Closed', fg: colors.slateDeep, bg: '#F1F5F9' };
-  return { label: 'Open', fg: colors.tealDeep, bg: '#CCFBF1' };
+  if (status === 'paused') return { label: 'Paused', fg: colors.amberDeep, bg: colors.amberPale };
+  if (status === 'closed') return { label: 'Closed', fg: colors.slateDeep, bg: colors.surface };
+  return { label: 'Open', fg: colors.tealDeep, bg: colors.tealPale };
 }
 
 /** Today's and this month's numbers for every branch; quietly left out when offline. */
@@ -93,10 +79,8 @@ export function BranchesScreen({ navigation }: Props) {
 
   if (!catalog) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="All branches" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="All branches" onBack={() => navigation.goBack()} />
         {error ? (
           <View style={styles.pad}>
             <Text style={styles.error}>{error}</Text>
@@ -130,18 +114,12 @@ export function BranchesScreen({ navigation }: Props) {
     { washes: 0, takings: 0, month: 0, open: 0 },
   );
 
-  const g = brandGradients.hero;
-  const heroColors = (needsAttention ? HERO_ALERT : HERO_OK) as unknown as string[];
   const heroValue = needsAttention
     ? paused > 0
       ? `${plural(paused, 'branch')} paused`
       : `${plural(updating, 'menu')} updating`
     : `${plural(catalog.branches.length, 'branch')}`;
-  const heroMeta = needsAttention
-    ? 'Tap a branch to pause, reopen, or fix its prices.'
-    : overview
-      ? `${formatRupees(total.takings)} paid today · ${total.washes} washes`
-      : 'Open a branch when you add a new town or location.';
+  const heroMeta = 'Tap a branch to reopen it or fix its prices.';
 
   const deleteBook = (b: Book) => {
     showAlert(`Delete ${b.name}?`, 'Its prices are deleted too. Branches using it must be moved to another book first.', [
@@ -170,24 +148,14 @@ export function BranchesScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="All branches"
-          onBack={() => navigation.goBack()}
-          right={
-            <Pressable
-              onPress={() => navigation.navigate('OpenBranch')}
-              style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Open a branch"
-            >
-              <IconPlus size={16} color={colors.white} />
-              <Text style={styles.addBtnText}>Branch</Text>
-            </Pressable>
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="All branches"
+        onBack={() => navigation.goBack()}
+        right={
+          <HeaderButton Icon={IconPlus} text="Branch" label="Open a branch" onPress={() => navigation.navigate('OpenBranch')} />
+        }
+      />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -200,52 +168,17 @@ export function BranchesScreen({ navigation }: Props) {
           />
         }
       >
-        <LinearGradient
-          colors={heroColors}
-          locations={g.locations as unknown as number[]}
-          start={g.start}
-          end={g.end}
-          style={[styles.hero, shadow('md')]}
-        >
-          <Svg
-            style={StyleSheet.absoluteFill}
-            width="100%"
-            height="100%"
-            viewBox="0 0 340 200"
-            preserveAspectRatio="xMidYMid slice"
-          >
-            {STARS.map(([x, y, r, o]) => (
-              <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-            ))}
-          </Svg>
-          <Svg style={styles.heroMark} width={150} height={150} viewBox="0 0 256 256">
-            <G>
-              <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-              <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-              <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-            </G>
-          </Svg>
-          <Text style={styles.heroEyebrow}>Mana Wash network</Text>
-          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-            {heroValue}
-          </Text>
-          <Text style={styles.heroMeta}>{heroMeta}</Text>
-          <View style={styles.heroChips}>
-            {[
-              { label: 'Paid today', value: overview ? formatRupees(total.takings) : '—' },
-              { label: 'Washes', value: overview ? String(total.washes) : '—' },
-              { label: 'In progress', value: overview ? String(total.open) : '—' },
-              { label: 'This month', value: overview ? formatRupees(total.month) : '—' },
-            ].map((c) => (
-              <View key={c.label} style={styles.heroChip}>
-                <Text style={styles.heroChipLabel}>{c.label}</Text>
-                <Text style={styles.heroChipValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {c.value}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </LinearGradient>
+        <PageHero
+          label={needsAttention ? 'Mana Wash HQ' : heroValue}
+          value={needsAttention ? heroValue : overview ? formatRupees(total.takings) : '—'}
+          note={needsAttention ? heroMeta : 'Paid today'}
+          pill={needsAttention ? { label: 'Look', tone: 'warn' } : null}
+          stats={[
+            { label: 'Washes', value: overview ? total.washes : '—' },
+            { label: 'In progress', value: overview ? total.open : '—' },
+            { label: 'This month', value: overview ? formatRupees(total.month) : '—' },
+          ]}
+        />
 
         <Text style={styles.sectionLabel}>
           Branches
@@ -282,13 +215,13 @@ export function BranchesScreen({ navigation }: Props) {
                     styles.rowIcon,
                     {
                       backgroundColor:
-                        b.status === 'active' ? '#CCFBF1' : b.status === 'paused' ? '#FEF3C7' : '#F1F5F9',
+                        b.status === 'active' ? colors.indigoPale : b.status === 'paused' ? colors.amberPale : colors.surface,
                     },
                   ]}
                 >
                   <IconStore
                     size={18}
-                    color={b.status === 'active' ? colors.tealDeep : b.status === 'paused' ? colors.amberDeep : colors.slate}
+                    color={b.status === 'active' ? colors.indigo : b.status === 'paused' ? colors.amberDeep : colors.slate}
                   />
                 </View>
                 <View style={styles.rowCopy}>
@@ -296,7 +229,7 @@ export function BranchesScreen({ navigation }: Props) {
                     <Text style={styles.rowTitle} numberOfLines={1}>
                       {b.name}
                     </Text>
-                    <View style={[styles.badge, { backgroundColor: !b.upToDate ? '#FEF3C7' : tone.bg }]}>
+                    <View style={[styles.badge, { backgroundColor: !b.upToDate ? colors.amberPale : tone.bg }]}>
                       <Text style={[styles.badgeText, { color: !b.upToDate ? colors.amberDeep : tone.fg }]}>
                         {!b.upToDate ? 'Updating' : tone.label}
                       </Text>
@@ -337,7 +270,7 @@ export function BranchesScreen({ navigation }: Props) {
                 ]}
                 accessibilityRole="button"
               >
-                <View style={[styles.rowIcon, { backgroundColor: colors.indigoPale }]}>
+                <View style={styles.rowIcon}>
                   <IconTag size={18} color={colors.indigo} />
                 </View>
                 <View style={styles.rowCopy}>
@@ -346,7 +279,7 @@ export function BranchesScreen({ navigation }: Props) {
                       {b.name}
                     </Text>
                     {b.isDefault ? (
-                      <View style={[styles.badge, { backgroundColor: '#CCFBF1' }]}>
+                      <View style={[styles.badge, { backgroundColor: colors.tealPale }]}>
                         <Text style={[styles.badgeText, { color: colors.tealDeep }]}>Default</Text>
                       </View>
                     ) : null}
@@ -365,7 +298,7 @@ export function BranchesScreen({ navigation }: Props) {
             style={({ pressed }) => [styles.row, styles.rowDivider, pressed && styles.pressedRow]}
             accessibilityRole="button"
           >
-            <View style={[styles.rowIcon, { backgroundColor: colors.indigoPale }]}>
+            <View style={styles.rowIcon}>
               <IconPlus size={18} color={colors.indigo} />
             </View>
             <Text style={styles.addRowTitle}>Add a price book</Text>
@@ -499,85 +432,6 @@ function BookSheet({
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
-  pad: { padding: spacing.md, gap: spacing.md },
-  loading: { marginTop: spacing.xl },
-  pressed: { opacity: 0.75 },
-  pressedRow: { backgroundColor: colors.surface },
-  bottomPad: { height: spacing.lg },
-  error: { ...typography.label, color: colors.danger },
-  help: { ...typography.body, color: colors.slateDeep, fontSize: 13.5, lineHeight: 19, paddingHorizontal: spacing.md },
-  footer: { gap: spacing.xs },
-
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.indigo,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md - 2,
-    height: 36,
-  },
-  addBtnText: { ...typography.label, color: colors.white, fontWeight: '700' },
-
-  hero: { marginHorizontal: spacing.md, borderRadius: radius.xl, padding: spacing.md + 2, gap: 4, overflow: 'hidden' },
-  heroMark: { position: 'absolute', right: -22, top: -14 },
-  heroEyebrow: { ...typography.label, fontSize: 14, color: 'rgba(255,255,255,0.88)' },
-  heroValue: { ...typography.display, fontSize: 34, color: colors.white, letterSpacing: -0.8 },
-  heroMeta: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.9)', lineHeight: 19 },
-  heroChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  heroChip: {
-    width: '47%',
-    flexGrow: 1,
-    padding: spacing.sm + 2,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  heroChipLabel: { ...typography.caption, fontSize: 11, color: 'rgba(255,255,255,0.75)', letterSpacing: 0.3 },
-  heroChipValue: { ...typography.bodyStrong, fontSize: 16, color: colors.white, fontWeight: '800', marginTop: 2 },
-
-  sectionLabel: {
-    ...typography.heading,
-    fontSize: 16,
-    color: colors.ink,
-    marginTop: spacing.xs,
-    paddingHorizontal: spacing.md,
-  },
-
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 6,
-    backgroundColor: colors.white,
-  },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowCopy: { flex: 1, gap: 3, minWidth: 0 },
-  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowTitle: {
-    ...typography.bodyStrong,
-    flexShrink: 1,
-    fontSize: 15.5,
-    color: colors.waterInk,
-    fontWeight: '800',
-  },
   badge: {
     borderRadius: radius.pill,
     paddingHorizontal: 9,
@@ -585,8 +439,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
+  rowTitle: look.rowTitle,
+  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowCopy: { flex: 1, gap: 3, minWidth: 0 },
+  rowIcon: look.icon,
+  rowDivider: look.divider,
+  row: look.row,
+  band: look.card,
+  sectionLabel: look.section,
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
+  pad: { padding: spacing.md, gap: spacing.md },
+  loading: { marginTop: spacing.xl },
+  pressedRow: { backgroundColor: colors.surface },
+  bottomPad: { height: spacing.lg },
+  error: { ...typography.label, color: colors.danger },
+  help: look.help,
+  footer: { gap: spacing.xs },
+
   badgeText: { ...typography.caption, fontSize: 11, fontWeight: '800', letterSpacing: 0 },
   rowWarn: { ...typography.caption, fontSize: 12.5, color: colors.amberDeep, fontWeight: '600', letterSpacing: 0 },
-  rowMeta: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0, lineHeight: 17 },
+  rowMeta: look.rowMeta,
   addRowTitle: { ...typography.bodyStrong, fontSize: 15, color: colors.indigo, fontWeight: '700' },
 });

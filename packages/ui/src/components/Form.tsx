@@ -1,11 +1,10 @@
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { formatPhone } from '../format';
-import { brandGradients, colors, radius, spacing, typography } from '../theme';
-import { Gradient } from './Gradient';
+import { colors, radius, spacing, typography } from '../theme';
 import { IconMinus, IconPlus } from './Icons';
 
-/** Small uppercase caption above a field or a group of choices; a red * marks a must-fill field. */
+/** Small caption above a field or a group of choices; a red * marks a must-fill field. */
 export function FieldLabel({ children, required }: { children: string; required?: boolean }) {
   return (
     <Text style={styles.label}>
@@ -36,6 +35,17 @@ interface PhoneFieldProps {
 }
 
 /** "+91 | 98765 43210" — the one mobile number box both apps sign in with. */
+/** Focus once a sheet has slid in: Android drops it when asked for while the sheet is still moving. */
+function useAutoFocus(wanted: boolean | undefined) {
+  const input = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    const wait = setTimeout(() => input.current?.focus(), 350);
+    return () => clearTimeout(wait);
+  }, [wanted]);
+  return input;
+}
+
 export function PhoneField({
   digits,
   onChangeDigits,
@@ -47,15 +57,17 @@ export function PhoneField({
   editable = true,
   onSubmit,
 }: PhoneFieldProps) {
+  const input = useAutoFocus(autoFocus);
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.group}>
       <FieldLabel>{label}</FieldLabel>
-      <View style={[styles.ring, focused && styles.ringOn]}>
+      <View collapsable={false} style={[styles.ring, focused && styles.ringOn]}>
       <View style={[styles.phoneBox, focused && styles.focused, error ? styles.errorBorder : null]}>
         <Text style={styles.countryCode}>+91</Text>
         <View style={styles.phoneDivider} />
         <TextInput
+          ref={input}
           style={styles.phoneInput}
           keyboardType="phone-pad"
           placeholder="98765 43210"
@@ -65,7 +77,6 @@ export function PhoneField({
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           maxLength={11}
-          autoFocus={autoFocus}
           editable={editable}
           returnKeyType="go"
           onSubmitEditing={onSubmit}
@@ -91,16 +102,18 @@ interface TextFieldProps extends Omit<TextInputProps, 'style'> {
 
 /** Labelled single- or multi-line text box with focus and error states. */
 export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
-  { label, error, hint, optional, required, multiline, onFocus, onBlur, ...input },
+  { label, error, hint, optional, required, multiline, autoFocus, onFocus, onBlur, ...input },
   ref,
 ) {
+  const box = useAutoFocus(autoFocus);
+  useImperativeHandle(ref, () => box.current!, [box]);
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.group}>
       <FieldLabel required={required}>{optional ? `${label} (optional)` : label}</FieldLabel>
-      <View style={[styles.ring, focused && styles.ringOn]}>
+      <View collapsable={false} style={[styles.ring, focused && styles.ringOn]}>
       <TextInput
-        ref={ref}
+        ref={box}
         style={[
           styles.textBox,
           multiline && styles.multiline,
@@ -153,7 +166,6 @@ export function ChoiceChips<T extends string>({ label, options, value, onChange,
               accessibilityRole="radio"
               accessibilityState={{ selected }}
             >
-              {selected ? <Gradient spec={brandGradients.primary} style={StyleSheet.absoluteFill} /> : null}
               <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{o.label}</Text>
             </Pressable>
           );
@@ -210,14 +222,14 @@ export function Counter({ label, icon, value, onChange, min = 0, max }: CounterP
 const styles = StyleSheet.create({
   group: { gap: 7 },
   // A soft indigo halo around the focused field.
+  /** Never collapsed: gaining a border on focus would rebuild the box and drop the focus it just got. */
   ring: { borderRadius: 17 },
-  ringOn: { backgroundColor: 'rgba(84,104,212,0.14)', padding: 3, margin: -3 },
+  ringOn: { borderWidth: 3, borderColor: 'rgba(84,104,212,0.14)', margin: -3 },
   label: {
-    fontSize: 12,
+    fontSize: 13.5,
     color: colors.slateDeep,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
+    fontWeight: '700',
+    letterSpacing: 0,
   },
   required: { color: colors.danger },
   hint: { ...typography.caption, color: colors.slate, letterSpacing: 0, lineHeight: 17 },
@@ -261,18 +273,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 11,
     borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: '#DDE3FA',
-    backgroundColor: colors.white,
-    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+    backgroundColor: colors.indigoPale,
   },
   chipSelected: {
-    borderColor: 'transparent',
-    backgroundColor: colors.indigo,
+    borderColor: colors.indigoTile,
+    backgroundColor: '#DDE4FF',
   },
   chipPressed: { opacity: 0.7 },
   chipText: { fontSize: 14.5, fontWeight: '600', color: colors.slateDeep },
-  chipTextSelected: { color: colors.white },
+  chipTextSelected: { color: colors.indigo, fontWeight: '800' },
   counter: {
     flexDirection: 'row',
     alignItems: 'center',

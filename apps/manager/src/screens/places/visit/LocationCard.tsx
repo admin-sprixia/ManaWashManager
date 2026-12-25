@@ -10,8 +10,8 @@ import { useApiData } from '../shared';
 
 type Points = { points: { kind: string; name: string; latitude: number | null; longitude: number | null; active: boolean }[] };
 
-const BLUE = '#1D4ED8';
-const BLUE_PALE = '#EFF6FF';
+const BLUE = colors.indigoTile;
+const BLUE_PALE = colors.surface;
 
 const directions = (from: Point, to: Point) =>
   `https://www.google.com/maps/dir/?api=1&origin=${from.latitude},${from.longitude}&destination=${to.latitude},${to.longitude}`;
@@ -106,11 +106,11 @@ export function LocationCard({ point }: { point: Point }) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 18, borderWidth: 1, borderColor: '#BFDBFE', overflow: 'hidden', backgroundColor: colors.white },
+  card: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: colors.white },
   map: { height: 140, backgroundColor: BLUE_PALE },
   mapFallback: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  road: { position: 'absolute', left: 0, right: 0, height: 6, backgroundColor: '#DBEAFE' },
-  roadV: { position: 'absolute', top: 0, bottom: 0, width: 6, backgroundColor: '#DBEAFE' },
+  road: { position: 'absolute', left: 0, right: 0, height: 6, backgroundColor: colors.indigoPale },
+  roadV: { position: 'absolute', top: 0, bottom: 0, width: 6, backgroundColor: colors.indigoPale },
   pin: {
     width: 44,
     height: 44,
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   value: { ...typography.bodyStrong, fontSize: 14.5, fontWeight: '800', color: colors.waterInk },
   actions: { flexDirection: 'row', gap: spacing.sm },
   btn: { flex: 1, height: 42, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  btnSoft: { backgroundColor: BLUE_PALE, borderWidth: 1, borderColor: '#BFDBFE' },
+  btnSoft: { backgroundColor: BLUE_PALE, borderWidth: 1, borderColor: colors.border },
   btnSolid: { backgroundColor: BLUE },
   btnText: { ...typography.label, fontSize: 14, fontWeight: '800' },
   pressed: { opacity: 0.8 },

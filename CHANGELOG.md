@@ -8,6 +8,120 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.20] - 2026-12-25
+
+### Added
+
+- **Membership cards for cars.** Four prepaid cards, each its own colour: Smart 6 (blue), Smart 12
+  (gold), Basic 12 (black) and Premium 12 (platinum), priced by car size. Scan a card, or type its
+  number, a phone, a name or a car number, then sell it, use a wash or look after it.
+- **Selling a card takes seconds.** Find the customer by name, mobile or part of the car number, tick their cars, and
+  take the money (cash, UPI, both, or nothing when credit covers it). It says when they still have washes on another
+  card, when a car is on someone else's card, and asks whether another person's car is family or was bought. A wrong
+  size can be corrected (only owners and managers can make it smaller), and the new card can pay for a wash already on
+  the board today. Nothing is saved until the card is sold, and a lost signal can't sell it twice.
+- **Giving a card to family finishes the job.** Right after, the app offers to take the old customer's cars off, then asks
+  for the new person's car. Adding a bigger car shows both ways to pay the difference side by side.
+- **Renew the same card.** When its washes are used or its last day has passed, the holder's own card is filled again for
+  the usual price: from the card, from New Wash, or from the wash that used the last one. Credit comes off by itself, old
+  washes end, the history stays, and cancelling a renewal gives the old card back.
+- **No waiting at the counter.** Starting a wash, washing, ready and payment show at once and go to the server behind
+  the scenes; if the server refuses one, the app says so and shows the wash as it is. Cash and UPI fill in half a second.
+- **A cleaner card in New Wash.** The card is picked by itself, so a card customer isn't charged by mistake. Tap Express or
+  Basic to change the wash, or tap it again to leave the card out. A wash tapped on the price list comes from the card too when it has one left, and
+  for a dearer wash the card gives its best one, so nobody pays for a wash they already own; only money to take or credit saved is said.
+- **Lost card, checked before the money.** The new card must be unused and the same colour before the ₹100 is taken. Paying
+  for a lost card or a bigger car shows the UPI code to scan. A card's washes and changes are one history, day by day.
+- **Taking a car off a card asks once more,** and says in big words if it uses a car change. When a car is sold to
+  someone else, the old card's history now says so.
+- **Card pages in our own look.** Selling fills in the card itself, washes are the logo's drops, and car sizes are
+  names instead of pictures. The board says "Card MW 2001 paid" on a wash a card paid for.
+- **Family cards.** Up to 4 cars on a card; the biggest sets the price, and each car can use one
+  wash a day. A smaller car's wash saves credit, which comes off the next card by itself. A bigger
+  car pays the difference, once for the washes left or at each visit. Owners and managers add and
+  take off cars.
+- **Lost cards:** block one, or move its washes, cars and credit to a new card. Owners can give a
+  card to a family member once, and give more days (one card, or all of them after a closed week).
+- **Cards in Reports** (owner) and in its PDF: cards sold, money received, and the washes and credit still owed.
+- **The QR on a card** opens a page with the washes left, the last date and the credit. It never
+  shows a name, phone or car number.
+- **WhatsApp:** card details in the customer's account, a message when a card is bought and when
+  credit is saved, and reminders before a card or credit ends (once Meta approves the templates).
+
+- **Customers** in More: find, add, change and delete a customer, their number and their vehicles. Owners can also
+  move a vehicle to another customer. Old washes and bills stay in the reports.
+
+### Fixed
+
+- A saved customer with no mobile number can have another wash: New Wash kept asking for the number.
+- Selling a card or plan no longer counts as a wash or a visit on the home screen, Earlier days, HQ and the customer's
+  page, and the customer's usual wash still comes ticked in New Wash afterwards. The money still counts.
+- Before and after photos open full screen and zoom: pinch, double-tap or the + button.
+
+### Changed
+
+- New Wash takes seconds: type the number plate and the page moves on by itself. A regular needs only the last 4 digits,
+  one tap, and Start (last time's wash comes ticked). A new customer needs a mobile number, a size and a wash; the
+  name can be skipped, and never replaces one already saved. No steps and no icons.
+- Starting a wash asks for the before photo, and marking it ready asks for the after photo. Both can be skipped. If a
+  tablet's camera doesn't hand the photo back, it can be picked from the gallery.
+- Customers are listed by when they last came (today, yesterday, this week, earlier) with their vehicle's picture and a
+  call button. Tabs show the regulars (3 visits or more) and those not seen for 30 days.
+- Inventory is a shelf of pictures with how much is left, and what needs buying first. Tabs split what we use from what
+  we sell.
+- Fixed: a picked expense category, and a picked "Often bought" item, turned plain white and couldn't be read.
+- Fixed: the staff report counted a "UPI + Cash" payment as all UPI. It now shows both parts, the same as Reports.
+- Menu picks a vehicle by size only, without company and model.
+- The size guide opens in about a second instead of several.
+- Price pages: the percentage and choice buttons match the rest of the app.
+- The cards in the app carry the real logo drop, the same as the printed cards.
+- Membership cards: a softer lotus behind the logo on the scan card, and no second lotus behind the search box.
+- Website: membership cards and wash plans are not refundable, as printed on the cards.
+- Vehicles show by size and number everywhere, with the customer's name and mobile on each wash. Company and model are no
+  longer asked for or shown in washes, customers and cards.
+- Collecting money takes one tap: the shop's code is already up to scan, and Cash or UPI records it. The button fills for a
+  second first, and tapping it again stops it. Cash + UPI asks only for the cash part. "Customer gave" is gone. Selling
+  products and cards, and correcting a payment, use the same buttons.
+- One new kind of tab everywhere: just the words, with a small wave that glides under the picked one. Periods on Expenses,
+  Cash drawer and Staff report are tabs too, so changing one is a single tap. Buttons are
+  deep indigo with a fine edge of light, and the second choice is plain white; one shared design draws them all.
+- The before photo in New Wash is a slim row with a camera button.
+- Pop-ups have the new look: a night sky top with a picture, few words and big buttons. Sheets float with round corners.
+- The cards page opens with the cards fanned out and a light passing over the code: tap to scan.
+- The home screen's top left says the greeting and the branch's name, with a location pin.
+- A vehicle saved with only its size shows a picture of that size wherever its company logo would be.
+- Editing a customer is its own page instead of a drawer.
+- Selling products is a grid of picture cards with + and −, and big Cash, UPI and Both buttons.
+- Membership card pages show the real cards, to swipe through, with the price for each size.
+- A customer's page has the new look: who they are and their numbers at the top, then what's to collect, call and WhatsApp, vehicles and history. Owners and managers can open a wash from the history.
+- A wash's page has the new look: the vehicle and the money at the top, its steps, then cards for the customer, bill, details, photos and activity. More uses the app's line icons again.
+- New Reports screen: one tap for today, this week (from Monday), this month, this year or your own dates, a chart of
+  the money by hour, day or month, and how it compares with the days before.
+- New Earlier days screen: a week across the top with a bar for each day's money; tap a day to see it.
+- New More screen: simple picture buttons in five short groups instead of a long list, with a number on anything that
+  needs a look.
+- New report PDF: a cover like the app's, a chart, real ₹ signs, and cards that are easy to read, with every wash
+  still listed at the end.
+- Every page under More has the same new look: membership cards, selling products, cash drawer, expenses, inventory,
+  rewards, staff report, attendance, team, prices, vehicles, where we wash, branch details, menu, size guide, the
+  Mana Wash HQ pages and the account sheets. The main number sits large at the top, with white cards, one clear
+  button and fewer words below.
+- Price tables show the whole service name, and a button that can't be used yet is plainly pale.
+- New home screen: the night sky with the lotus and drop, today's earnings large, each wash on its own card with a
+  moving line showing how far along it is, and New Wash, Card and Sell together in one bar at the bottom.
+- The app no longer hangs on the opening screen when the phone's security chip is slow.
+- The company logos show again: release builds had been replacing them with blank pictures.
+- New opening animation: under twinkling stars, the drop touches the water, and the lotus from the
+  membership cards opens around it.
+- New sign-in screens in the same dark indigo, with the drop and lotus, and far fewer words.
+- Where a branch sells membership cards, "Sell a plan" becomes "Sell a membership card". Plans
+  already sold keep working.
+- The website shows the cards and their prices.
+
+### Fixed
+
+- `db:seed:menu` no longer stops at a branch whose menu has a service that was switched off.
+
 ## [1.0.19] - 2026-12-09
 
 ### Added

@@ -11,15 +11,20 @@
 // washes, a short line, and the card's QR code with its number. Nothing is written on the card by hand:
 // the QR finds the card and the app shows the vehicle.
 // Back: the rules, two small QR codes (Google review and the shop on Google Maps), and how to reach us.
-// The QR on these design files is a sample (card 0001). The real print run gets one QR per card,
-// made from the same layout once the app can read them: https://manawashmanager.com/c/<card code>.
+// The QR on these design files is a sample (card 0001). A real print run gets one number and one QR per
+// card, https://manawashmanager.com/c/<card code>, from the same layout:
+//   ... build-membership-card.mjs --batch "Cards" blue=100@1001 gold=100@2001 black=100@3001 platinum=100@4001
+// (count@first number). It writes an SVG per face and A4 sheets as PDF, four cards to a sheet.
+// The codes are random and kept in that batch's card-list.csv, outside this repo (it is public; a code
+// opens a member's card). Running a batch again reuses its list, so a printed card never changes.
 // All lettering is outlined (branding/card/outline-text.py), so the files print with no fonts.
 // Version 2 (after the first test print): local PVC printing blurs fine strokes and low-contrast text,
 // so every line is Avenir Next Demi/Bold at 6 pt or more (21 units = 2.1 mm ≈ 6 pt), the card is a
 // soft even gradient with no sheen, wave lines or grain, and the free-washes badge is solid.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import qrcode from 'qrcode-generator';
@@ -55,23 +60,23 @@ const n = (v) => String(Math.round(v * 100) / 100);
 const SMART_RULE = 'Pick Express or Basic each visit.';
 const TIERS = {
   blue: {
-    name: 'BLUE', plan: 'SMART 6', detail: '3 Express + 3 Basic · 6 months', free: '1 WASH FREE', rule: SMART_RULE, dark: true,
+    name: 'BLUE', plan: 'SMART 6', detail: '3 Express + 3 Basic · 6 months', free: 'PAY FOR 5, GET 6', rule: SMART_RULE, dark: true,
     bg: ['#2A62CF', '#1C4AA8', '#123580'], ink: '#FFFFFF', soft: '#E1EBFF', accent: '#9CC6FF',
     panel: '#FFFFFF', qrInk: '#0B1F55', glow: 0.3, shade: 0.22, ghost: 0.07, wave: 0.45,
   },
   gold: {
-    name: 'GOLD', plan: 'SMART 12', detail: '6 Express + 6 Basic · 1 year', free: '2 WASHES FREE', rule: SMART_RULE, dark: false,
+    name: 'GOLD', plan: 'SMART 12', detail: '6 Express + 6 Basic · 1 year', free: 'PAY FOR 10, GET 12', rule: SMART_RULE, dark: false,
     bg: ['#F6DC9C', '#E9C276', '#D6A65A'], ink: '#231603', soft: '#3A2808', accent: '#7A5418',
     panel: '#FFFDF6', qrInk: '#231603', glow: 0.55, shade: 0.12, ghost: 0.07, wave: 0.4,
   },
   black: {
-    name: 'BLACK', plan: 'BASIC 12', detail: '12 Basic Washes · 1 year', free: '2 WASHES FREE',
-    rule: 'Every wash is a Basic Wash.', dark: true,
+    name: 'BLACK', plan: 'BASIC 12', detail: '11 Basic + 1 Express · 1 year', free: 'PAY FOR 10, GET 12',
+    rule: SMART_RULE, dark: true,
     bg: ['#33343B', '#222328', '#141518'], ink: '#FFFFFF', soft: '#E4E7EE', accent: '#B4BAC8',
     panel: '#FFFFFF', qrInk: '#0C0D12', glow: 0.16, shade: 0.3, ghost: 0.08, wave: 0.4,
   },
   platinum: {
-    name: 'PLATINUM', plan: 'PREMIUM 12', detail: '12 Premium Washes · 1 year', free: '2 WASHES FREE',
+    name: 'PLATINUM', plan: 'PREMIUM 12', detail: '12 Premium Washes · 1 year', free: 'PAY FOR 10, GET 12',
     rule: 'Every wash is a Premium Wash.', dark: false,
     bg: ['#E3E6EE', '#C9CED9', '#A9B0C1'], ink: '#111842', soft: '#20284E', accent: '#4F587C',
     panel: '#FFFFFF', qrInk: '#111842', glow: 0.6, shade: 0.12, ghost: 0.07, wave: 0.4,
@@ -89,14 +94,62 @@ const MED = 5;
 const REG = 7;
 
 const RULES = [
-  'One card, one vehicle.',
+  'Only for your registered cars.',
   null, // the plan's own rule (TIERS[*].rule)
   'Use your washes before it ends.',
   'Other services cost extra.',
-  'No refunds. New vehicle? Ask us.',
+  'Smaller car? You earn credit.',
+  'Credit: next card only, 3 months.',
+  'No refunds. New car? Ask us.',
 ];
 
+// ---------- numbered print run (--batch) ----------
+const CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // no 0/O or 1/I
+const LIST = 'card-list.csv';
+const readList = (file) =>
+  readFileSync(file, 'utf8').trim().split('\n').slice(1).map((row) => {
+    const [no, tier, , code] = row.split(',');
+    return { no, tier, code };
+  });
+function loadBatch() {
+  const at = process.argv.indexOf('--batch');
+  if (at < 0) return null;
+  const [name, ...counts] = process.argv.slice(at + 1);
+  if (!name) throw new Error('--batch needs a name');
+  const dir = join(OUT, name);
+  const file = join(dir, LIST);
+  if (existsSync(file)) return { dir, cards: readList(file) };
+  // carry on after every card of the earlier batches
+  const before = readdirSync(OUT, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(OUT, d.name, LIST)))
+    .flatMap((d) => readList(join(OUT, d.name, LIST)));
+  const used = new Set([SAMPLE.code, ...before.map((c) => c.code)]);
+  const taken = new Set(before.map((c) => c.no));
+  const cards = [];
+  for (const c of counts) {
+    const [, tier, count, first] = c.match(/^(\w+)=(\d+)@(\d+)$/) ?? [];
+    if (!TIERS[tier] || !(Number(count) > 0)) throw new Error(`bad count: ${c} (like blue=100@1001)`);
+    for (let i = 0; i < Number(count); i++) {
+      const no = `MW ${String(Number(first) + i).padStart(4, '0')}`;
+      if (taken.has(no)) throw new Error(`${no} is already on another card`);
+      taken.add(no);
+      let code;
+      do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+      while (used.has(code));
+      used.add(code);
+      cards.push({ no, tier, code });
+    }
+  }
+  if (!cards.length) throw new Error('--batch needs counts, like blue=100@1001');
+  mkdirSync(dir, { recursive: true });
+  const rows = cards.map((c) => [c.no, c.tier, TIERS[c.tier].plan, c.code, cardUrl(c.code)].join(','));
+  writeFileSync(file, ['number,colour,plan,code,qr', ...rows].join('\n') + '\n', { mode: 0o600 });
+  return { dir, cards };
+}
+const BATCH = loadBatch();
+
 const TEXT = [
+  ...(BATCH?.cards ?? []).map((c) => ({ id: `no-${c.no}`, font: AVENIR, index: BOLD, text: c.no, size: 46, tracking: 0.14 })),
   { id: 'cardNo', font: AVENIR, index: BOLD, text: SAMPLE.no, size: 46, tracking: 0.14 },
   { id: 'cardNoLabel', font: AVENIR, index: DEMI, text: 'MEMBER NO.', size: 21, tracking: 0.16 },
   { id: 'tagline', font: AVENIR, index: DEMI, text: 'Pay once. Shine every time.', size: 25 },
@@ -119,7 +172,7 @@ const TEXT = [
   { id: 'addr', font: AVENIR, index: DEMI, text: 'Near Sai Baba Temple, Highway, Kovur', size: 22 },
   { id: 'site', font: AVENIR, index: DEMI, text: 'manawashmanager.com', size: 21, tracking: 0.02 },
 ];
-const TX = JSON.parse(execFileSync(PYTHON, [join(HERE, '../card/outline-text.py')], { input: JSON.stringify(TEXT) }).toString());
+const TX = JSON.parse(execFileSync(PYTHON, [join(HERE, '../card/outline-text.py')], { input: JSON.stringify(TEXT), maxBuffer: 1 << 28 }).toString());
 
 /** Outlined text. align: 'l' (x is the left edge), 'c' (centre) or 'r' (right edge); baseline at y. */
 const text = (id, x, y, fill, align = 'l', extra = '') => {
@@ -241,7 +294,7 @@ ${place(MARK, cx - (box * 0.62 * MARK.w) / MARK.h / 2, cy - box * 0.31, (box * 0
 }
 
 // ---------- pieces ----------
-// ---------- the shop's logo (branding/sri-mana-wash-logo), used as it is ----------
+// ---------- the shop's logo (branding/sri-mana-wash-logo) ----------
 const LOGO_DIR = join(HERE, '../sri-mana-wash-logo');
 function logoFile(name) {
   const f = readFileSync(join(LOGO_DIR, `${name}.svg`), 'utf8');
@@ -250,6 +303,8 @@ function logoFile(name) {
   return { w: Number(vw), h: Number(vh), inner };
 }
 const LOGO = { dark: logoFile('sri-mana-wash-horizontal-on-dark'), light: logoFile('sri-mana-wash-horizontal-on-light') };
+// The gold శ్రీ fades into the gold and platinum cards, so there it takes the name's dark blue.
+LOGO.light.inner = LOGO.light.inner.replace('fill="url(#gold-deep)"', 'fill="#1B2878"');
 const MARK = logoFile('sri-mana-wash-mark');
 /** A logo file placed with its top-left at x, y and the given width. */
 const place = (f, x, y, w) =>
@@ -284,7 +339,7 @@ const BACK_QR = 166;
 const BACK_GAP = 16;
 const CARDNO_Y = B0 - 6;
 
-function front(key) {
+function front(key, card = null) {
   const t = TIERS[key];
   const p = `${key}-f`;
 
@@ -321,9 +376,9 @@ ${text(`${key}-detail`, L, TITLE_Y + 44, t.soft)}
 ${text(`${key}-free`, L + 22, pillTop + pillH / 2 - (free.top + free.bottom) / 2, pillInk)}
 ${text('tagline', L, taglineY, t.soft)}
 ${text('cardNoLabel', L, baseY - 56, t.soft)}
-${text('cardNo', L - 1, baseY, t.ink)}
+${text(card ? `no-${card.no}` : 'cardNo', L - 1, baseY, t.ink)}
 <rect x="${qx}" y="${qy}" width="${qrPanel}" height="${qrPanel}" rx="18" fill="${t.panel}"/>
-${qr(t, cardUrl(SAMPLE.code), qrCx, qy + qrPanel / 2, qrPanel - 24)}
+${qr(t, cardUrl((card ?? SAMPLE).code), qrCx, qy + qrPanel / 2, qrPanel - 24)}
 ${text('scanMe', RT, baseY, t.ink, 'r')}`;
   return doc(`Sri Mana Wash ${t.plan} member card (${t.name.toLowerCase()}), front`, stockDefs(p, t), body);
 }
@@ -351,7 +406,7 @@ function back(key) {
 
   // rules on the left
   const rulesTop = T0 + 10;
-  const step = 60;
+  const step = 48;
   const rules = RULES.map((_, i) => {
     const y = rulesTop + 58 + i * step;
     return `<circle cx="${L + 6}" cy="${n(y - 8)}" r="5" fill="${t.accent}"/>${text(RULES[i] ? `rule${i}` : `${key}-rule`, L + 24, y, t.ink)}`;
@@ -361,7 +416,7 @@ function back(key) {
   const panel = BACK_QR;
   const gap = BACK_GAP;
   // the codes with their labels sit level with the middle of the rules
-  const rulesMid = (rulesTop + 58 - 18 + rulesTop + 58 + 4 * step) / 2;
+  const rulesMid = (rulesTop + 58 - 18 + rulesTop + 58 + (RULES.length - 1) * step) / 2;
   const qTop = Math.round(rulesMid - (panel + 38) / 2);
   const codes = [
     [REVIEW_URL, 'review', STAR('#F4B400')],
@@ -427,9 +482,84 @@ function checkFit() {
     const end = L + TX[`${k}-detail`].width;
     if (end > RT - FRONT_QR - 20) throw new Error(`${k}-detail runs into the QR: ${n(end)}`);
   }
-  if (RT - TX.scanMe.width < L + TX.cardNo.width + 30) throw new Error('scan caption hits the member number');
+  for (const id of Object.keys(TX).filter((k) => k === 'cardNo' || k.startsWith('no-')))
+    if (RT - TX.scanMe.width < L + TX[id].width + 30) throw new Error(`scan caption hits the member number (${id})`);
 }
 checkFit();
+
+// ---------- A4 sheets ----------
+const DPI = 600;
+const px = (mm) => Math.round((mm / 25.4) * DPI);
+/** One face at 600 dpi, cut to the card's exact size (85.6 × 54 mm). */
+const cutFace = (svg) =>
+  sharp(Buffer.from(svg), { density: DPI })
+    .resize({ width: px(W / 10) })
+    .extract({ left: px(BLEED / 10), top: px(BLEED / 10), width: px(TRIM_W / 10), height: px(TRIM_H / 10) })
+    .flatten({ background: '#ffffff' })
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+/** A PDF with one A4 page per JPEG. */
+function a4Pdf(jpegs) {
+  const parts = [Buffer.from('%PDF-1.4\n')];
+  const offsets = [];
+  let size = parts[0].length;
+  const add = (...bufs) => bufs.forEach((x) => { const v = Buffer.from(x); parts.push(v); size += v.length; });
+  const obj = (id, ...body) => { offsets[id] = size; add(`${id} 0 obj\n`, ...body, '\nendobj\n'); };
+  const [pw, ph] = [(210 / 25.4) * 72, (297 / 25.4) * 72].map((v) => v.toFixed(3));
+  obj(1, '<</Type/Catalog/Pages 2 0 R>>');
+  obj(2, `<</Type/Pages/Count ${jpegs.length}/Kids[${jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`);
+  jpegs.forEach((jpg, i) => {
+    const id = 3 + i * 3;
+    const draw = `${pw} 0 0 ${ph} 0 0 cm /I Do`;
+    obj(id, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${pw} ${ph}]/Resources<</XObject<</I ${id + 2} 0 R>>>>/Contents ${id + 1} 0 R>>`);
+    obj(id + 1, `<</Length ${draw.length}>>stream\n${draw}\nendstream`);
+    obj(id + 2, `<</Type/XObject/Subtype/Image/Width ${px(210)}/Height ${px(297)}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`, jpg, '\nendstream');
+  });
+  const xref = size;
+  add(`xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<</Size ${offsets.length}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`);
+  return Buffer.concat(parts);
+}
+
+if (BATCH) {
+  const cap = (k) => k[0].toUpperCase() + k.slice(1);
+  const PER = 4; // cards on a sheet: front left, back right, white space all round, for cutting by hand
+  const [gx, gy] = [12, 14];
+  const mx = (210 - (TRIM_W / 10) * 2 - gx) / 2;
+  const my = (297 - (TRIM_H / 10) * PER - gy * (PER - 1)) / 2;
+  mkdirSync(join(BATCH.dir, 'SVG'), { recursive: true });
+  const firsts = [];
+  for (const [ti, tier] of [...new Set(BATCH.cards.map((c) => c.tier))].entries()) {
+    const cards = BATCH.cards.filter((c) => c.tier === tier);
+    const dir = join(BATCH.dir, 'A4 sheets', `${ti + 1}. ${cap(tier)}`);
+    mkdirSync(dir, { recursive: true });
+    const backSvg = back(tier);
+    writeFileSync(join(BATCH.dir, 'SVG', `${cap(tier)} - Back.svg`), backSvg);
+    const backPng = await cutFace(backSvg);
+    const groups = Array.from({ length: Math.ceil(cards.length / PER) }, (_, i) => cards.slice(i * PER, i * PER + PER));
+    const sheet = async (group, i) => {
+      const layers = await Promise.all(group.map(async (c, r) => {
+        const svg = front(tier, c);
+        writeFileSync(join(BATCH.dir, 'SVG', `${cap(tier)} - ${c.no} - Front.svg`), svg);
+        const top = px(my + r * (TRIM_H / 10 + gy));
+        return [
+          { input: await cutFace(svg), left: px(mx), top },
+          { input: backPng, left: px(mx + TRIM_W / 10 + gx), top },
+        ];
+      }));
+      const jpg = await sharp({ create: { width: px(210), height: px(297), channels: 3, background: '#ffffff' } })
+        .composite(layers.flat())
+        .jpeg({ quality: 92, chromaSubsampling: '4:4:4' })
+        .withMetadata({ density: DPI })
+        .toBuffer();
+      if (i === 0) firsts[ti] = jpg;
+      writeFileSync(join(dir, `Sheet ${String(i + 1).padStart(2, '0')} - ${group[0].no} to ${group.at(-1).no.slice(3)}.pdf`), a4Pdf([jpg]));
+    };
+    for (let i = 0; i < groups.length; i += 4) await Promise.all(groups.slice(i, i + 4).map((g, k) => sheet(g, i + k)));
+  }
+  writeFileSync(join(BATCH.dir, 'PRINT FIRST - one sheet of each colour.pdf'), a4Pdf(firsts));
+  console.log(`wrote ${BATCH.cards.length} cards →`, BATCH.dir);
+  process.exit(0);
+}
 
 // ---------- write ----------
 const faces = [];

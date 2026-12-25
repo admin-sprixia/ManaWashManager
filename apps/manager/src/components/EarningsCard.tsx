@@ -14,7 +14,7 @@ interface Earnings {
 
 const OPTIONS: { key: PeriodKey; label: string; hint: string }[] = [
   { key: 'today', label: 'Today', hint: 'Since midnight' },
-  { key: 'week', label: 'Last 7 days', hint: 'Rolling week, including today' },
+  { key: 'week', label: '7 days', hint: 'Rolling week, including today' },
   { key: 'month', label: 'This month', hint: 'From the 1st' },
 ];
 
@@ -44,7 +44,7 @@ export function EarningsCard() {
 
   return (
     <View>
-      <PeriodSelect value={period} onChange={setPeriod} options={OPTIONS} menuTitle="Show my numbers for" />
+      <PeriodSelect value={period} onChange={setPeriod} options={OPTIONS} />
       <View style={styles.cells}>
         {data ? (
           <>

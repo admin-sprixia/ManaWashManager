@@ -33,6 +33,8 @@ export const CacheKeys = {
   held: 'cash.held.v1',
   /** The branch's menu (services, vehicle types, prices, places), for More › Menu offline. */
   menu: 'menu.v1',
+  /** The membership cards this branch sells, with their prices by car size. */
+  cardOffers: 'card.offers.v1',
 } as const;
 
 export async function readCache<T>(key: string): Promise<T | null> {

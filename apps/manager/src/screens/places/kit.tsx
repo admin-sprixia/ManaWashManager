@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { IconAlert, IconCheck, colors, radius, spacing, typography } from '@mana/ui';
+import { look } from '../../components/page/look';
 import { TEAL, TEAL_MIST, TEAL_PALE } from './panel/parts';
 
 /**
@@ -149,7 +150,7 @@ export function ActionTile({
   onPress: () => void;
   tone?: 'teal' | 'indigo' | 'amber';
 }) {
-  const bg = tone === 'indigo' ? colors.indigoPale : tone === 'amber' ? '#FEF3C7' : TEAL_PALE;
+  const bg = tone === 'indigo' ? colors.indigoPale : tone === 'amber' ? colors.amberPale : TEAL_PALE;
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]} accessibilityRole="button" accessibilityLabel={label}>
       <View style={[styles.tileIcon, { backgroundColor: bg }]}>{icon}</View>
@@ -233,14 +234,7 @@ const styles = StyleSheet.create({
   sectionCopy: { flex: 1, gap: 1 },
   sectionTitle: { ...typography.heading, fontSize: 16, color: colors.ink, letterSpacing: -0.2 },
   sectionCaption: { ...typography.caption, fontSize: 12.5, color: colors.slate, letterSpacing: 0, lineHeight: 17 },
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: spacing.md,
-  },
+  band: look.card,
   bandFlush: { padding: 0, gap: 0 },
 
   sticky: {
@@ -307,7 +301,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: radius.pill,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.surface,
   },
   checkItemDone: { backgroundColor: '#ECFDF5' },
   checkHole: { width: 9, height: 9, borderRadius: 5, borderWidth: 1.5, borderColor: colors.slate },

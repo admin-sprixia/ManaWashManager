@@ -3,7 +3,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { InferResponseType } from 'hono/client';
-import { Button, Notice, ScreenContainer, ScreenHeader, colors, spacing } from '@mana/ui';
+import { Button, Notice, ScreenContainer, colors, spacing } from '@mana/ui';
+import { PageHeader } from '../components/page/PageHeader';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -47,10 +48,8 @@ export function ServicePointsScreen({ navigation }: Props) {
   const reach = data?.points.find((p) => p.active && p.radiusKm != null)?.radiusKm ?? null;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="How this branch washes" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Where we wash" onBack={() => navigation.goBack()} />
       {!data ? (
         error ? (
           <View style={styles.pad}>
@@ -63,16 +62,15 @@ export function ServicePointsScreen({ navigation }: Props) {
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
           <ScreenHero
-            eyebrow="HOW THIS BRANCH WASHES"
+            eyebrow="We wash at"
             title={offers.length ? offers.join(' + ') : 'Nothing switched on'}
-            meta="Switch on how customers get a wash at this branch: at the shop, at communities, or at home."
             chips={[
               { label: 'Offers', value: `${offers.length} of 3` },
               { label: 'Serves up to', value: reach != null ? `${reach} km` : '—' },
             ]}
           />
 
-          <SectionTitle meta="Within what Mana Wash HQ’s agreement allows">What this branch offers</SectionTitle>
+          <SectionTitle>Switch on or off</SectionTitle>
           <View style={styles.pad}>
             <BranchTypesCard onChanged={() => void load()} />
           </View>
@@ -84,9 +82,8 @@ export function ServicePointsScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
-  scroll: { paddingTop: spacing.xs, gap: spacing.sm },
+  scroll: { gap: spacing.sm },
   pad: { paddingHorizontal: spacing.md, gap: spacing.md },
   bottomPad: { height: spacing.xxl },
 });

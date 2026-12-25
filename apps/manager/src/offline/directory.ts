@@ -56,6 +56,8 @@ interface DirectoryPage {
   entries: DirectoryEntry[];
   nextCursor: string | null;
   hasMore: boolean;
+  /** Vehicles on the server's list; missing from an older server. */
+  total?: number;
 }
 
 type DirectoryMeta = Omit<DirectorySnapshot, 'entries'>;
@@ -116,13 +118,28 @@ export async function syncDirectory(
   const fresh: Record<string, DirectoryEntry> = full ? {} : { ...current.entries };
   let cursor: string | null = full ? null : rewind(current.cursor!) || null;
   let lastCursor = current.cursor;
+  let total: number | undefined;
+  // Which number each saved vehicle is under, so one whose number was corrected leaves its old one.
+  const plateOf = new Map(Object.values(fresh).map((e) => [e.vehicleId, e.registrationNumber]));
 
   for (let page = 0; page < MAX_PAGES; page++) {
     const body = await fetchPage(cursor);
-    for (const entry of body.entries) fresh[entry.registrationNumber] = entry;
+    total = body.total;
+    for (const entry of body.entries) {
+      const before = plateOf.get(entry.vehicleId);
+      if (before && before !== entry.registrationNumber && fresh[before]?.vehicleId === entry.vehicleId) delete fresh[before];
+      plateOf.set(entry.vehicleId, entry.registrationNumber);
+      fresh[entry.registrationNumber] = entry;
+    }
     if (body.nextCursor) lastCursor = body.nextCursor;
     if (!body.hasMore || !body.nextCursor) break;
     cursor = body.nextCursor;
+  }
+
+  // A vehicle deleted on the server can't show up as "changed": the counts differ instead, and the
+  // list is downloaded afresh.
+  if (!full && total != null && Object.values(fresh).filter((e) => !e.local).length > total) {
+    return syncDirectory({ ...current, entries: fresh, cursor: null }, now);
   }
 
   // A wash saved offline isn't on the server yet — keep its row until the server's copy arrives.

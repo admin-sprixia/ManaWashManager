@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Avatar, ScreenContainer, ScreenHeader, IconWhatsApp, colors, radius, spacing, typography } from '@mana/ui';
+import { Avatar, ScreenContainer, IconWhatsApp, colors, radius, spacing, typography } from '@mana/ui';
+import { look } from '../components/page/look';
+import { PageHeader } from '../components/page/PageHeader';
 import { ScreenHero } from '../components/ScreenChrome';
 import { api, apiErrorMessage } from '../api/client';
 import { formatPhone, inboxTime } from '../utils/inbox';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Inbox'>;
 
@@ -78,25 +81,22 @@ export function InboxScreen({ navigation }: Props) {
         eyebrow="WhatsApp · 91547 52999"
         title={waiting > 0 ? `${waiting} waiting for a reply` : 'All answered'}
         meta="Questions the assistant couldn’t answer land here. Reply within 24 hours of their last message."
-        alert={waiting > 0}
       />
-      <View style={styles.tabs}>
-        {(['waiting', 'all'] as const).map((t) => (
-          <Pressable key={t} onPress={() => setTab(t)} style={[styles.tab, tab === t && styles.tabOn]}>
-            <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>
-              {t === 'waiting' ? `Needs reply${waiting > 0 ? ` · ${waiting}` : ''}` : 'All chats'}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Tabs
+        inset
+        items={[
+          { key: 'waiting' as const, label: 'Needs reply', count: waiting, alert: true },
+          { key: 'all' as const, label: 'All chats' },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
     </>
   );
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="WhatsApp inbox" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="WhatsApp inbox" onBack={() => navigation.goBack()} />
       {!items ? (
         <View style={styles.center}>
           {error ? (
@@ -167,14 +167,8 @@ export function InboxScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg, gap: spacing.sm },
   list: { paddingBottom: spacing.xl * 2 },
-  tabs: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.md, marginBottom: spacing.sm },
-  tab: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.indigoPale },
-  tabOn: { backgroundColor: colors.indigo },
-  tabText: { ...typography.label, color: colors.slateDeep, fontSize: 13 },
-  tabTextOn: { color: colors.white },
   row: { flexDirection: 'row', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: 14, backgroundColor: colors.white },
   rowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   pressed: { opacity: 0.7 },
@@ -191,8 +185,8 @@ const styles = StyleSheet.create({
   tagWaiting: { backgroundColor: '#DCFCE7' },
   tagTextWaiting: { color: '#0F7A3D' },
   empty: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xl, paddingTop: spacing.xl * 1.5 },
-  emptyTitle: { ...typography.bodyStrong, color: colors.ink, fontSize: 16, textAlign: 'center' },
-  emptyBody: { ...typography.body, color: colors.slateDeep, textAlign: 'center' },
-  retryBtn: { marginTop: spacing.sm, paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.pill, backgroundColor: colors.indigo },
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
+  retryBtn: { marginTop: spacing.sm, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 13, backgroundColor: '#1F2C82' },
   retryText: { ...typography.label, color: colors.white },
 });

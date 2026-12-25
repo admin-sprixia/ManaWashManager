@@ -10,6 +10,8 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
 import com.facebook.soloader.SoLoader
+import com.oblador.keychain.KeychainModuleBuilder
+import com.oblador.keychain.KeychainPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -17,7 +19,13 @@ class MainApplication : Application(), ReactApplication {
       object : DefaultReactNativeHost(this) {
         override fun getPackages(): List<ReactPackage> =
             PackageList(this).packages.apply {
+              // Without its warm-up, which makes a new key in the phone's security chip at every start:
+              // that can take many seconds, and reading the saved sign-in waits behind it.
+              removeAll { it is KeychainPackage }
+              add(KeychainPackage(KeychainModuleBuilder().withoutWarmUp()))
               add(AppConfigPackage())
+              add(CardScannerPackage())
+              add(SystemBarsPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

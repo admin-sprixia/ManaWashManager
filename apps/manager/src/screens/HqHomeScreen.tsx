@@ -11,7 +11,6 @@ import {
   IconSync,
   ScreenContainer,
   colors,
-  radius,
   spacing,
   typography,
 } from '@mana/ui';
@@ -28,6 +27,7 @@ import { CacheKeys, readCache, writeCache } from '../offline/cache';
 import { APP_VERSION } from '../config/app';
 import { formatRupees } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { PageHeader } from '../components/page/PageHeader';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HqHome'>;
 type Overview = InferResponseType<(typeof api)['business']['overview']['$get'], 200>;
@@ -96,7 +96,8 @@ export function HqHomeScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Mana Wash HQ" />
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -110,10 +111,9 @@ export function HqHomeScreen({ navigation }: Props) {
       >
         <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel="Edit profile">
           <ScreenHero
-            eyebrow="Mana Wash HQ"
+            eyebrow={info?.name ?? 'Head office'}
             title={user.name}
-            meta={`${formatPhone(user.phone)}${info ? ` · ${info.name}` : ''}`}
-            tone="brand"
+            meta={formatPhone(user.phone)}
             right={
               <View style={styles.heroRight}>
                 <View style={styles.editBtn}>
@@ -159,7 +159,7 @@ export function HqHomeScreen({ navigation }: Props) {
               <EdgeRow
                 key={b.id}
                 icon={<IconStore size={19} color={b.status === 'paused' ? colors.amberDeep : colors.waterDeep} />}
-                iconBg={b.status === 'paused' ? '#FEF3C7' : undefined}
+                iconBg={b.status === 'paused' ? colors.amberPale : undefined}
                 title={b.name}
                 subtitle={branchLine(b)}
                 right={
@@ -209,14 +209,14 @@ export function HqHomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  scroll: { paddingTop: spacing.md, paddingBottom: spacing.xxl, gap: spacing.sm },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm },
   heroRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   heroAvatar: { borderRadius: 24, borderWidth: 2, borderColor: 'rgba(255,255,255,0.85)' },
   editBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.35)',
     backgroundColor: 'rgba(255,255,255,0.16)',

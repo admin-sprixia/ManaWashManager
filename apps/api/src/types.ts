@@ -42,6 +42,8 @@ export interface Env {
   WHATSAPP_BUSINESS_ID?: string;
   /** Tests only (needs DEV_MODE): send Graph API calls to a stand-in server. */
   WHATSAPP_API_BASE?: string;
+  /** "true" stops every WhatsApp message (staging has the real number's keys; tests must not reach people). */
+  WHATSAPP_OFF?: string;
   /** The published Services & Prices Flow (npm run whatsapp:flow); unset = plain company lists. */
   WHATSAPP_FLOW_ID?: string;
   /** Secret: decrypts the Flow's requests (PKCS#8 PEM; its public key is registered with Meta). */

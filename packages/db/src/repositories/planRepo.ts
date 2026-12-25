@@ -1,5 +1,7 @@
 import {
+  parseCardTier,
   parsePlanSoldAt,
+  type CardTier,
   soldAtCommunities,
   soldAtShop,
   type PlanSoldAt,
@@ -74,6 +76,8 @@ export interface WashPlanView extends Omit<WashPlanInput, 'prices'> {
   sortOrder: number;
   serviceName: string | null;
   upgradeServiceName: string | null;
+  /** The membership card it's sold on; null for every other plan. */
+  cardTier: CardTier | null;
   perWeek: number;
   prices: WashPlanPriceInput[];
 }
@@ -157,6 +161,9 @@ export interface PlaceMenu {
     allowParts: boolean;
     popular: boolean;
     serviceName: string;
+    /** Sold only on this membership card; null for every other plan. */
+    cardTier: CardTier | null;
+    catalogServiceId: string;
     /** Every Nth wash is this better one (Shine: every 4th is Premium); null = all the same. */
     upgrade: { every: number; name: string; catalogServiceId: string } | null;
     /**
@@ -233,11 +240,12 @@ export const planRepo = {
   /**
    * Whether the customer already has a plan running at this branch on another vehicle (a shop
    * plan, or a community plan waiting, due or active): their next car is the second car at home.
+   * Membership cards don't count: a card already covers the family's cars, with no other discount.
    */
   async customerHasPlan(db: DbClient, customerId: string, exceptVehicleId?: string | null): Promise<boolean> {
     const [shop, place] = await Promise.all([
       db.shopPlanOrder.count({
-        where: { customerId, status: 'active', ...(exceptVehicleId ? { vehicleId: { not: exceptVehicleId } } : {}) },
+        where: { customerId, status: 'active', cardTier: null, ...(exceptVehicleId ? { vehicleId: { not: exceptVehicleId } } : {}) },
       }),
       db.placeOrder.findMany({
         where: { customerId, kind: 'plan', status: { in: ['waitlist', 'awaiting_payment', 'active'] } },
@@ -284,6 +292,7 @@ export const planRepo = {
       allowParts: p.allowParts,
       popular: p.popular,
       soldAt: parsePlanSoldAt(p.soldAt),
+      cardTier: parseCardTier(p.cardTier),
       shopUse: p.shopUse,
       active: p.active,
       sortOrder: p.sortOrder,
@@ -566,6 +575,8 @@ export const planRepo = {
             allowParts: p.allowParts,
             popular: p.popular,
             serviceName: service.name,
+            cardTier: p.cardTier,
+            catalogServiceId: p.catalogServiceId,
             upgrade,
             prices: service.prices.flatMap((pr) => {
               const up = better ? better.prices.find((b) => b.vehicleTypeId === pr.vehicleTypeId) : null;

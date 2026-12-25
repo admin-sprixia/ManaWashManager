@@ -1,33 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   isValidPhone,
   LOGIN_CODE_LENGTH,
-  LOGIN_CODE_TTL_MINUTES,
   normalizePhone,
 } from '@mana/domain';
-import {
-  AuthHero,
-  Button,
-  IconAlert,
-  IconLock,
-  IconShield,
-  IconUsers,
-  colors,
-  radius,
-  spacing,
-  typography,
-} from '@mana/ui';
+import { IconEdit, IconPhone, IconShield, colors, radius, spacing, typography } from '@mana/ui';
+import { AUTH_INDIGO, AuthButton, AuthLink, NightAuthScreen, WelcomeScreen, onNight } from '../components/auth/AuthScreen';
+import { CodeBoxes } from '../components/auth/CodeBoxes';
 import { PinPad } from '../components/PinPad';
 import { api } from '../api/client';
 import { NetworkError } from '../api/network';
@@ -305,346 +285,151 @@ export function LoginScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hintsLoaded, step, phoneOk, digits]);
 
-  if (!hintsLoaded) {
+  if (!hintsLoaded) return <View style={styles.blank} />;
+
+  // Kept on one line wherever it's said.
+  const phoneLabel = `+91\u00A0${formatPhone(digits).replace(' ', '\u00A0')}`;
+
+  if (step === 'phone') {
     return (
-      <View style={styles.loading}>
-        <ActivityIndicator color={colors.water} />
-      </View>
+      <WelcomeScreen title="Welcome" subtitle="Sign in to continue" notice={sessionNotice}>
+        <View style={[styles.field, phoneFocused && styles.fieldFocused, error ? styles.fieldError : null]}>
+          <IconPhone size={20} color={AUTH_INDIGO} />
+          <Text style={styles.countryCode}>+91</Text>
+          <TextInput
+            style={styles.phoneInput}
+            keyboardType="phone-pad"
+            placeholder="Mobile number"
+            placeholderTextColor={colors.slate}
+            selectionColor={AUTH_INDIGO}
+            value={formatPhone(digits)}
+            onChangeText={(t) => {
+              setPhone(normalizePhone(t).slice(0, 10));
+              if (error) setError(null);
+            }}
+            onFocus={() => setPhoneFocused(true)}
+            onBlur={() => setPhoneFocused(false)}
+            maxLength={11}
+            returnKeyType="go"
+            onSubmitEditing={() => void continueWithPhone()}
+            accessibilityLabel="Mobile number"
+          />
+        </View>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <AuthButton label="Continue" onPress={() => void continueWithPhone()} disabled={!phoneOk} loading={loading || sending} />
+        {phoneFocused ? null : (
+          <View style={styles.team}>
+            <IconShield size={15} color={colors.slate} />
+            <Text style={styles.teamText}>Only for the Mana Wash team</Text>
+          </View>
+        )}
+      </WelcomeScreen>
     );
   }
 
-  const phoneLabel = `+91 ${formatPhone(digits)}`;
-  const changeNumber = { label: phoneLabel, onPress: () => goTo('phone') };
-  const hero: Omit<React.ComponentProps<typeof AuthHero>, 'product'> =
-    step === 'phone'
-      ? {
-          title: 'Sign in',
-          subtitle: 'Use the mobile number your branch added you with.',
-          tall: true,
+  if (step === 'pin') {
+    return (
+      <NightAuthScreen
+        title={'Welcome\nback!'}
+        subtitle={
+          <Pressable
+            onPress={() => goTo('phone')}
+            hitSlop={10}
+            style={({ pressed }) => [styles.number, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`${phoneLabel}. Change number`}
+          >
+            <Text style={styles.numberText}>{phoneLabel}</Text>
+            <IconEdit size={15} color={onNight.link} />
+          </Pressable>
         }
-      : step === 'pin'
-              ? { title: 'Welcome back', subtitle: 'Enter your PIN to continue.', phoneChip: changeNumber }
-              : step === 'forgot'
-                ? {
-                    title: 'Forgot your PIN?',
-                    subtitle: 'No problem — here’s how to get back in.',
-                    onBack: () => goTo('pin'),
-                  }
-                : {
-                    title: purpose === 'device' ? 'Confirm this phone' : 'Check WhatsApp',
-                    subtitle:
-                      purpose === 'device'
-                        ? `First time on this phone. We sent a ${LOGIN_CODE_LENGTH}-digit code to ${phoneLabel} on WhatsApp.`
-                        : `We sent a ${LOGIN_CODE_LENGTH}-digit code to ${phoneLabel}. It works for ${LOGIN_CODE_TTL_MINUTES} minutes.`,
-                    onBack: () => goTo(codeBack),
-                  };
+        notice={sessionNotice}
+      >
+        <View style={styles.pinStatus}>
+          {loading ? (
+            <ActivityIndicator color={onNight.link} />
+          ) : (
+            <Text style={[styles.pinText, info ? styles.pinGood : null, error ? styles.pinWrong : null]}>{error ?? info ?? 'Enter your PIN'}</Text>
+          )}
+        </View>
+        <PinPad
+          tone="dark"
+          value={pin}
+          onChange={onPinChange}
+          errorKey={pinErrorKey}
+          disabled={loading}
+          corner={
+            <Pressable onPress={() => goTo('forgot')} style={({ pressed }) => [styles.forgot, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="Forgot PIN?">
+              <Text style={styles.forgotText}>Forgot PIN?</Text>
+            </Pressable>
+          }
+        />
+        {/* A staff PIN can be 4 or 5 digits. The space is always kept, so the keys never move. */}
+        <View style={styles.pinAction}>{pin.length >= 4 && pin.length < 6 && !loading ? <AuthButton label="Sign in" onPress={() => void verifyPin()} /> : null}</View>
+      </NightAuthScreen>
+    );
+  }
+
+  if (step === 'forgot') {
+    return (
+      <NightAuthScreen title={'Forgot\nPIN?'} subtitle={<Text style={styles.numberText}>{phoneLabel}</Text>} onBack={() => goTo('pin')}>
+        <View style={styles.step}>
+          {error ? <Text style={styles.nightError}>{error}</Text> : null}
+          <AuthButton label="Get code on WhatsApp" onPress={() => void requestCode('reset')} loading={sending} />
+        </View>
+      </NightAuthScreen>
+    );
+  }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        bounces={false}
-      >
-        <AuthHero product="Wash" {...hero} />
-
-        <View style={styles.panel}>
-          {sessionNotice ? (
-            <View style={styles.notice}>
-              <IconAlert size={16} color={colors.amberDeep} />
-              <Text style={styles.noticeText}>{sessionNotice}</Text>
-            </View>
-          ) : null}
-
-          {step === 'phone' ? (
-            <>
-              <Text style={styles.fieldLabel}>Mobile number</Text>
-              <View
-                style={[
-                  styles.phoneField,
-                  phoneFocused && styles.fieldFocused,
-                  error ? styles.fieldError : null,
-                ]}
-              >
-                <Text style={styles.countryCode}>+91</Text>
-                <View style={styles.phoneDivider} />
-                <TextInput
-                  style={styles.phoneInput}
-                  keyboardType="phone-pad"
-                  placeholder="98765 43210"
-                  placeholderTextColor={colors.slate}
-                  value={formatPhone(digits)}
-                  onChangeText={(t) => {
-                    setPhone(normalizePhone(t).slice(0, 10));
-                    if (error) setError(null);
-                  }}
-                  onFocus={() => setPhoneFocused(true)}
-                  onBlur={() => setPhoneFocused(false)}
-                  maxLength={11}
-                  autoFocus={!phone}
-                  returnKeyType="go"
-                  onSubmitEditing={() => void continueWithPhone()}
-                  accessibilityLabel="Mobile number"
-                />
-              </View>
-              {error ? (
-                <Text style={styles.error}>{error}</Text>
-              ) : (
-                <Text style={styles.helper}>
-                  Next, your PIN — or a WhatsApp code the first time.
-                </Text>
-              )}
-              <View style={styles.actions}>
-                <Button
-                  label="Continue"
-                  size="lg"
-                  onPress={() => void continueWithPhone()}
-                  disabled={!phoneOk}
-                  loading={loading || sending}
-                />
-              </View>
-              <View style={styles.trust}>
-                <IconShield size={14} color={colors.slate} />
-                <Text style={styles.trustText}>Your shop’s data stays private to your team.</Text>
-              </View>
-            </>
-          ) : step === 'pin' ? (
-            <>
-              <View style={styles.pinWrap}>
-                <PinPad
-                  value={pin}
-                  onChange={onPinChange}
-                  errorKey={pinErrorKey}
-                  disabled={loading}
-                />
-              </View>
-              <View style={styles.pinStatus}>
-                {loading ? (
-                  <ActivityIndicator color={colors.water} />
-                ) : error ? (
-                  <Text style={[styles.error, styles.center]}>{error}</Text>
-                ) : info ? (
-                  <Text style={[styles.info, styles.center]}>{info}</Text>
-                ) : (
-                  <Text style={[styles.helper, styles.center]}>
-                    Owners and managers: 6 digits · staff: 4–6
-                  </Text>
-                )}
-              </View>
-              {pin.length >= 4 && pin.length < 6 && !loading ? (
-                <Button label="Sign in" size="lg" onPress={() => void verifyPin()} />
-              ) : null}
-              <Pressable
-                onPress={() => goTo('forgot')}
-                hitSlop={8}
-                style={styles.centerLink}
-                accessibilityRole="button"
-              >
-                <Text style={styles.link}>Forgot PIN?</Text>
-              </Pressable>
-            </>
-          ) : step === 'forgot' ? (
-            <>
-              <View style={styles.helpRow}>
-                <View style={styles.helpIcon}>
-                  <IconLock size={20} color={colors.waterDeep} />
-                </View>
-                <View style={styles.helpCopy}>
-                  <Text style={styles.helpTitle}>Get a code on WhatsApp</Text>
-                  <Text style={styles.helpBody}>
-                    We’ll send a {LOGIN_CODE_LENGTH}-digit code to {phoneLabel}. Enter it, then
-                    choose a new PIN.
-                  </Text>
-                </View>
-              </View>
-              <View style={[styles.helpRow, styles.helpRowLast]}>
-                <View style={[styles.helpIcon, styles.helpIconTeal]}>
-                  <IconUsers size={20} color={colors.tealDeep} />
-                </View>
-                <View style={styles.helpCopy}>
-                  <Text style={styles.helpTitle}>Lost your phone?</Text>
-                  <Text style={styles.helpBody}>
-                    Ask your owner (or Mana Wash HQ, if you’re an owner) to reset your PIN. That
-                    signs you out everywhere; you then get back in with a WhatsApp code.
-                  </Text>
-                </View>
-              </View>
-              {error ? <Text style={styles.error}>{error}</Text> : null}
-              <View style={styles.actions}>
-                <Button
-                  label="Send code on WhatsApp"
-                  size="lg"
-                  onPress={() => void requestCode('reset')}
-                  loading={sending}
-                />
-              </View>
-            </>
-          ) : step === 'code' ? (
-            <>
-              <Text style={styles.fieldLabel}>WhatsApp code</Text>
-              <TextInput
-                style={[styles.otpInput, error ? styles.fieldError : null]}
-                value={code}
-                onChangeText={(t) => {
-                  const next = t.replace(/\D/g, '').slice(0, LOGIN_CODE_LENGTH);
-                  setCode(next);
-                  if (error) setError(null);
-                  if (next.length === LOGIN_CODE_LENGTH) void verifyCode(next);
-                }}
-                placeholder={'•'.repeat(LOGIN_CODE_LENGTH)}
-                placeholderTextColor={colors.waterLight}
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                autoComplete="sms-otp"
-                maxLength={LOGIN_CODE_LENGTH}
-                autoFocus
-                editable={!loading}
-                accessibilityLabel="WhatsApp code"
-              />
-              <View style={styles.pinStatus}>
-                {loading ? (
-                  <ActivityIndicator color={colors.water} />
-                ) : error ? (
-                  <Text style={styles.error}>{error}</Text>
-                ) : (
-                  <Text style={styles.helper}>
-                    {purpose === 'device'
-                      ? 'You only do this once per phone. Your PIN comes next.'
-                      : `Goes on automatically once all ${LOGIN_CODE_LENGTH} digits are in.`}
-                  </Text>
-                )}
-              </View>
-              <Button
-                label={resendIn > 0 ? `Send a new code in ${resendIn}s` : 'Send a new code'}
-                variant="secondary"
-                onPress={() => void requestCode()}
-                loading={sending}
-                disabled={resendIn > 0 || loading}
-              />
-            </>
-          ) : null}
+    <NightAuthScreen title={'Check\nWhatsApp'} subtitle={<Text style={styles.numberText}>{phoneLabel}</Text>} onBack={() => goTo(codeBack)}>
+      <View style={styles.step}>
+        <CodeBoxes
+          value={code}
+          length={LOGIN_CODE_LENGTH}
+          error={!!error}
+          disabled={loading}
+          onChange={(next) => {
+            setCode(next);
+            if (error) setError(null);
+            if (next.length === LOGIN_CODE_LENGTH && next !== code) void verifyCode(next);
+          }}
+        />
+        {error ? <Text style={styles.nightError}>{error}</Text> : null}
+        <View style={styles.resend}>
+          {loading || sending ? (
+            <ActivityIndicator color={onNight.link} />
+          ) : (
+            <AuthLink dark label={resendIn > 0 ? `New code in ${resendIn}s` : 'Send a new code'} onPress={() => void requestCode()} disabled={resendIn > 0} />
+          )}
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </NightAuthScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.white },
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-  },
-  scroll: { flexGrow: 1 },
-  panel: {
-    flex: 1,
-    marginTop: -radius.xl,
-    backgroundColor: colors.white,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg + 4,
-    paddingBottom: spacing.xl,
-    gap: spacing.sm,
-  },
-  notice: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: colors.amberLight,
-    borderRadius: radius.md,
-    padding: spacing.sm + 4,
-    marginBottom: spacing.sm,
-  },
-  noticeText: { ...typography.label, color: colors.amberDeep, flex: 1, textTransform: 'none' },
-  center: { textAlign: 'center' },
-  fieldLabel: {
-    ...typography.caption,
-    color: colors.slateDeep,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  phoneField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 62,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-  },
-  fieldFocused: { borderColor: colors.water, backgroundColor: colors.white },
-  fieldError: { borderColor: '#FCA5A5' },
-  countryCode: { ...typography.heading, color: colors.waterInk, fontSize: 20 },
-  phoneDivider: {
-    width: 1,
-    height: 26,
-    backgroundColor: colors.border,
-    marginHorizontal: spacing.sm + 4,
-  },
-  phoneInput: {
-    flex: 1,
-    fontSize: 22,
-    fontWeight: '700',
-    color: colors.waterInk,
-    letterSpacing: 1,
-    paddingVertical: 0,
-  },
-  helper: { ...typography.caption, color: colors.slate, letterSpacing: 0, lineHeight: 17 },
-  error: { ...typography.label, color: colors.danger, textTransform: 'none', lineHeight: 19 },
-  info: { ...typography.label, color: colors.tealDeep, textTransform: 'none', lineHeight: 19 },
-  actions: { marginTop: spacing.md },
-  trust: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: spacing.lg,
-  },
-  trustText: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
-  link: { ...typography.label, color: colors.water, fontSize: 14 },
-  centerLink: { alignSelf: 'center', paddingVertical: spacing.sm, marginTop: spacing.sm },
-  pinWrap: { marginTop: spacing.xs },
-  pinStatus: { minHeight: 40, justifyContent: 'center', marginTop: spacing.xs },
-  helpRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  helpRowLast: { borderBottomWidth: 0 },
-  helpIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  helpIconTeal: { backgroundColor: '#CCFBF1' },
-  helpCopy: { flex: 1, gap: 4 },
-  helpTitle: { ...typography.bodyStrong, color: colors.waterInk },
-  helpBody: { ...typography.body, color: colors.slateDeep, fontSize: 14, lineHeight: 20 },
-  otpInput: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.md,
-    fontSize: 30,
-    fontWeight: '700',
-    color: colors.waterInk,
-    letterSpacing: 12,
-    textAlign: 'center',
-  },
+  blank: { flex: 1, backgroundColor: colors.nightMid },
+  pressed: { opacity: 0.6 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 60, paddingHorizontal: spacing.md, borderRadius: 16, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white },
+  fieldFocused: { borderColor: AUTH_INDIGO },
+  fieldError: { borderColor: colors.danger },
+  countryCode: { fontSize: 18, fontWeight: '600', color: colors.slateDeep },
+  phoneInput: { flex: 1, fontSize: 19, fontWeight: '600', color: colors.ink, letterSpacing: 0.4, padding: 0 },
+  error: { ...typography.label, fontSize: 14, lineHeight: 20, letterSpacing: 0, color: colors.danger, textAlign: 'center' },
+  // Clear of the water lines under the drop.
+  step: { marginTop: 88, gap: spacing.md },
+  nightError: { ...typography.label, fontSize: 14, lineHeight: 20, letterSpacing: 0, color: onNight.error, textAlign: 'center' },
+  team: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: spacing.sm },
+  teamText: { ...typography.body, fontSize: 13.5, color: colors.slateDeep },
+  resend: { minHeight: 44, justifyContent: 'center' },
+  number: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, minHeight: 28 },
+  numberText: { ...typography.body, color: onNight.soft },
+  pinStatus: { flexGrow: 1, minHeight: 64, justifyContent: 'flex-end', paddingBottom: spacing.md },
+  pinText: { ...typography.body, fontSize: 15, lineHeight: 21, color: onNight.soft, textAlign: 'center' },
+  pinGood: { color: onNight.good },
+  pinWrong: { color: onNight.error },
+  pinAction: { height: 56, marginTop: spacing.md },
+  forgot: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  forgotText: { ...typography.label, fontSize: 14, letterSpacing: 0, color: onNight.link },
 });

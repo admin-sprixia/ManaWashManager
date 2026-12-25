@@ -1,14 +1,16 @@
-import React, { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BUTTON_RADIUS, ButtonSkin } from './ButtonSkin';
+import React, { cloneElement, isValidElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import { colors, gradients, radius, shadow, spacing, typography } from '../theme';
-import { IconAlert, IconCheck, IconCloudOff } from './Icons';
+import { colors, shadow, spacing, typography } from '../theme';
+import { IconAlert, IconCheck, IconClose, IconCloudOff } from './Icons';
 
 export interface AlertButton {
   text: string;
   style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
   icon?: ReactNode;
+  /** The one to tap among several choices: it keeps the solid colour. */
+  main?: boolean;
 }
 
 type Tone = 'info' | 'warning' | 'danger';
@@ -17,6 +19,8 @@ export interface AlertOptions {
   /** Defaults to danger when a button is destructive, otherwise info. */
   tone?: Tone;
   icon?: ReactNode;
+  /** Drawn on the night at the top, in place of the icon. */
+  picture?: ReactNode;
   /** A left-aligned title and text with no icon, and stacked buttons: the customer app's dialog. */
   plain?: boolean;
 }
@@ -43,14 +47,19 @@ export function showAlert(
   listeners.forEach((l) => l(request));
 }
 
-const TONES: Record<Tone, { bg: string; fg: string; Icon: typeof IconAlert }> = {
-  info: { bg: colors.waterPale, fg: colors.waterDeep, Icon: IconCheck },
-  warning: { bg: '#FEF3C7', fg: colors.amberDeep, Icon: IconCloudOff },
-  danger: { bg: '#FEE2E2', fg: colors.danger, Icon: IconAlert },
+/** On the night at the top: the icon's colour, and the soft ring it sits in. */
+const TONES: Record<Tone, { fg: string; ring: string; Icon: typeof IconAlert }> = {
+  info: { fg: colors.white, ring: 'rgba(155,174,245,0.2)', Icon: IconCheck },
+  warning: { fg: '#FFC46B', ring: 'rgba(255,196,107,0.18)', Icon: IconCloudOff },
+  danger: { fg: '#FF9C9C', ring: 'rgba(255,138,138,0.18)', Icon: IconAlert },
 };
 
-/** Mounted once at the root; shows one dialog at a time and queues the rest. */
-export function AlertHost() {
+/** Words that only mean "close this": with other choices to make, they become the ✕ in the corner. */
+const JUST_CLOSES = new Set(['Cancel', 'Not now', 'Close']);
+
+/** Mounted once at the root; shows one dialog at a time and queues the rest. `sky` is the night drawn
+ * behind its top. */
+export function AlertHost({ sky }: { sky?: ReactNode }) {
   const [queue, setQueue] = useState<AlertRequest[]>([]);
   const anim = useRef(new Animated.Value(0)).current;
   const closing = useRef(false);
@@ -90,9 +99,12 @@ export function AlertHost() {
   const tone = TONES[options.tone ?? (buttons.some((b) => b.style === 'destructive') ? 'danger' : 'info')];
   const actions = buttons.filter((b) => b !== cancel);
   const plain = options.plain === true;
-  const stacked = plain || buttons.length > 2 || buttons.some((b) => b.icon);
+  const corner = !plain && actions.length > 1 && cancel != null && JUST_CLOSES.has(cancel.text);
+  const shown = corner ? actions : buttons;
+  const stacked = plain || shown.length > 2 || shown.some((b) => b.icon);
   const choices = actions.filter((b) => b.style !== 'destructive').length > 1;
-  const ordered = stacked ? [...actions, ...(cancel ? [cancel] : [])] : [...(cancel ? [cancel] : []), ...actions];
+  const ordered = stacked ? [...actions, ...(cancel && !corner ? [cancel] : [])] : [...(cancel && !corner ? [cancel] : []), ...actions.filter((b) => !b.main), ...actions.filter((b) => b.main)];
+  const icon = options.icon ?? <tone.Icon size={30} color={tone.fg} />;
 
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={dismiss}>
@@ -103,22 +115,39 @@ export function AlertHost() {
         <Animated.View
           style={[
             styles.card,
+            plain && styles.cardPlain,
             shadow('lg'),
             {
               opacity: anim,
-              transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
+              transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }, { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }],
             },
           ]}
           accessibilityRole="alert"
         >
           {plain ? null : (
-            <View style={[styles.iconCircle, { backgroundColor: tone.bg }]}>
-              {options.icon ?? <tone.Icon size={26} color={tone.fg} />}
+            <View style={styles.top}>
+              {sky}
+              {options.picture ?? (
+                <View style={[styles.ring, { backgroundColor: tone.ring }]}>
+                  {isValidElement(icon) ? cloneElement(icon as ReactElement<{ size?: number; color?: string }>, { size: 30, color: tone.fg }) : icon}
+                </View>
+              )}
+              {corner ? (
+                <Pressable
+                  onPress={dismiss}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.corner, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={cancel?.text}
+                >
+                  <IconClose size={16} color={colors.white} />
+                </Pressable>
+              ) : null}
             </View>
           )}
           <Text style={[styles.title, plain && styles.plainText]}>{current.title}</Text>
           {current.message ? <Text style={[styles.message, plain && styles.plainText]}>{current.message}</Text> : null}
-          <View style={[styles.actions, stacked ? styles.actionsStacked : styles.actionsRow]}>
+          <View style={[styles.actions, plain && styles.actionsPlain, stacked ? styles.actionsStacked : styles.actionsRow]}>
             {ordered.map((b) => (
               <DialogButton
                 key={b.text}
@@ -126,7 +155,6 @@ export function AlertHost() {
                 stretch={!stacked}
                 soft={choices}
                 plain={plain}
-                lone={buttons.length === 1}
                 onPress={() => close(b)}
               />
             ))}
@@ -142,7 +170,6 @@ function DialogButton({
   stretch,
   soft,
   plain,
-  lone,
   onPress,
 }: {
   button: AlertButton;
@@ -151,12 +178,11 @@ function DialogButton({
   soft: boolean;
   /** The customer app's dialog: a red destructive button and an outlined cancel. */
   plain: boolean;
-  lone: boolean;
   onPress: () => void;
 }) {
   const isCancel = button.style === 'cancel';
   const isDanger = button.style === 'destructive';
-  const isSoft = soft && !isCancel && !isDanger;
+  const isSoft = soft && !isCancel && !isDanger && !button.main;
   const label = (
     <View style={styles.buttonRow}>
       {button.icon}
@@ -180,24 +206,11 @@ function DialogButton({
       style={({ pressed }) => [
         styles.button,
         stretch && styles.stretch,
-        isCancel && (plain ? styles.plainCancel : styles.cancelButton),
-        isDanger && styles.dangerButton,
-        isSoft && styles.softButton,
         pressed && styles.pressed,
       ]}
     >
-      {isCancel || isDanger || isSoft ? (
-        label
-      ) : (
-        <LinearGradient
-          colors={gradients.primaryButton as unknown as string[]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.fill, lone && styles.loneFill]}
-        >
-          {label}
-        </LinearGradient>
-      )}
+      <ButtonSkin tone={isDanger ? 'red' : isCancel || isSoft ? 'light' : 'deep'} />
+      {label}
     </Pressable>
   );
 }
@@ -209,42 +222,64 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     backgroundColor: colors.white,
-    borderRadius: radius.xl,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg + 4,
-    paddingBottom: spacing.lg,
+    borderRadius: 30,
+    overflow: 'hidden',
     alignItems: 'center',
+    paddingBottom: 20,
   },
-  iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+  cardPlain: { paddingTop: spacing.lg + 4, paddingHorizontal: spacing.lg },
+  // Rounded itself: Android doesn't clip a child drawn with its own layer.
+  top: {
+    alignSelf: 'stretch',
+    height: 148,
+    paddingBottom: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.md,
+    overflow: 'hidden',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    backgroundColor: colors.nightMid,
   },
-  title: { ...typography.heading, fontSize: 20, fontWeight: '800', color: colors.ink, textAlign: 'center' },
+  ring: { width: 68, height: 68, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  corner: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(155,174,245,0.18)',
+  },
+  title: {
+    ...typography.heading,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    fontWeight: '800',
+    color: colors.ink,
+    textAlign: 'center',
+    marginTop: 10,
+    paddingHorizontal: 22,
+  },
   message: {
     ...typography.body,
     fontSize: 15,
     lineHeight: 22,
     color: colors.slateDeep,
     textAlign: 'center',
-    marginTop: spacing.sm,
+    marginTop: 6,
+    paddingHorizontal: 24,
   },
-  actions: { alignSelf: 'stretch', marginTop: spacing.lg, gap: spacing.sm },
+  actions: { alignSelf: 'stretch', marginTop: 20, paddingHorizontal: 18, gap: 10 },
+  actionsPlain: { paddingHorizontal: 0 },
   actionsRow: { flexDirection: 'row' },
   actionsStacked: { flexDirection: 'column' },
-  button: { height: 50, borderRadius: radius.md, overflow: 'hidden', justifyContent: 'center' },
+  button: { height: 56, borderRadius: BUTTON_RADIUS, justifyContent: 'center' },
   stretch: { flex: 1 },
-  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },
-  loneFill: { borderRadius: radius.md },
-  cancelButton: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  plainText: { textAlign: 'left', alignSelf: 'stretch' },
-  plainCancel: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: '#CBD3F5' },
-  plainCancelLabel: { color: colors.indigoMid },
-  dangerButton: { backgroundColor: colors.danger },
-  softButton: { backgroundColor: colors.waterPale },
+  plainText: { textAlign: 'left', alignSelf: 'stretch', paddingHorizontal: 0 },
+  plainCancelLabel: { color: colors.ink },
   buttonRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -252,9 +287,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
   },
-  buttonLabel: { ...typography.bodyStrong, fontSize: 16 },
+  buttonLabel: { fontSize: 16.5, fontWeight: '600', letterSpacing: 0.1 },
   solidLabel: { color: colors.white },
-  cancelLabel: { color: colors.waterInk },
-  softLabel: { color: colors.waterDeep },
+  cancelLabel: { color: colors.ink },
+  softLabel: { color: colors.ink },
   pressed: { opacity: 0.8 },
 });

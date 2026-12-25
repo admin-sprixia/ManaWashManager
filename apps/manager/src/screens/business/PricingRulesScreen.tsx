@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Button, ChoiceChips, IconChevronRight, IconTag, ScreenContainer, ScreenHeader, TextField, colors, radius, spacing, typography } from '@mana/ui';
+import { Button, ChoiceChips, IconChevronRight, IconTag, ScreenContainer, TextField, colors, radius, spacing, typography } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { MAX_OVERRIDE_PCT } from '@mana/domain';
 import { api } from '../../api/client';
 import { formatRupees } from '../../utils/format';
@@ -26,10 +27,8 @@ export function PricingRulesScreen({ navigation }: Props) {
 
   if (!catalog) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="Pricing rules" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Pricing rules" onBack={() => navigation.goBack()} />
         {error ? (
           <View style={styles.centerPad}>
             <Text style={styles.error}>{error}</Text>
@@ -45,13 +44,11 @@ export function PricingRulesScreen({ navigation }: Props) {
   const community = catalog.adjustments.find((a) => a.mode === 'doorstep' && a.classId == null) ?? null;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Pricing rules" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Pricing rules" onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <CatalogHero eyebrow="Mana Wash HQ" title="Pricing rules" meta="How much freedom branch owners have with your prices." />
+          <CatalogHero eyebrow="Mana Wash HQ" title="Pricing rules" meta="What branch owners may change." />
 
           <Pressable
             onPress={() => navigation.navigate('BusinessPrices')}
@@ -216,7 +213,6 @@ function BranchFreedom({ catalog, run }: { catalog: Catalog; run: ReturnType<typ
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },

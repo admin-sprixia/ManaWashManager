@@ -1,17 +1,8 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { checkPin, isSeniorRole, pinProblemMessage, SENIOR_PIN_DIGITS } from '@mana/domain';
-import {
-  GradientHero,
-  Button,
-  IconAlert,
-  IconLock,
-  colors,
-  radius,
-  shadow,
-  spacing,
-  typography,
-} from '@mana/ui';
+import { spacing, typography } from '@mana/ui';
+import { AuthButton, AuthLink, NightAuthScreen, onNight } from '../components/auth/AuthScreen';
 import { PinPad } from '../components/PinPad';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
@@ -27,7 +18,9 @@ export function CreatePinScreen() {
   const upgrading = Boolean(user?.hasPin && user.pinUpgradeRequired);
   const senior = user ? isSeniorRole(user.role) || upgrading : false;
   const minDigits = senior ? SENIOR_PIN_DIGITS : 4;
-  const [step, setStep] = useState<'current' | 'choose' | 'confirm'>(upgrading ? 'current' : 'choose');
+  const [step, setStep] = useState<'current' | 'choose' | 'confirm'>(
+    upgrading ? 'current' : 'choose',
+  );
   const [currentPin, setCurrentPin] = useState('');
   const [first, setFirst] = useState('');
   const [value, setValue] = useState('');
@@ -88,7 +81,11 @@ export function CreatePinScreen() {
     } catch (e) {
       setBusy(false);
       setValue('');
-      fail(e instanceof NetworkError ? 'No connection. Try again when you’re online.' : 'Couldn’t save the PIN.');
+      fail(
+        e instanceof NetworkError
+          ? 'No connection. Try again when you’re online.'
+          : 'Couldn’t save the PIN.',
+      );
     }
   };
 
@@ -99,104 +96,58 @@ export function CreatePinScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll} bounces={false} keyboardShouldPersistTaps="handled">
-      <GradientHero height={170}>
-        <View style={styles.heroContent}>
-          <View style={styles.badge}>
-            <IconLock size={22} color={colors.white} />
-          </View>
-          <Text style={styles.heroTitle}>{upgrading ? 'New 6-digit PIN' : 'Create your PIN'}</Text>
-        </View>
-      </GradientHero>
-      <View style={[styles.panel, shadow('md')]}>
-        {signInNotice ? (
-          <View style={styles.notice}>
-            <IconAlert size={16} color={colors.amberDeep} />
-            <Text style={styles.noticeText}>{signInNotice}</Text>
-          </View>
-        ) : null}
-        <Text style={[styles.title, styles.center]}>
-          {step === 'current'
-            ? `Hi ${user?.name.split(' ')[0] ?? ''}, enter your current PIN`
-            : step === 'choose'
-              ? upgrading
-                ? 'Now choose a new 6-digit PIN'
-                : `Hi ${user?.name.split(' ')[0] ?? ''}, choose a PIN`
-              : 'Enter it once more'}
+    <NightAuthScreen
+      notice={signInNotice}
+      title={
+        step === 'current'
+          ? 'Your\nold PIN'
+          : step === 'choose'
+            ? 'Choose\na new PIN'
+            : 'Same PIN\nagain'
+      }
+      subtitle={
+        <Text style={styles.subtitle}>
+          {step === 'current' ? 'Then choose a new one.' : senior ? '6 digits' : '4 to 6 digits'}
         </Text>
-        <Text style={[styles.subtitle, styles.center]}>
-          {step === 'current'
-            ? 'Owners and managers now use 6-digit PINs, because they can see and change more.'
-            : step === 'choose'
-              ? `You’ll use it every time you sign in. ${senior ? '6 digits.' : '4–6 digits.'}`
-              : 'Just to be sure you remember it.'}
-        </Text>
-        <View style={styles.pinWrap}>
-          <PinPad value={value} onChange={onChange} errorKey={errorKey} disabled={busy} />
-        </View>
-        <View style={styles.status}>
-          {busy ? (
-            <ActivityIndicator color={colors.water} />
-          ) : (
-            <Text style={[styles.hint, error ? styles.error : null]}>
-              {error ?? 'Avoid easy ones like 1234 or 0000.'}
-            </Text>
-          )}
-        </View>
-        {value.length >= (step === 'current' ? 4 : minDigits) && value.length < SENIOR_PIN_DIGITS && !busy ? (
-          <Button label={step === 'confirm' ? 'Save PIN' : 'Next'} size="lg" onPress={() => void next()} />
-        ) : null}
-        <Pressable onPress={() => void signOut()} hitSlop={8} style={styles.signOut}>
-          <Text style={styles.link}>Sign out</Text>
-        </Pressable>
+      }
+    >
+      <View style={styles.status}>
+        {busy ? (
+          <ActivityIndicator color={onNight.link} />
+        ) : (
+          <Text style={[styles.hint, error ? styles.error : null]}>
+            {error ?? (step === 'choose' ? 'Not an easy one like 1234' : '')}
+          </Text>
+        )}
       </View>
-    </ScrollView>
+      <PinPad tone="dark" value={value} onChange={onChange} errorKey={errorKey} disabled={busy} />
+      {/* The space is always kept, so the keys never move. */}
+      <View style={styles.action}>
+        {value.length >= (step === 'current' ? 4 : minDigits) &&
+        value.length < SENIOR_PIN_DIGITS &&
+        !busy ? (
+          <AuthButton
+            label={step === 'confirm' ? 'Save PIN' : 'Next'}
+            onPress={() => void next()}
+          />
+        ) : (
+          <AuthLink label="Sign out" dark onPress={() => void signOut()} />
+        )}
+      </View>
+    </NightAuthScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, backgroundColor: colors.surface },
-  heroContent: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingBottom: spacing.lg },
-  badge: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  subtitle: { ...typography.body, fontSize: 15, lineHeight: 21, color: onNight.soft },
+  status: { flexGrow: 1, minHeight: 64, justifyContent: 'flex-end', paddingBottom: spacing.md },
+  hint: {
+    ...typography.body,
+    fontSize: 15,
+    lineHeight: 21,
+    color: onNight.soft,
+    textAlign: 'center',
   },
-  heroTitle: { ...typography.heading, color: colors.white },
-  panel: {
-    flex: 1,
-    marginTop: -spacing.xl,
-    backgroundColor: colors.white,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xl,
-    gap: spacing.sm,
-  },
-  notice: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: colors.amberLight,
-    borderRadius: radius.md,
-    padding: spacing.sm + 4,
-  },
-  noticeText: { ...typography.label, color: colors.amberDeep, flex: 1, textTransform: 'none' },
-  title: { ...typography.title, color: colors.waterInk },
-  subtitle: { ...typography.body, color: colors.slateDeep, fontSize: 15 },
-  center: { textAlign: 'center' },
-  pinWrap: { marginTop: spacing.md },
-  status: { minHeight: 40, justifyContent: 'center' },
-  hint: { ...typography.caption, color: colors.slate, textAlign: 'center', letterSpacing: 0 },
-  error: { color: colors.danger, fontWeight: '600' },
-  signOut: { alignSelf: 'center', marginTop: spacing.md },
-  link: { ...typography.label, color: colors.water, fontSize: 14 },
+  error: { color: onNight.error },
+  action: { height: 56, marginTop: spacing.md, justifyContent: 'center' },
 });

@@ -11,46 +11,45 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ScreenContainer,
-  IconBuilding,
+  Button,
   IconChevronDown,
-  IconChevronLeft,
-  IconClock,
-  IconDroplet,
+  IconChevronRight,
+  IconEdit,
   IconPerson,
   IconPhone,
   IconPlus,
-  IconSparkle,
-  IconTag,
+  IconWallet,
   IconWhatsApp,
+  ScreenContainer,
+  VehicleArt,
   colors,
-  gradients,
-  radius,
-  shadow,
   spacing,
   typography,
-  VehicleArt,
 } from '@mana/ui';
-import { StatusBadge } from '../components/StatusBadge';
-import { PlateBadge } from '../components/newWash/Highlight';
+import { NightArt } from '../components/art/NightArt';
+import { ActionRow, FactRow, JobCard } from '../components/jobDetail/JobDetailParts';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
+import { HeroPill, HeroStats } from '../components/page/PageHero';
+import { SOFT, TILE, look } from '../components/page/look';
+import { Tile, TileCard } from '../components/TileCard';
 import { api } from '../api/client';
+import { STATUS_LABEL, spacedPlate, vehicleSizeName } from '../utils/jobs';
 import { buildWhatsAppLink, formatRelativeDate, formatRupees } from '../utils/format';
 import { SHOP } from '../config/shop';
 import { useShop } from '../offline/ShopProvider';
 import { useSync } from '../offline/SyncProvider';
+import { useCardOffers } from '../components/cards/cardApi';
 import { SellPlanSheet } from '../components/newWash/SellPlanSheet';
 import { PlanVehicleSheet, type PlanVehicle } from '../components/plans/PlanVehicleSheet';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import { CustomerRewards } from '../components/rewards/CustomerRewards';
-import { EditCustomerSheet } from '../components/EditCustomerSheet';
+import { NumberPlate } from '../components/NumberPlate';
 import { useMinute } from '../utils/useMinute';
 import { useAuth } from '../api/auth';
-import { useDirectory } from '../offline/DirectoryProvider';
 import { CustomerCommunities, type CustomerCommunity } from '../components/CustomerCommunities';
-import { canSeeWashAmount, type JobStatus } from '@mana/domain';
+import { canSeeWashAmount, paymentLabel, type JobStatus } from '@mana/domain';
 
 type CustomerProfileScreenProps = NativeStackScreenProps<RootStackParamList, 'CustomerProfile'>;
 
@@ -58,18 +57,21 @@ interface VehicleItem {
   id: string;
   registrationNumber: string;
   vehicleTypeId?: string;
-  vehicleType: { name: string };
+  vehicleType: { name: string; category?: string };
   make?: string | null;
   model?: string | null;
 }
 
 interface HistoryJob {
+  /** Set on the bill a card or plan was sold on: money, but not a wash. */
+  planSaleId?: string | null;
   id: string;
   status: JobStatus;
   total: number;
   discount?: number;
   discountReason?: string | null;
   paymentMethod?: string | null;
+  cashAmount?: number | null;
   createdAt: string;
   completedAt?: string | null;
   vehicle: { registrationNumber: string; vehicleType?: { name: string } | null };
@@ -132,20 +134,6 @@ function customerInitials(name: string | null): string | null {
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
-function paymentLabel(method: string | null | undefined): string | null {
-  if (!method) return null;
-  if (method === 'cash') return 'Cash';
-  if (method === 'upi') return 'UPI';
-  return 'Other';
-}
-
-/** Relative date for mid-sentence use: "today", "3 days ago", or "on 15 Sept 2026". */
-function whenLower(input: string): string {
-  const rel = formatRelativeDate(input);
-  if (rel === 'Today' || rel === 'Yesterday') return rel.toLowerCase();
-  return rel.endsWith('ago') ? rel : `on ${rel}`;
-}
-
 function monthKey(input: string): string {
   return new Date(input).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 }
@@ -159,7 +147,7 @@ function favouriteService(history: HistoryJob[]): string | null {
   const counts = new Map<string, number>();
   let jobs = 0;
   for (const job of history) {
-    if (job.status === 'void') continue;
+    if (job.status === 'void' || job.planSaleId) continue;
     jobs++;
     for (const js of job.jobServices)
       counts.set(js.service.name, (counts.get(js.service.name) ?? 0) + 1);
@@ -187,11 +175,11 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
   const { online } = useSync();
   /** Selling a plan: first which vehicle, then the plans for it. */
   const [pickingVehicle, setPickingVehicle] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const hasCards = useCardOffers().length > 0;
   const { user, isOwner, isManager } = useAuth();
   const now = useMinute();
+  const canEdit = (isOwner || isManager) && online;
   const showAmountOf = (job: HistoryJob) => canSeeWashAmount(job.status, user?.role ?? 'staff', job.completedAt, now);
-  const directory = useDirectory();
   const [planFor, setPlanFor] = useState<PlanVehicle | null>(null);
 
   const load = useCallback(async () => {
@@ -205,7 +193,7 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
       setError(
         e instanceof Error
           ? e.message
-          : 'Could not reach the API. Is it running on localhost:8787?',
+          : 'Check the connection and try again.',
       );
     }
   }, [customerId]);
@@ -245,7 +233,7 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
     const open = history.filter((j) => OPEN_STATUSES.includes(j.status));
     const perVehicle = new Map<string, { visits: number; last: string }>();
     for (const job of history) {
-      if (job.status === 'void') continue;
+      if (job.status === 'void' || job.planSaleId) continue; // a card's bill isn't a wash
       const reg = job.vehicle.registrationNumber;
       const prev = perVehicle.get(reg);
       perVehicle.set(reg, { visits: (prev?.visits ?? 0) + 1, last: prev?.last ?? job.createdAt });
@@ -253,6 +241,7 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
     return {
       avgTicket: data.paidCount > 0 ? Math.round(data.lifetimeSpend / data.paidCount / 100) * 100 : null,
       openCount: open.length,
+      openJobId: open.length === 1 ? open[0]!.id : null,
       openTotal: open.reduce((sum, j) => sum + j.total, 0),
       favourite: favouriteService(history),
       perVehicle,
@@ -262,7 +251,7 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
   const openWhatsApp = (phone: string, message: string) => {
     setActionError(null);
     Linking.openURL(buildWhatsAppLink(phone, message)).catch(() => {
-      setActionError('Could not open WhatsApp — make sure it’s installed.');
+      setActionError('Couldn’t open WhatsApp. Is it installed?');
     });
   };
 
@@ -270,35 +259,24 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
     setActionError(null);
     const digits = phone.replace(/\D/g, '');
     Linking.openURL(`tel:+${digits.length === 10 ? `91${digits}` : digits}`).catch(() => {
-      setActionError('Could not start a call on this device.');
+      setActionError('Couldn’t start a call on this phone.');
     });
   };
 
   if (data === undefined || !data || !insights) {
     return (
-      <ScreenContainer noPadding edges={['top', 'bottom']}>
-        <View style={[styles.loadingRoot, { paddingTop: insets.top + spacing.sm }]}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            style={styles.backOnLight}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <IconChevronLeft size={22} color={colors.waterDeep} />
-          </Pressable>
-          <View style={styles.centerFill}>
-            {data === undefined ? (
-              <ActivityIndicator color={colors.water} size="large" />
-            ) : (
-              <>
-                <Text style={styles.errorTitle}>Couldn’t load this customer</Text>
-                <Text style={styles.errorBody}>{error ?? 'This customer could not be found.'}</Text>
-                <Pressable onPress={() => void load()} style={styles.retryBtn}>
-                  <Text style={styles.retryBtnText}>Retry</Text>
-                </Pressable>
-              </>
-            )}
-          </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Customer" onBack={() => navigation.goBack()} foot />
+        <View style={styles.centerFill}>
+          {data === undefined ? (
+            <ActivityIndicator color={TILE} size="large" />
+          ) : (
+            <>
+              <Text style={look.emptyTitle}>Couldn’t load this customer</Text>
+              <Text style={look.emptyBody}>{error ?? 'This customer could not be found.'}</Text>
+              <Button label="Try again" variant="secondary" onPress={() => void load()} />
+            </>
+          )}
         </View>
       </ScreenContainer>
     );
@@ -313,14 +291,28 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
   const initials = customerInitials(customer.name);
   const phoneDisplay = customer.phone ? formatPhoneIntl(customer.phone) : 'No mobile number';
   const washableVehicles = vehicles.filter((v) => !isWalkIn(v.registrationNumber));
+  /** Membership cards take the place of plans once the branch sells them: their cars go along. */
+  const sellPlan = () => {
+    if (!hasCards) return setPickingVehicle(true);
+    navigation.navigate('MemberCards', {
+      sellTo: {
+        customerId: customer.id,
+        phone: customer.phone ?? '',
+        name: customer.name?.trim() ?? '',
+        // The sell page lists their cars to tick.
+        cars: [],
+        priceFor: washableVehicles.find((v) => v.vehicleType.category === 'car')?.vehicleType.name,
+      },
+    });
+  };
   const primaryReg =
     history.find((j) => !isWalkIn(j.vehicle.registrationNumber))?.vehicle.registrationNumber ??
     washableVehicles[0]?.registrationNumber;
   const loyalty =
     data.visitCount >= 10
-      ? 'Loyal regular'
+      ? 'Regular'
       : data.visitCount > 1
-        ? 'Repeat customer'
+        ? 'Came back'
         : 'New customer';
   const since = new Date(customer.createdAt).toLocaleDateString('en-IN', {
     month: 'short',
@@ -350,314 +342,244 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
   };
 
   return (
-    <ScreenContainer noPadding edges={['bottom']}>
-      <ScrollView
-        style={styles.root}
-        contentContainerStyle={styles.scroll}
-        showsVerticalScrollIndicator={false}
-      >
-        <LinearGradient
-          colors={gradients.hero as unknown as string[]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.9, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + spacing.sm }]}
-        >
-          <View pointerEvents="none" style={styles.orbLarge} />
-          <View pointerEvents="none" style={styles.orbSmall} />
-
-          <Pressable
-            onPress={() => navigation.goBack()}
-            style={({ pressed }) => [styles.backOnHero, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <IconChevronLeft size={22} color={colors.white} />
-          </Pressable>
-          {(isOwner || isManager) && online ? (
-            <Pressable
-              onPress={() => setEditing(true)}
-              style={({ pressed }) => [styles.editOnHero, { top: insets.top + spacing.sm }, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Edit customer"
-            >
-              <Text style={styles.editOnHeroText}>Edit</Text>
-            </Pressable>
-          ) : null}
-
-          <View style={styles.heroIdentity}>
-            <View style={styles.avatarRing}>
+    <ScreenContainer noPadding edges={[]}>
+      <PageHeader
+        title="Customer"
+        onBack={() => navigation.goBack()}
+        right={
+          canEdit ? (
+            <HeaderButton Icon={IconEdit} text="Edit" label="Edit customer" onPress={() => navigation.navigate('EditCustomer', { customerId })} />
+          ) : null
+        }
+      />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View>
+          <NightArt
+            lotus={{ x: -78, foot: -34, h: 150 }}
+            soft
+            starsFrom={0.5}
+            starsTo={0.55}
+            wave={{ color: colors.surface, depth: 0.62 }}
+          />
+          <View style={styles.hero}>
+            <View style={styles.who}>
               <View style={styles.avatar}>
                 {initials ? (
                   <Text style={styles.avatarText}>{initials}</Text>
                 ) : (
-                  <IconPerson size={34} color={colors.waterDeep} />
+                  <IconPerson size={28} color={TILE} />
                 )}
               </View>
-            </View>
-
-            <Text style={styles.heroName} numberOfLines={2}>
-              {displayName}
-            </Text>
-            <Text style={styles.heroPhone}>{phoneDisplay}</Text>
-
-            <View style={styles.badgeRow}>
-              <View style={[styles.badge, data.visitCount > 1 && styles.badgeRepeat]}>
-                {data.visitCount > 1 ? <IconSparkle size={12} color={colors.tealDeep} /> : null}
-                <Text style={[styles.badgeText, data.visitCount > 1 && styles.badgeTextRepeat]}>
-                  {loyalty}
+              <View style={styles.whoCopy}>
+                <Text style={styles.name} numberOfLines={2}>
+                  {displayName}
                 </Text>
-              </View>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>Since {since}</Text>
+                {customer.name?.trim() || !customer.phone ? <Text style={styles.phone}>{phoneDisplay}</Text> : null}
               </View>
             </View>
-          </View>
-
-          <View style={styles.quickRow}>
-            {customer.phone ? (
-              <>
-                <QuickAction label="Call" onPress={() => callPhone(customer.phone!)}>
-                  <IconPhone size={20} color={colors.white} />
-                </QuickAction>
-                <QuickAction
-                  label="WhatsApp"
-                  onPress={() => openWhatsApp(customer.phone!, greetingMessage)}
-                >
-                  <IconWhatsApp size={20} variant="mono" color={colors.white} />
-                </QuickAction>
-              </>
-            ) : null}
-            {/* A plan's messages go on WhatsApp, so selling one needs the number. */}
-            {online && customer.phone ? (
-              <QuickAction label="Sell plan" onPress={() => setPickingVehicle(true)}>
-                <IconTag size={20} color={colors.white} />
-              </QuickAction>
-            ) : null}
-            <QuickAction label="New wash" primary onPress={() => startWash(primaryReg)}>
-              <IconDroplet size={20} color={colors.waterDeep} />
-            </QuickAction>
-          </View>
-        </LinearGradient>
-
-        <View style={styles.statsCard}>
-          <View style={styles.statsRow}>
-            <Stat
-              value={String(data.visitCount)}
-              label={data.visitCount === 1 ? 'Visit' : 'Visits'}
-            />
+            <View style={styles.known}>
+              <HeroPill label={loyalty} tone={data.visitCount > 1 ? 'good' : 'plain'} />
+              <Text style={styles.since}>Since {since}</Text>
+            </View>
             {/* What a customer has spent is the owner's to see. */}
-            {isOwner ? (
-              <>
-                <View style={styles.statDivider} />
-                <Stat value={formatRupees(data.lifetimeSpend)} label="Spent" tone="teal" />
-                <View style={styles.statDivider} />
-                <Stat
-                  value={insights.avgTicket != null ? formatRupees(insights.avgTicket) : '—'}
-                  label="Avg. ticket"
-                />
-              </>
-            ) : null}
-          </View>
-          <View style={styles.statsFooter}>
-            <InsightLine
-              icon={<IconClock size={14} color={colors.waterDeep} />}
-              text={data.lastVisit ? `Last here ${whenLower(data.lastVisit)}` : 'No visits yet'}
+            <HeroStats
+              items={
+                isOwner
+                  ? [
+                      { label: data.visitCount === 1 ? 'Visit' : 'Visits', value: data.visitCount },
+                      { label: 'Spent', value: formatRupees(data.lifetimeSpend) },
+                      {
+                        label: 'Each visit',
+                        value: insights.avgTicket != null ? formatRupees(insights.avgTicket) : '—',
+                      },
+                    ]
+                  : [
+                      { label: data.visitCount === 1 ? 'Visit' : 'Visits', value: data.visitCount },
+                      { label: 'Last visit', value: data.lastVisit ? formatRelativeDate(data.lastVisit) : '—' },
+                    ]
+              }
             />
-            {insights.favourite ? (
-              <InsightLine
-                icon={<IconSparkle size={14} color={colors.waterDeep} />}
-                text={`Usually gets ${insights.favourite}`}
-              />
-            ) : null}
-            {customer.source ? (
-              <InsightLine
-                icon={<IconPerson size={14} color={colors.waterDeep} />}
-                text={SOURCE_LABEL[customer.source] ?? customer.source}
-              />
-            ) : null}
-            {planPaid > 0 ? (
-              <InsightLine
-                icon={<IconBuilding size={14} color={colors.waterDeep} />}
-                text={`Paid ${formatRupees(planPaid)} for community plans`}
-              />
-            ) : null}
           </View>
-          {insights.openCount > 0 ? (
-            <View style={styles.pendingStrip}>
-              <View style={styles.pendingDot} />
-              <Text style={styles.pendingText}>
-                {formatRupees(insights.openTotal)} to collect · {insights.openCount} open{' '}
-                {insights.openCount === 1 ? 'wash' : 'washes'}
-              </Text>
-            </View>
-          ) : null}
         </View>
-        {actionError ? <Text style={styles.actionError}>{actionError}</Text> : null}
 
-        <SectionHeader title="Vehicles" count={vehicles.length} />
-        {vehicles.length === 0 ? (
-          <EmptyState
-            title="No vehicles yet"
-            body="Vehicles appear here when this customer gets a wash."
-          />
-        ) : (
-          <View style={styles.edgeList}>
+        <View style={styles.cards}>
+          {insights.openCount > 0 ? (
+            <Pressable
+              onPress={() => navigation.push('JobDetail', { jobId: insights.openJobId! })}
+              disabled={!insights.openJobId}
+              style={({ pressed }) => [look.notice, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <View style={styles.dueDot} />
+              <Text style={[look.noticeText, styles.due]}>
+                {formatRupees(insights.openTotal)} to collect
+                {insights.openCount > 1 ? ` · ${insights.openCount} washes` : ''}
+              </Text>
+              {insights.openJobId ? <IconChevronRight size={16} color={colors.amberDeep} /> : null}
+            </Pressable>
+          ) : null}
+          {actionError ? <Text style={styles.actionError}>{actionError}</Text> : null}
+
+          {customer.phone ? (
+            <TileCard>
+              <Tile Icon={IconPhone} label="Call" onPress={() => callPhone(customer.phone!)} />
+              <Tile
+                Icon={WhatsAppGlyph}
+                label="WhatsApp"
+                onPress={() => openWhatsApp(customer.phone!, greetingMessage)}
+              />
+              {/* A plan's messages go on WhatsApp, so selling one needs the number. */}
+              {online ? (
+                <Tile Icon={IconWallet} label={hasCards ? 'Sell card' : 'Sell plan'} onPress={sellPlan} />
+              ) : null}
+            </TileCard>
+          ) : null}
+
+          <JobCard title={vehicles.length > 1 ? `Vehicles · ${vehicles.length}` : 'Vehicle'}>
             {vehicles.map((v, index) => {
-              const makeModel = [v.make, v.model].filter(Boolean).join(' ');
               const stats = insights.perVehicle.get(v.registrationNumber);
               const walkIn = isWalkIn(v.registrationNumber);
               return (
-                <View
-                  key={v.id}
-                  style={[styles.vehicleRow, index < vehicles.length - 1 && styles.rowBorder]}
-                >
-                  <VehicleArt name={v.vehicleType.name} style={styles.vehicleThumb} />
-                  <View style={styles.vehicleCopy}>
-                    {walkIn ? (
-                      <Text style={styles.walkIn}>Walk-in</Text>
-                    ) : (
-                      <PlateBadge plate={v.registrationNumber} size="sm" />
-                    )}
-                    <Text style={styles.vehicleMeta} numberOfLines={1}>
-                      {v.vehicleType.name}
-                      {makeModel ? ` · ${makeModel}` : ''}
-                    </Text>
-                    <Text style={styles.vehicleVisits} numberOfLines={1}>
-                      {stats
-                        ? `${stats.visits} ${stats.visits === 1 ? 'wash' : 'washes'} · last ${whenLower(stats.last)}`
-                        : 'No washes yet'}
+                <View key={v.id} style={[styles.row, index > 0 && look.dividerTop]}>
+                  <VehicleArt {...v.vehicleType} style={styles.art} />
+                  <View style={styles.vehicle}>
+                    {walkIn ? <Text style={look.rowTitle}>Walk-in</Text> : <NumberPlate number={v.registrationNumber} />}
+                    <Text style={look.rowMeta} numberOfLines={1}>
+                      {[
+                        vehicleSizeName(v.vehicleType),
+                        stats ? `${stats.visits} ${stats.visits === 1 ? 'wash' : 'washes'}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </Text>
                   </View>
-                  {walkIn ? null : (
+                  {/* With one vehicle, the button at the foot already does this. */}
+                  {walkIn || washableVehicles.length < 2 ? null : (
                     <Pressable
                       onPress={() => startWash(v.registrationNumber)}
-                      style={({ pressed }) => [styles.washPill, pressed && styles.pressed]}
+                      style={({ pressed }) => [styles.washBtn, pressed && styles.pressed]}
                       accessibilityRole="button"
                       accessibilityLabel={`New wash for ${v.registrationNumber}`}
                       hitSlop={6}
                     >
-                      <IconPlus size={14} color={colors.waterDeep} />
-                      <Text style={styles.washPillText}>Wash</Text>
+                      <IconPlus size={14} color={colors.indigo} />
+                      <Text style={styles.washText}>Wash</Text>
                     </Pressable>
                   )}
                 </View>
               );
             })}
-            <Pressable
-              onPress={() => navigation.navigate('NewWash', { addVehicleFor: customerId })}
-              style={({ pressed }) => [
-                styles.vehicleRow,
-                styles.addVehicleRow,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-            >
-              <IconPlus size={16} color={colors.water} />
-              <Text style={styles.addVehicleText}>New wash for another vehicle</Text>
-            </Pressable>
-          </View>
-        )}
+            {canEdit ? (
+              <ActionRow
+                first={vehicles.length === 0}
+                Icon={IconPlus}
+                label="Add a vehicle"
+                onPress={() => navigation.navigate('EditVehicle', { customerId })}
+              />
+            ) : (
+              <ActionRow
+                first={vehicles.length === 0}
+                Icon={IconPlus}
+                label="Another vehicle"
+                note="Starts a new wash"
+                onPress={() => navigation.navigate('NewWash', { addVehicleFor: customerId })}
+              />
+            )}
+          </JobCard>
 
-        {data.communities?.length ? (
-          <>
-            <SectionHeader title="Communities" count={data.communities.length} />
-            <CustomerCommunities
-              communities={data.communities}
-              onOpenPlace={(placeId) => navigation.navigate('Place', { placeId })}
-            />
-          </>
-        ) : null}
+          <JobCard title="About">
+            <FactRow first label="Last visit" value={data.lastVisit ? formatRelativeDate(data.lastVisit) : 'No visits yet'} />
+            {insights.favourite ? <FactRow label="Usual wash" value={insights.favourite} /> : null}
+            {customer.source ? (
+              <FactRow label="Came from" value={SOURCE_LABEL[customer.source] ?? customer.source} />
+            ) : null}
+            {planPaid > 0 ? <FactRow label="Plans paid" value={formatRupees(planPaid)} /> : null}
+          </JobCard>
 
-        {rewardsOn ? <CustomerRewards customerId={customerId} /> : null}
+          {data.communities?.length ? (
+            <View style={styles.block}>
+              <Text style={look.section}>Communities</Text>
+              <CustomerCommunities
+                communities={data.communities}
+                onOpenPlace={(placeId) => navigation.navigate('Place', { placeId })}
+              />
+            </View>
+          ) : null}
 
-        <SectionHeader title="History" count={data.visitCount} />
-        {history.length === 0 ? (
-          <EmptyState
-            title="No visits yet"
-            body="Every wash for this customer will show up here."
-          />
-        ) : (
-          <View>
+          {rewardsOn ? <CustomerRewards customerId={customerId} /> : null}
+
+          <View style={styles.block}>
+            <Text style={look.section}>History</Text>
+            {history.length === 0 ? (
+              <JobCard>
+                <Text style={styles.none}>No visits yet</Text>
+              </JobCard>
+            ) : null}
             {groups.map((group) => (
-              <View key={group.month}>
-                <Text style={styles.monthLabel}>{group.month}</Text>
-                <View style={styles.edgeList}>
-                  {group.jobs.map((job, index) => {
-                    const date = new Date(job.createdAt);
-                    const isVoid = job.status === 'void';
-                    const pay = paymentLabel(job.paymentMethod);
-                    return (
-                      <View
-                        key={job.id}
-                        style={[
-                          styles.historyRow,
-                          index < group.jobs.length - 1 && styles.rowBorder,
-                        ]}
-                      >
-                        <View style={[styles.dateBlock, isVoid && styles.dateBlockVoid]}>
-                          <Text style={[styles.dateDay, isVoid && styles.textVoid]}>
-                            {date.getDate()}
-                          </Text>
-                          <Text style={styles.dateWeekday}>
-                            {date.toLocaleDateString('en-IN', { weekday: 'short' })}
-                          </Text>
-                        </View>
-                        <View style={styles.historyCopy}>
-                          <Text
-                            style={[styles.historyService, isVoid && styles.historyServiceVoid]}
-                            numberOfLines={2}
-                          >
-                            {job.jobServices
-                              .map((js) =>
-                                js.quantity && js.quantity > 1
-                                  ? `${js.service.name} ×${js.quantity}`
-                                  : js.service.name,
-                              )
-                              .join(' · ')}
-                          </Text>
-                          <View style={styles.historyMetaRow}>
-                            {isWalkIn(job.vehicle.registrationNumber) ? (
-                              <Text style={styles.historyMeta}>Walk-in</Text>
-                            ) : (
-                              <PlateBadge plate={job.vehicle.registrationNumber} size="sm" />
-                            )}
-                            <Text style={styles.historyMeta}>
-                              {timeOf(job.createdAt)}
-                              {pay ? ` · ${pay}` : ''}
-                            </Text>
-                          </View>
-                          {showAmountOf(job) && job.discount && job.discount > 0 ? (
-                            <Text style={styles.discountNote}>
-                              {formatRupees(job.discount)} off
-                              {job.discountReason ? ` · ${job.discountReason}` : ''}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <View style={styles.historyRight}>
-                          {showAmountOf(job) ? (
-                            <Text style={[styles.historyPrice, isVoid && styles.historyPriceVoid]}>
-                              {formatRupees(job.total)}
-                            </Text>
-                          ) : null}
-                          <StatusBadge status={job.status} />
-                        </View>
+              <JobCard key={group.month} title={group.month}>
+                {group.jobs.map((job, index) => {
+                  const date = new Date(job.createdAt);
+                  const isVoid = job.status === 'void';
+                  const pay = job.paymentMethod ? paymentLabel({ paymentMethod: job.paymentMethod, cashAmount: job.cashAmount }) : null;
+                  const reg = job.vehicle.registrationNumber;
+                  return (
+                    <Pressable
+                      key={job.id}
+                      onPress={() => navigation.push('JobDetail', { jobId: job.id })}
+                      disabled={!isOwner && !isManager}
+                      style={({ pressed }) => [styles.row, index > 0 && look.dividerTop, pressed && styles.pressed]}
+                      accessibilityRole="button"
+                    >
+                      <View style={styles.date}>
+                        <Text style={[styles.day, isVoid && styles.quiet]}>{date.getDate()}</Text>
+                        <Text style={styles.weekday}>{date.toLocaleDateString('en-IN', { weekday: 'short' })}</Text>
                       </View>
-                    );
-                  })}
-                </View>
-              </View>
+                      <View style={styles.copy}>
+                        <Text style={[look.rowTitle, isVoid && styles.struck]} numberOfLines={2}>
+                          {job.jobServices
+                            .map((js) =>
+                              js.quantity && js.quantity > 1 ? `${js.service.name} ×${js.quantity}` : js.service.name,
+                            )
+                            .join(' · ')}
+                        </Text>
+                        <Text style={look.rowMeta} numberOfLines={1}>
+                          {[
+                            vehicles.length > 1 ? (isWalkIn(reg) ? 'Walk-in' : spacedPlate(reg)) : null,
+                            timeOf(job.createdAt),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                        {showAmountOf(job) && job.discount && job.discount > 0 ? (
+                          <Text style={styles.discount}>
+                            {formatRupees(job.discount)} off
+                            {job.discountReason ? ` · ${job.discountReason}` : ''}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={styles.right}>
+                        {showAmountOf(job) ? (
+                          <Text style={[styles.price, isVoid && styles.struck]}>{formatRupees(job.total)}</Text>
+                        ) : null}
+                        <Text style={[styles.status, { color: STATUS_COLOR[job.status] }]}>
+                          {STATUS_LABEL[job.status]}
+                          {job.status === 'paid' && pay ? ` · ${pay}` : ''}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </JobCard>
             ))}
             {history.length > HISTORY_PREVIEW ? (
               <Pressable
                 onPress={toggleHistory}
-                style={({ pressed }) => [styles.showAll, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.more, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
-                <Text style={styles.showAllText}>
-                  {showAllHistory ? 'Show less' : `Show all ${data.visitCount} visits`}
-                </Text>
+                <Text style={styles.moreText}>{showAllHistory ? 'Show less' : `Show all ${data.visitCount}`}</Text>
                 <View style={showAllHistory ? styles.chevronUp : undefined}>
-                  <IconChevronDown size={16} color={colors.water} />
+                  <IconChevronDown size={16} color={TILE} />
                 </View>
               </Pressable>
             ) : null}
@@ -665,19 +587,24 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
               <Pressable
                 onPress={() => void loadOlder()}
                 disabled={loadingMore}
-                style={({ pressed }) => [styles.showAll, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.more, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
                 {loadingMore ? (
-                  <ActivityIndicator color={colors.water} />
+                  <ActivityIndicator color={TILE} />
                 ) : (
-                  <Text style={styles.showAllText}>Load older visits</Text>
+                  <Text style={styles.moreText}>Older visits</Text>
                 )}
               </Pressable>
             ) : null}
           </View>
-        )}
+        </View>
       </ScrollView>
+
+      <View style={[look.footer, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        <Button label="New wash" size="lg" onPress={() => startWash(primaryReg)} />
+      </View>
+
       <PlanVehicleSheet
         visible={pickingVehicle}
         customerPhone={data.customer.phone ?? ''}
@@ -703,445 +630,107 @@ export function CustomerProfileScreen({ route, navigation }: CustomerProfileScre
           formatMoney={formatRupees}
         />
       ) : null}
-      <EditCustomerSheet
-        visible={editing}
-        customer={customer}
-        vehicles={washableVehicles}
-        canMove={isOwner}
-        onClose={() => setEditing(false)}
-        onSaved={() => {
-          void load();
-          void directory.refresh({ force: true });
-        }}
-      />
     </ScreenContainer>
   );
 }
 
-function QuickAction({
-  label,
-  primary,
-  onPress,
-  children,
-}: {
-  label: string;
-  primary?: boolean;
-  onPress: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.quickAction,
-        primary && styles.quickActionPrimary,
-        pressed && styles.pressed,
-      ]}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      {children}
-      <Text style={[styles.quickLabel, primary && styles.quickLabelPrimary]}>{label}</Text>
-    </Pressable>
-  );
+/** WhatsApp's mark in one colour, to sit with the other icons. */
+function WhatsAppGlyph({ size, color }: { size?: number; color?: string }) {
+  return <IconWhatsApp size={size} color={color} variant="mono" />;
 }
 
-function Stat({ value, label, tone }: { value: string; label: string; tone?: 'teal' }) {
-  return (
-    <View style={styles.stat}>
-      <Text
-        style={[styles.statValue, tone === 'teal' && styles.statValueTeal]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-      >
-        {value}
-      </Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-}
-
-function InsightLine({ icon, text }: { icon: React.ReactNode; text: string }) {
-  return (
-    <View style={styles.insightLine}>
-      <View style={styles.insightIcon}>{icon}</View>
-      <Text style={styles.insightText} numberOfLines={1}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-function SectionHeader({ title, count }: { title: string; count: number }) {
-  return (
-    <View style={styles.sectionHeader}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {count > 0 ? (
-        <View style={styles.sectionCount}>
-          <Text style={styles.sectionCountText}>{count}</Text>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function EmptyState({ title, body }: { title: string; body: string }) {
-  return (
-    <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>{title}</Text>
-      <Text style={styles.emptyBody}>{body}</Text>
-    </View>
-  );
-}
+const STATUS_COLOR: Record<JobStatus, string> = {
+  waiting: colors.slateDeep,
+  washing: TILE,
+  ready: colors.amberDeep,
+  paid: colors.tealDeep,
+  void: colors.danger,
+};
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.surface },
-  scroll: { paddingBottom: spacing.xxl },
-  loadingRoot: { flex: 1, paddingHorizontal: spacing.md },
-  hero: {
-    paddingBottom: spacing.xl + spacing.md,
-    overflow: 'hidden',
-  },
-  orbLarge: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    top: -60,
-    right: -50,
-  },
-  orbSmall: {
-    position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(94,234,212,0.2)',
-    bottom: 40,
-    left: -40,
-  },
-  backOnHero: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginLeft: spacing.md,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editOnHero: {
-    position: 'absolute',
-    right: spacing.md,
-    height: 40,
-    paddingHorizontal: spacing.md,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editOnHeroText: { ...typography.bodyStrong, color: colors.white, fontSize: 15 },
-  backOnLight: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroIdentity: {
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    marginTop: -spacing.sm,
-    gap: 4,
-  },
-  avatarRing: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    padding: 3,
-    marginBottom: 8,
-    backgroundColor: 'rgba(255,255,255,0.45)',
-    ...shadow('md'),
-  },
-  avatar: {
+  scroll: { paddingBottom: spacing.xl },
+  centerFill: {
     flex: 1,
-    borderRadius: 41,
-    backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  avatarText: {
-    ...typography.title,
-    color: colors.waterDeep,
-    fontSize: 30,
-    letterSpacing: 0.5,
-  },
-  heroName: {
-    ...typography.title,
-    color: colors.white,
-    fontSize: 27,
-    letterSpacing: -0.5,
-    textAlign: 'center',
-    textShadowColor: 'rgba(8,47,73,0.25)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-  },
-  heroPhone: {
-    ...typography.body,
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 15,
-    letterSpacing: 0.3,
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 10,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(8,47,73,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
-  },
-  badgeRepeat: {
-    backgroundColor: 'rgba(204,251,241,0.95)',
-    borderColor: colors.tealLight,
-  },
-  badgeText: { ...typography.caption, color: colors.white, fontSize: 11, letterSpacing: 0.3 },
-  badgeTextRepeat: { color: colors.tealDeep, fontWeight: '700' },
-  quickRow: {
-    flexDirection: 'row',
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.lg,
+    padding: spacing.lg,
   },
-  quickAction: {
-    flex: 1,
-    height: 66,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.32)',
+  pressed: { opacity: 0.6 },
+
+  hero: { paddingTop: 12, paddingHorizontal: spacing.md + 4, paddingBottom: 54, gap: 14 },
+  who: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: {
+    width: 62,
+    height: 62,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-  },
-  quickActionPrimary: {
     backgroundColor: colors.white,
-    borderColor: colors.white,
-    ...shadow('sm'),
   },
-  quickLabel: { ...typography.label, color: colors.white, fontSize: 12 },
-  quickLabelPrimary: { color: colors.waterDeep },
-  statsCard: {
-    marginHorizontal: spacing.md,
-    marginTop: -spacing.lg,
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    ...shadow('md'),
-  },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  stat: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: spacing.xs },
-  statValue: { ...typography.heading, color: colors.waterInk, fontSize: 21, letterSpacing: -0.4 },
-  statValueTeal: { color: colors.teal },
-  statLabel: { ...typography.caption, color: colors.slateDeep, fontSize: 11, letterSpacing: 0.4 },
-  statDivider: {
-    width: StyleSheet.hairlineWidth,
-    alignSelf: 'stretch',
-    backgroundColor: colors.border,
-  },
-  statsFooter: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    gap: 8,
-  },
-  insightLine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  insightIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  insightText: { ...typography.body, color: colors.waterInk, fontSize: 14, flex: 1 },
-  pendingStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFFBEB',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.amberLight,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-  },
-  pendingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.amber },
-  pendingText: { ...typography.label, color: colors.amberDeep, fontSize: 13 },
+  avatarText: { fontSize: 23, fontWeight: '800', color: TILE },
+  whoCopy: { flex: 1, gap: 2 },
+  name: { fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.5, color: colors.white },
+  phone: { ...typography.body, fontSize: 15, color: SOFT },
+  known: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  since: { ...typography.body, fontSize: 14, color: SOFT },
+
+  cards: { gap: 12, marginTop: 4 },
+  block: { gap: 10, marginTop: 8 },
+  dueDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.amber },
+  due: { fontSize: 15, fontWeight: '700' },
   actionError: {
     ...typography.caption,
+    fontSize: 13,
     color: colors.danger,
     textAlign: 'center',
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.md,
+    marginHorizontal: spacing.md,
   },
-  sectionHeader: {
+
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12 },
+  copy: { flex: 1, gap: 1 },
+  vehicle: { flex: 1, minWidth: 0, gap: 5 },
+  art: { width: 74, height: 50, borderRadius: 15 },
+  washBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
+    gap: 5,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    backgroundColor: colors.white, borderWidth: 1, borderColor: '#D3DBF5',
   },
-  sectionTitle: { ...typography.heading, color: colors.waterInk, fontSize: 18 },
-  sectionCount: {
-    minWidth: 22,
-    height: 22,
-    paddingHorizontal: 7,
-    borderRadius: 11,
-    backgroundColor: colors.waterPale,
+  washText: { ...typography.label, fontSize: 14.5, fontWeight: '700', letterSpacing: 0, color: colors.indigo },
+
+  none: { ...typography.body, fontSize: 14.5, color: colors.slateDeep, paddingVertical: 12 },
+  date: {
+    width: 48,
+    height: 50,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: colors.indigoPale,
   },
-  sectionCountText: { ...typography.caption, color: colors.waterDeep, fontWeight: '700' },
-  edgeList: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  rowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  vehicleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-  },
-  vehicleThumb: { width: 64, height: 48, borderRadius: 10, backgroundColor: colors.waterPale },
-  vehicleCopy: { flex: 1, gap: 4, alignItems: 'flex-start' },
-  walkIn: { ...typography.bodyStrong, color: colors.waterInk },
-  vehicleMeta: { ...typography.body, color: colors.waterInk, fontSize: 14 },
-  vehicleVisits: { ...typography.caption, color: colors.slateDeep },
-  washPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.waterPale,
-  },
-  addVehicleRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    gap: spacing.sm,
-  },
-  addVehicleText: { ...typography.bodyStrong, color: colors.water, fontSize: 15 },
-  washPillText: { ...typography.label, color: colors.waterDeep },
-  monthLabel: {
-    ...typography.label,
-    color: colors.slateDeep,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    fontSize: 11,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: 6,
-  },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-  },
-  dateBlock: {
-    width: 46,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-  },
-  dateBlockVoid: { backgroundColor: '#F1F5F9' },
-  dateDay: { ...typography.heading, color: colors.waterDeep, fontSize: 18, lineHeight: 22 },
-  dateWeekday: {
-    ...typography.caption,
-    color: colors.slateDeep,
-    fontSize: 10,
-    textTransform: 'uppercase',
-  },
-  textVoid: { color: colors.slate },
-  historyCopy: { flex: 1, gap: 6 },
-  historyService: {
-    ...typography.bodyStrong,
-    color: colors.waterInk,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  historyServiceVoid: { color: colors.slate, textDecorationLine: 'line-through' },
-  historyMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  historyMeta: { ...typography.caption, color: colors.slateDeep },
-  discountNote: { ...typography.caption, color: colors.amberDeep },
-  historyRight: { alignItems: 'flex-end', gap: 8 },
-  historyPrice: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 16 },
-  historyPriceVoid: { color: colors.slate, textDecorationLine: 'line-through' },
-  showAll: {
+  day: { fontSize: 18, lineHeight: 22, fontWeight: '800', color: TILE },
+  weekday: { fontSize: 11.5, lineHeight: 15, color: colors.slateDeep },
+  quiet: { color: colors.slate },
+  struck: { color: colors.slate, textDecorationLine: 'line-through' },
+  discount: { ...typography.caption, fontSize: 12.5, letterSpacing: 0, color: colors.amberDeep },
+  right: { alignItems: 'flex-end', gap: 2 },
+  price: { ...typography.bodyStrong, fontSize: 16, fontWeight: '800', color: colors.ink },
+  status: { ...typography.label, fontSize: 13, letterSpacing: 0, fontWeight: '700' },
+  more: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 14,
+    minHeight: 46,
+    marginHorizontal: spacing.md,
+    borderRadius: 16,
     backgroundColor: colors.white,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  showAllText: { ...typography.label, color: colors.water, fontSize: 14 },
+  moreText: { ...typography.label, fontSize: 14.5, letterSpacing: 0, fontWeight: '700', color: TILE },
   chevronUp: { transform: [{ rotate: '180deg' }] },
-  empty: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingVertical: spacing.xl,
-    paddingHorizontal: spacing.lg,
-    alignItems: 'center',
-    gap: 6,
-  },
-  emptyTitle: { ...typography.bodyStrong, color: colors.waterInk },
-  emptyBody: { ...typography.body, color: colors.slateDeep, textAlign: 'center', fontSize: 14 },
-  centerFill: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
-  errorTitle: { ...typography.heading, color: colors.waterInk },
-  errorBody: { ...typography.body, color: colors.slateDeep, textAlign: 'center' },
-  retryBtn: {
-    marginTop: spacing.sm,
-    backgroundColor: colors.water,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-  },
-  retryBtnText: { ...typography.label, color: colors.white },
-  pressed: { opacity: 0.85 },
 });

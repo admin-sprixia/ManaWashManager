@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import type { BranchServiceKey, BranchServices } from '@mana/domain';
 import { colors, radius, spacing, typography } from '@mana/ui';
+import { look } from './page/look';
 import { SERVICE_ROWS } from './BranchTypesCard';
 
 /**
@@ -47,7 +48,7 @@ export function AgreementServices({
               value={on}
               disabled={disabled || lastOne}
               onValueChange={(v) => set(t.key, v)}
-              trackColor={{ false: colors.border, true: colors.indigoMist }}
+              trackColor={{ false: colors.border, true: colors.indigoTile }}
               thumbColor={on ? colors.indigo : colors.white}
               accessibilityLabel={`${t.title} in the agreement: ${on ? 'yes' : 'no'}`}
             />
@@ -61,7 +62,7 @@ export function AgreementServices({
 const styles = StyleSheet.create({
   card: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: spacing.sm + 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingVertical: spacing.sm + 4 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   icon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, gap: 2, minWidth: 0 },
   title: { ...typography.bodyStrong, fontSize: 15.5, fontWeight: '800', color: colors.ink },

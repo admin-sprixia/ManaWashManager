@@ -7,7 +7,6 @@ import {
   TextField,
   colors,
   showAlert,
-  radius,
   spacing,
   typography,
 } from '@mana/ui';
@@ -353,25 +352,8 @@ function DiscountSheet({
 }
 
 const styles = StyleSheet.create({
-  note: { ...typography.body, color: colors.slateDeep, fontSize: 13.5, lineHeight: 19, paddingHorizontal: spacing.md },
-  error: { ...typography.label, color: colors.danger },
   hint: { ...typography.caption, color: colors.slate, letterSpacing: 0, lineHeight: 17 },
-
-  ownNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm + 4,
-    borderRadius: radius.lg,
-    backgroundColor: colors.amberPale,
-    borderWidth: 1,
-    borderColor: colors.amberLight,
-  },
-  ownCopy: { flex: 1, gap: 2, minWidth: 0 },
-  ownTitle: { ...typography.bodyStrong, fontSize: 14, fontWeight: '800', color: colors.amberDeep },
-  ownBody: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0 },
-  ownAction: { ...typography.label, fontSize: 13.5, fontWeight: '800', color: colors.amberDeep },
-
+  error: { ...typography.label, color: colors.danger },
   ladder: { gap: spacing.sm },
   ladderRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   ladderLabelCol: { width: 118, gap: 1 },

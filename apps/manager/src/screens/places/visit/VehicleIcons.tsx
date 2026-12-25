@@ -1,5 +1,6 @@
 import React from 'react';
 import Svg, { Path } from 'react-native-svg';
+import { colors } from '@mana/ui';
 
 /** Material Design "directions_car" (Apache 2.0) — the standard car glyph people recognise. */
 export function CarIcon({ size = 28, color = '#0369A1' }: { size?: number; color?: string }) {
@@ -14,7 +15,7 @@ export function CarIcon({ size = 28, color = '#0369A1' }: { size?: number; color
 }
 
 /** Material Design "two_wheeler" (Apache 2.0) — a motorbike / scooter. */
-export function BikeIcon({ size = 28, color = '#6D28D9' }: { size?: number; color?: string }) {
+export function BikeIcon({ size = 28, color = colors.indigoTile }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path

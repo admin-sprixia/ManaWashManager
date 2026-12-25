@@ -14,7 +14,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import LinearGradient from 'react-native-linear-gradient';
 import {
   ScreenContainer,
-  ScreenHeader,
   Avatar,
   showToast,
   IconCheck,
@@ -29,6 +28,8 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
+import { PageHeader } from '../components/page/PageHeader';
 import { PlateBadge } from '../components/newWash/Highlight';
 import { Band, BandRow, ScreenHero, SectionTitle, TipBand } from '../components/ScreenChrome';
 import { api, apiErrorMessage } from '../api/client';
@@ -258,10 +259,8 @@ export function RemindersScreen({ navigation }: RemindersScreenProps) {
     data && data.due.length === 0 && data.comeback.length === 0 && active.length === 0;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Reminders" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Reminders" onBack={() => navigation.goBack()} />
 
       {!data ? (
         <View style={styles.center}>
@@ -299,7 +298,6 @@ export function RemindersScreen({ navigation }: RemindersScreenProps) {
                   : 'Nobody to chase today'
             }
             meta={`Cars show up ${data.rules.dueDays} days after their last wash, and as a win-back after ${data.rules.comebackDays} days.`}
-            alert={data.actionable > 0}
             chips={[
               { label: 'Due', value: data.due.length },
               { label: 'Win back', value: data.comeback.length },
@@ -724,7 +722,6 @@ function CouponLine({ coupon, last, used }: { coupon: CouponRow; last: boolean; 
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   scroll: { paddingBottom: spacing.xxl, gap: spacing.sm },
   center: {
     flex: 1,
@@ -750,12 +747,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: spacing.sm,
   },
-  emptyTitle: { ...typography.heading, color: colors.waterInk },
-  emptyBody: { ...typography.body, color: colors.slateDeep, textAlign: 'center', fontSize: 14 },
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
   retryBtn: {
     marginTop: spacing.sm,
-    backgroundColor: colors.water,
-    borderRadius: radius.pill,
+    backgroundColor: '#1F2C82',
+    borderRadius: 13,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
@@ -776,7 +773,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.waterPale,
     alignItems: 'center',
   },
-  daysPillAmber: { backgroundColor: '#FEF3C7' },
+  daysPillAmber: { backgroundColor: colors.amberPale },
   daysValue: { ...typography.heading, color: colors.waterDeep, fontSize: 18, lineHeight: 22 },
   daysValueAmber: { color: colors.amberDeep },
   daysLabel: { ...typography.caption, color: colors.waterDeep, fontSize: 10 },
@@ -831,7 +828,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     backgroundColor: '#25D366',
   },
   whatsText: { ...typography.label, color: colors.white },

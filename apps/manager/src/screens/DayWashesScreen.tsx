@@ -1,47 +1,50 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  SectionList,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { paymentSplit } from '@mana/domain';
 import {
   IconCalendar,
-  IconCash,
   IconChevronLeft,
-  IconChevronRight,
   IconReceipt,
-  IconSparkle,
-  IconUpi,
   ScreenContainer,
-  brandGradients,
   colors,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useAuth } from '../api/auth';
+import { NightArt } from '../components/art/NightArt';
 import { CalendarSheet } from '../components/CalendarSheet';
-import { JobRow } from '../components/board/JobRow';
+import { BoardEmpty } from '../components/board/BoardEmpty';
+import { BoardStatusStrip } from '../components/board/BoardHeader';
 import { BoardSectionHeader } from '../components/board/BoardSectionHeader';
+import { JobRow } from '../components/board/JobRow';
+import { WeekStrip, mondayOf, shiftDay } from '../components/board/WeekStrip';
+import { PaySplit, ReportCard, ReportLine } from '../components/reports/reportParts';
 import type { BoardJob } from '../offline/types';
 import { formatDay, formatRupees, istDate } from '../utils/format';
+import type { TrendPoint, TrendUnit } from '../utils/reportTrend';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DayWashes'>;
 
 const IST_OFFSET_MS = 330 * 60_000;
-const DAY_MS = 86_400_000;
+/** Quiet text on the night sky. */
+const SOFT = '#B4C2FF';
 
 /** The IST shop day (YYYY-MM-DD) a timestamp falls on. */
 function dayOf(iso: string): string {
   return new Date(new Date(iso).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-function shift(date: string, days: number): string {
-  return new Date(new Date(`${date}T12:00:00Z`).getTime() + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** "Sunday, 8 November" for the hero. */
@@ -61,9 +64,9 @@ interface Section {
 }
 
 /**
- * The owner looks back at one day from the home screen: yesterday by default, any date from the
- * calendar. What was collected and how (cash in the box, UPI to the bank), then every wash started
- * or paid that day: still open, paid, and voided.
+ * The owner looks back at one day from the home screen: yesterday by default, another from the week
+ * across the top or the calendar. What came in and how, then every wash started or paid that day:
+ * still open, paid, and voided.
  */
 export function DayWashesScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
@@ -74,15 +77,25 @@ export function DayWashesScreen({ navigation, route }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  /** Scrolled off the top, so the clock needs its own dark strip. */
+  const [scrolled, setScrolled] = useState(false);
+  /** Money by day, for the bars in the week; days already seen stay. */
+  const [money, setMoney] = useState<Record<string, number>>({});
+  const min = istDate(730);
+  const monday = mondayOf(date);
+  /** The latest day asked for, so a slow answer for another never lands on this one. */
+  const latest = useRef(0);
 
   const load = useCallback(async (day: string) => {
+    const mine = ++latest.current;
     setError(null);
     try {
       const res = await api.jobs.day.$get({ query: { date: day } });
       if (!res.ok) throw new Error(await apiErrorMessage(res, 'Couldn’t load that day.'));
       const body = (await res.json()) as unknown as { date: string; jobs: BoardJob[] };
-      setJobs(body.jobs);
+      if (mine === latest.current) setJobs(body.jobs);
     } catch (e) {
+      if (mine !== latest.current) return;
       setJobs((j) => j ?? []);
       setError(
         e instanceof NetworkError
@@ -99,9 +112,39 @@ export function DayWashesScreen({ navigation, route }: Props) {
     void load(date);
   }, [date, load]);
 
+  /** The week's bars. They only decorate, so without them (offline, an older server) the days stand alone. */
+  const loadWeek = useCallback(async (from: string) => {
+    const now = istDate();
+    const sunday = shiftDay(from, 6);
+    const to = sunday > now ? now : sunday;
+    try {
+      const res = await api.jobs.stats.$get({ query: { range: 'custom', from, to } });
+      if (!res.ok) return;
+      const body = (await res.json()) as {
+        revenue: number;
+        trend?: { unit: TrendUnit; points: TrendPoint[] };
+      };
+      const days: Record<string, number> = {};
+      if (from === to) days[from] = body.revenue;
+      else if (body.trend?.unit === 'day') {
+        for (let d = from; d <= to; d = shiftDay(d, 1)) days[d] = 0;
+        for (const p of body.trend.points) days[p.key] = p.revenue;
+      }
+      setMoney((m) => ({ ...m, ...days }));
+    } catch {
+      // No bars.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWeek(monday);
+  }, [monday, loadWeek]);
+
   const summary = useMemo(() => {
     const all = jobs ?? [];
-    const paid = all.filter((j) => j.status === 'paid' && j.completedAt && dayOf(j.completedAt) === date);
+    const paid = all.filter(
+      (j) => j.status === 'paid' && j.completedAt && dayOf(j.completedAt) === date,
+    );
     let cash = 0;
     let upi = 0;
     let other = 0;
@@ -134,151 +177,89 @@ export function DayWashesScreen({ navigation, route }: Props) {
     [summary],
   );
 
-  const onOpen = useCallback((job: BoardJob) => navigation.navigate('JobDetail', { jobId: job.id }), [navigation]);
+  const onOpen = useCallback(
+    (job: BoardJob) => navigation.navigate('JobDetail', { jobId: job.id }),
+    [navigation],
+  );
   const now = useMemo(() => new Date(), [jobs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load(date);
+    await Promise.all([load(date), loadWeek(monday)]);
     setRefreshing(false);
   };
 
-  const label = date === today ? 'Today' : date === istDate(1) ? 'Yesterday' : formatDay(date);
-  const atToday = date >= today;
-  const moneyTotal = summary.cash + summary.upi + summary.other;
+  const label = date === today ? 'Today' : date === istDate(1) ? 'Yesterday' : null;
   const loading = jobs == null;
-  const pct = (part: number) => `${Math.round((part / moneyTotal) * 100)}%`;
+  const count = summary.paid.filter((j) => !j.planSaleId).length;
 
   const header = (
     <>
-      <LinearGradient
-        colors={brandGradients.hero.colors as unknown as string[]}
-        locations={brandGradients.hero.locations as unknown as number[]}
-        start={brandGradients.hero.start}
-        end={brandGradients.hero.end}
-        style={[styles.hero, { paddingTop: insets.top + spacing.sm }]}
-      >
-        <Svg
-          style={StyleSheet.absoluteFill}
-          width="100%"
-          height="100%"
-          viewBox="0 0 390 300"
-          preserveAspectRatio="none"
-        >
-          <Defs>
-            <RadialGradient id="dayGlow" cx="85%" cy="10%" r="55%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.18" />
-              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-          <Circle cx="340" cy="30" r="160" fill="url(#dayGlow)" />
-          {[
-            [28, 60, 1.4, 0.45],
-            [120, 22, 1, 0.3],
-            [210, 120, 1.2, 0.35],
-            [360, 190, 1.1, 0.3],
-          ].map(([x, y, r, o]) => (
-            <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-          ))}
-        </Svg>
-
-        <View style={styles.topBar}>
-          <Pressable onPress={() => navigation.goBack()} hitSlop={8} style={styles.glassBtn} accessibilityLabel="Back">
-            <IconChevronLeft size={20} color={colors.white} />
-          </Pressable>
-          <Text style={styles.topTitle}>Washes by day</Text>
-          <Pressable
-            onPress={() => setCalendarOpen(true)}
-            hitSlop={8}
-            style={styles.glassBtn}
-            accessibilityLabel="Pick a date"
-          >
-            <IconCalendar size={19} color={colors.white} />
-          </Pressable>
-        </View>
-
-        <View style={styles.dayNav}>
-          <Pressable
-            onPress={() => setDate((d) => shift(d, -1))}
-            hitSlop={8}
-            style={styles.navBtn}
-            accessibilityLabel="Day before"
-          >
-            <IconChevronLeft size={20} color={colors.white} />
-          </Pressable>
-          <Pressable onPress={() => setCalendarOpen(true)} style={styles.dayPick} accessibilityRole="button">
-            <Text style={styles.dayLabel}>{label}</Text>
-            <Text style={styles.dayDate}>{longDay(date)}</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setDate((d) => shift(d, 1))}
-            disabled={atToday}
-            hitSlop={8}
-            style={[styles.navBtn, atToday && styles.navBtnOff]}
-            accessibilityLabel="Next day"
-          >
-            <IconChevronRight size={20} color={colors.white} />
-          </Pressable>
-        </View>
-
-        <View style={styles.collected}>
-          <Text style={styles.collectedLabel}>Collected</Text>
-          {loading ? (
-            <ActivityIndicator color={colors.white} style={styles.heroSpinner} />
-          ) : (
-            <Text style={styles.collectedValue} numberOfLines={1} adjustsFontSizeToFit>
-              {formatRupees(summary.collected)}
+      <View>
+        <NightArt
+          lotus={{ x: -78, foot: insets.top + 346, h: 126 }}
+          starsTo={0.5}
+          wave={{ color: colors.surface, depth: 0.7 }}
+        />
+        <View style={[styles.hero, { paddingTop: insets.top + spacing.sm }]}>
+          <View style={styles.top}>
+            <Pressable
+              onPress={() => navigation.goBack()}
+              style={({ pressed }) => [styles.square, pressed && styles.squareOn]}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <IconChevronLeft size={21} color={colors.white} />
+            </Pressable>
+            <Text style={styles.heading} accessibilityRole="header">
+              Earlier days
             </Text>
-          )}
-          <Text style={styles.collectedNote}>
-            {loading
-              ? ' '
-              : `${summary.paid.length} ${summary.paid.length === 1 ? 'wash' : 'washes'} paid${
-                  summary.open.length ? ` · ${summary.open.length} not paid yet` : ''
-                }${summary.voided.length ? ` · ${summary.voided.length} voided` : ''}`}
-          </Text>
-        </View>
-
-        {!loading && moneyTotal > 0 ? (
-          <View style={styles.mix}>
-            <View style={styles.mixBar}>
-              {summary.cash > 0 ? <View style={[styles.mixCash, { flex: summary.cash }]} /> : null}
-              {summary.upi > 0 ? <View style={[styles.mixUpi, { flex: summary.upi }]} /> : null}
-              {summary.other > 0 ? <View style={[styles.mixOther, { flex: summary.other }]} /> : null}
-            </View>
-            <View style={styles.mixLegend}>
-              <Legend color={colors.tealLight} label={`Cash ${pct(summary.cash)}`} />
-              <Legend color={colors.indigoSoft} label={`UPI ${pct(summary.upi)}`} />
-              {summary.other > 0 ? <Legend color={colors.amberLight} label={`Other ${pct(summary.other)}`} /> : null}
-            </View>
+            <Pressable
+              onPress={() => setCalendarOpen(true)}
+              style={({ pressed }) => [styles.square, pressed && styles.squareOn]}
+              accessibilityRole="button"
+              accessibilityLabel="Pick a date"
+            >
+              <IconCalendar size={20} color={colors.white} />
+            </Pressable>
           </View>
-        ) : null}
-      </LinearGradient>
+
+          <WeekStrip date={date} today={today} min={min} money={money} onPick={setDate} />
+
+          <View>
+            <Text style={styles.lead}>
+              {label ? `${label}, ${formatDay(date).replace(/^\w+,? /, '')}` : longDay(date)}
+            </Text>
+            {loading ? (
+              <View style={styles.bigSpace}>
+                <ActivityIndicator color={SOFT} />
+              </View>
+            ) : (
+              <Text
+                style={styles.big}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+              >
+                {error ? '–' : formatRupees(summary.collected)}
+              </Text>
+            )}
+            <Text style={styles.note}>
+              {loading || error ? ' ' : `${count} ${count === 1 ? 'wash' : 'washes'} paid`}
+            </Text>
+          </View>
+        </View>
+      </View>
 
       {!loading && summary.paid.length > 0 ? (
-        <View style={styles.tiles}>
-          <Tile
-            tone="teal"
-            icon={<IconCash size={18} color={colors.teal} />}
-            label="Cash"
-            value={formatRupees(summary.cash)}
-            note="in the box"
+        <ReportCard title="Cash and UPI">
+          <PaySplit cash={summary.cash} upi={summary.upi} other={summary.other} />
+          <ReportLine
+            Icon={IconReceipt}
+            label="Average for one bill"
+            value={formatRupees(Math.round(summary.average / 100) * 100)}
           />
-          <Tile
-            tone="indigo"
-            icon={<IconUpi size={18} color={colors.indigo} />}
-            label={summary.other > 0 ? 'UPI + other' : 'UPI'}
-            value={formatRupees(summary.upi + summary.other)}
-            note="to the bank"
-          />
-          <Tile
-            tone="amber"
-            icon={<IconReceipt size={18} color={colors.amberDeep} />}
-            label="Avg. bill"
-            value={formatRupees(summary.average)}
-            note="per wash"
-          />
-        </View>
+        </ReportCard>
       ) : null}
     </>
   );
@@ -290,24 +271,30 @@ export function DayWashesScreen({ navigation, route }: Props) {
         sections={loading ? [] : sections}
         keyExtractor={(j) => j.id}
         stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 8)}
         ListHeaderComponent={header}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void onRefresh()}
-            tintColor={colors.white}
-            colors={[colors.water]}
+            tintColor={colors.indigo}
+            colors={[colors.indigo]}
             progressViewOffset={insets.top}
           />
         }
         renderSectionHeader={({ section }) => (
-          <BoardSectionHeader title={section.title} count={section.data.length} tone={section.tone} />
+          <BoardSectionHeader
+            title={section.title}
+            count={section.data.length}
+            tone={section.tone}
+          />
         )}
-        renderItem={({ item, index }) => (
+        renderItem={({ item }) => (
           <JobRow
             job={item}
             busy={false}
-            first={index === 0}
             onOpen={onOpen}
             onAction={onOpen}
             viewerRole={user?.role ?? 'staff'}
@@ -318,31 +305,31 @@ export function DayWashesScreen({ navigation, route }: Props) {
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           loading ? null : (
-            <View style={styles.empty}>
-              <View style={[styles.emptyIcon, error ? styles.emptyIconError : null]}>
-                <IconSparkle size={30} color={error ? colors.danger : colors.indigo} />
-              </View>
-              <Text style={styles.emptyTitle}>{error ? 'Couldn’t load this day' : 'No washes this day'}</Text>
-              <Text style={styles.emptyBody}>
-                {error ??
-                  (date === today ? 'Washes show here as they’re entered.' : 'Pick another day with ‹ › or the calendar.')}
-              </Text>
+            <BoardEmpty
+              title={error ? 'Couldn’t load this day' : 'No washes this day'}
+              body={error ?? (date === today ? 'New washes show here.' : 'Tap another day above.')}
+            >
               {error ? (
-                <Pressable onPress={() => void onRefresh()} style={styles.retry} accessibilityRole="button">
+                <Pressable
+                  onPress={() => void onRefresh()}
+                  style={styles.retry}
+                  accessibilityRole="button"
+                >
                   <Text style={styles.retryText}>Try again</Text>
                 </Pressable>
               ) : null}
-            </View>
+            </BoardEmpty>
           )
         }
       />
+      <BoardStatusStrip visible={scrolled} />
 
       <CalendarSheet
         visible={calendarOpen}
         mode="plain"
         value={date}
         max={today}
-        min={istDate(730)}
+        min={min}
         title="Pick a day"
         subtitle="See every wash started or paid that day."
         onClose={() => setCalendarOpen(false)}
@@ -355,142 +342,45 @@ export function DayWashesScreen({ navigation, route }: Props) {
   );
 }
 
-function Legend({ color, label }: { color: string; label: string }) {
-  return (
-    <View style={styles.legendItem}>
-      <View style={[styles.legendDot, { backgroundColor: color }]} />
-      <Text style={styles.legendText}>{label}</Text>
-    </View>
-  );
-}
-
-const TILE_TONES = {
-  teal: { bg: colors.tealPale, fg: colors.tealDeep },
-  indigo: { bg: colors.indigoPale, fg: colors.indigo },
-  amber: { bg: colors.amberPale, fg: colors.amberDeep },
-} as const;
-
-function Tile({
-  tone,
-  icon,
-  label,
-  value,
-  note,
-}: {
-  tone: keyof typeof TILE_TONES;
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  note: string;
-}) {
-  const t = TILE_TONES[tone];
-  return (
-    <View style={[styles.tile, { backgroundColor: t.bg }]}>
-      <View style={styles.tileTop}>
-        <View style={styles.tileIcon}>{icon}</View>
-        <Text style={[styles.tileLabel, { color: t.fg }]}>{label}</Text>
-      </View>
-      <Text style={[styles.tileValue, { color: t.fg }]} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      <Text style={[styles.tileNote, { color: t.fg }]}>{note}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   list: { flex: 1, backgroundColor: colors.surface },
   listContent: { paddingBottom: spacing.xxl },
-  hero: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.lg,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    overflow: 'hidden',
-  },
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  glassBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  topTitle: { ...typography.heading, color: colors.white, flex: 1 },
-  dayNav: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.lg, gap: spacing.sm },
-  navBtn: {
+  hero: { paddingHorizontal: spacing.md + 4, paddingBottom: 66, gap: spacing.md },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  square: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.12)',
-  },
-  navBtnOff: { opacity: 0.3 },
-  dayPick: { flex: 1, alignItems: 'center' },
-  dayLabel: { ...typography.title, color: colors.white },
-  dayDate: { ...typography.label, color: 'rgba(255,255,255,0.72)', textTransform: 'none', marginTop: 2 },
-  collected: { alignItems: 'center', marginTop: spacing.lg },
-  collectedLabel: {
-    ...typography.caption,
-    color: 'rgba(255,255,255,0.7)',
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
-  },
-  collectedValue: { ...typography.display, color: colors.white, fontSize: 46, marginTop: 2 },
-  heroSpinner: { marginVertical: spacing.md },
-  collectedNote: { ...typography.label, color: 'rgba(255,255,255,0.78)', textTransform: 'none' },
-  mix: { marginTop: spacing.lg },
-  mixBar: {
-    flexDirection: 'row',
-    height: 10,
-    borderRadius: 5,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    gap: 2,
-  },
-  mixCash: { backgroundColor: colors.tealLight },
-  mixUpi: { backgroundColor: colors.indigoSoft },
-  mixOther: { backgroundColor: colors.amberLight },
-  mixLegend: { flexDirection: 'row', justifyContent: 'center', gap: spacing.lg, marginTop: spacing.sm },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  legendDot: { width: 9, height: 9, borderRadius: 5 },
-  legendText: { ...typography.caption, color: 'rgba(255,255,255,0.85)' },
-  tiles: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.md },
-  tile: { flex: 1, borderRadius: 18, padding: spacing.md, ...shadow('sm') },
-  tileTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  tileIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.white,
-  },
-  tileLabel: { ...typography.label, textTransform: 'none' },
-  tileValue: { ...typography.heading, fontSize: 22, marginTop: spacing.sm },
-  tileNote: { ...typography.caption, opacity: 0.75 },
-  empty: { alignItems: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.xxl, gap: spacing.sm },
-  emptyIcon: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.indigoPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyIconError: { backgroundColor: colors.dangerPale },
-  emptyTitle: { ...typography.heading, color: colors.ink },
-  emptyBody: { ...typography.body, color: colors.slateDeep, textAlign: 'center' },
-  retry: {
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
     borderRadius: 999,
-    backgroundColor: colors.indigo,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(155,174,245,0.16)',
   },
-  retryText: { ...typography.bodyStrong, color: colors.white },
+  squareOn: { backgroundColor: 'rgba(155,174,245,0.36)' },
+  heading: {
+    ...typography.heading,
+    flex: 1,
+    fontSize: 21,
+    letterSpacing: -0.3,
+    color: colors.white,
+  },
+  lead: { ...typography.body, fontSize: 15, color: SOFT },
+  big: {
+    fontSize: 46,
+    lineHeight: 56,
+    fontWeight: '800',
+    letterSpacing: -1.4,
+    color: colors.white,
+  },
+  bigSpace: { height: 56, alignItems: 'flex-start', justifyContent: 'center' },
+  note: { ...typography.body, fontSize: 15, color: SOFT },
+  retry: {
+    marginTop: spacing.md,
+    height: 46,
+    paddingHorizontal: 22,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.indigoPale,
+  },
+  retryText: { ...typography.bodyStrong, fontSize: 15, color: colors.indigo },
 });

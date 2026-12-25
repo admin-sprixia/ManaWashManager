@@ -1,6 +1,9 @@
 import { couponRepo, createPlatformDb, createShopDb, reminderRepo } from '@mana/db';
 import {
   addDays,
+  cardLabel,
+  creditUseBy,
+  parseCardTerms,
   COMEBACK_DAYS,
   COUPON_VALID_DAYS,
   daysBetween,
@@ -26,13 +29,18 @@ import { graphSend, logOutgoing, waId, whatsappConfigured } from './whatsapp';
  *   - a "time for a wash" reminder REMINDER_DUE_DAYS after a vehicle's last visit,
  *   - a comeback offer (a fresh coupon) after COMEBACK_DAYS,
  *   - a referral reward when a friend's first wash was paid,
- *   - a heads-up three days before a wash plan ends with washes left.
+ *   - a heads-up three days before a wash plan ends with washes left,
+ *   - the same for a membership card, a month and a week before, and before its credit runs out.
  * Offers honour STOP; one message per customer a morning; nothing on the branch's day off; and at
  * most MAX_PER_RUN in all (WhatsApp limits how many conversations a business may start a day).
  */
 
 const MAX_PER_RUN = 120;
 const PLAN_NOTICE_DAYS = 3;
+/** A membership card runs for months, so its holder hears a month before, and again in its last week. */
+const CARD_NOTICE_DAYS = 30;
+const CARD_LAST_NOTICE_DAYS = 7;
+const CREDIT_NOTICE_DAYS = 15;
 const MOBILE = /^[6-9]\d{9}$/;
 
 interface D1Statement {
@@ -195,7 +203,7 @@ export async function runFollowUps(env: Env, now = new Date(), opts: { onlyPhone
                 c.name AS customerName, c.phone, v.registration_number AS reg, v.make, v.model
          FROM shop_plan_orders o JOIN customers c ON c.id = o.customer_id JOIN vehicles v ON v.id = o.vehicle_id
          WHERE o.shop_id = ?1 AND o.status = 'active' AND o.washes_used < o.washes_total
-           AND o.ends_on >= ?2 AND o.ends_on <= ?3
+           AND o.card_tier IS NULL AND o.ends_on >= ?2 AND o.ends_on <= ?3
            AND NOT EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.purpose = 'plan_ending:' || o.id AND m.status != 'failed')
          LIMIT 50`,
       )
@@ -215,6 +223,58 @@ export async function runFollowUps(env: Env, now = new Date(), opts: { onlyPhone
         washesLeft: p.washesLeft,
         hours,
       }, `plan_ending:${p.id}`);
+    }
+
+    // ─── Membership cards ending (a month before, and in the last week) ──────
+    const day = (n: number) => addDays(now, n).toISOString().slice(0, 10);
+    const cards = await d1(env)
+      .prepare(
+        `SELECT o.id, o.title, o.ends_on AS endsOn, o.washes_total - o.washes_used AS washesLeft, c.name AS customerName, c.phone, m.number
+         FROM shop_plan_orders o JOIN customers c ON c.id = o.customer_id
+           JOIN member_cards m ON m.shop_id = o.shop_id AND m.order_id = o.id AND m.status = 'active'
+         WHERE o.shop_id = ?1 AND o.card_tier IS NOT NULL AND o.status = 'active' AND o.washes_used < o.washes_total AND o.ends_on >= ?2 AND o.ends_on <= ?3
+           AND NOT EXISTS (SELECT 1 FROM whatsapp_messages w WHERE w.status != 'failed'
+             AND w.purpose = 'card_ending:' || o.id || CASE WHEN o.ends_on <= ?4 THEN ':week' ELSE ':month' END)
+         LIMIT 50`,
+      )
+      .bind(shop.id, today, day(CARD_NOTICE_DAYS), day(CARD_LAST_NOTICE_DAYS))
+      .all<{ id: string; title: string; endsOn: string; washesLeft: number; customerName: string | null; phone: string | null; number: number }>();
+    for (const c of cards.results) {
+      if (!c.phone) continue;
+      await send(c.phone, shop.id, {
+        ...base,
+        kind: 'plan_ending',
+        customerName: c.customerName,
+        plan: `${c.title} card`,
+        vehicle: cardLabel(c.number),
+        registrationNumber: '',
+        endsOn: washMessageDate(new Date(`${c.endsOn}T12:00:00+05:30`)).split(',')[0]!,
+        washesLeft: c.washesLeft,
+        hours,
+      }, `card_ending:${c.id}:${c.endsOn <= day(CARD_LAST_NOTICE_DAYS) ? 'week' : 'month'}`);
+    }
+
+    // ─── Card credit about to end ─────────────────────────────────────────────
+    const saved = await d1(env)
+      .prepare(
+        `SELECT o.id, o.ends_on AS endsOn, o.card_terms AS terms, SUM(k.amount - k.spent) AS credit, c.name AS customerName, c.phone
+         FROM card_credits k JOIN shop_plan_orders o ON o.shop_id = k.shop_id AND o.id = k.order_id JOIN customers c ON c.id = o.customer_id
+         WHERE k.shop_id = ?1 AND k.amount > k.spent AND o.status != 'void' AND o.ends_on < ?2
+           AND NOT EXISTS (SELECT 1 FROM whatsapp_messages w WHERE w.purpose = 'credit_ending:' || o.id AND w.status != 'failed')
+         GROUP BY o.id LIMIT 100`,
+      )
+      .bind(shop.id, today)
+      .all<{ id: string; endsOn: string; terms: string | null; credit: number; customerName: string | null; phone: string | null }>();
+    for (const s of saved.results) {
+      const useBy = creditUseBy(s.endsOn, parseCardTerms(s.terms).creditMonths);
+      if (!s.phone || useBy < today || useBy > day(CREDIT_NOTICE_DAYS)) continue;
+      await send(s.phone, shop.id, {
+        ...base,
+        kind: 'credit_ending',
+        customerName: s.customerName,
+        credit: s.credit,
+        endsOn: washMessageDate(new Date(`${useBy}T12:00:00+05:30`)).split(',')[0]!,
+      }, `credit_ending:${s.id}`);
     }
 
     // ─── "Time for a wash" and comeback offers ────────────────────────────────

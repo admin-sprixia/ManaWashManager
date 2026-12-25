@@ -9,7 +9,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -22,28 +21,31 @@ import {
   BottomSheet,
   Button,
   ScreenContainer,
-  ScreenHeader,
   showToast,
   IconAlert,
   IconBox,
+  IconClose,
   IconCloudOff,
-  IconTag,
+  IconSearch,
   IconTrash,
   colors,
-  radius,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
+import { PageHeader } from '../components/page/PageHeader';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useAuth } from '../api/auth';
 import { useSync } from '../offline/SyncProvider';
 import { useShop, type StockItemView } from '../offline/ShopProvider';
-import { newId } from '../utils/id';
-import { ProductRow, useProductCart } from '../components/ProductPicker';
+import { SellSheet } from '../components/products/SellSheet';
+import { useProductCart } from '../components/ProductPicker';
+import { ProductArt } from '../components/products/ProductArt';
+import { ProductCard } from '../components/products/ProductCard';
 import { formatDateTime, formatRupees, parseRupees } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Products'>;
 
@@ -55,10 +57,8 @@ const RANGES: { key: Range; label: string }[] = [
   { key: 'month', label: 'This month' },
 ];
 
-const PURPLE = '#7C3AED';
-const PURPLE_DEEP = '#5B21B6';
-const PURPLE_PALE = '#F3EEFF';
-const HERO = ['#7C3AED', '#5B21B6', '#2E1065'];
+const PURPLE = colors.indigoTile;
+const PURPLE_PALE = colors.indigoPale;
 
 interface SaleLine {
   id: string;
@@ -118,6 +118,8 @@ export function ProductsScreen({ navigation }: Props) {
   const { isOwner } = useAuth();
   const { online, shopItems, version } = useSync();
   const { refreshStock } = useShop();
+  const [tab, setTab] = useState<'sell' | 'sales'>('sell');
+  const [query, setQuery] = useState('');
   const [range, setRange] = useState<Range>('today');
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
@@ -195,23 +197,26 @@ export function ProductsScreen({ navigation }: Props) {
   const sales = [...pendingSales.filter((s) => !serverIds.has(s.id)), ...(report?.sales ?? [])];
 
   const summary = report?.summary;
-  const heroValue = isOwner ? formatRupees(summary?.total ?? 0) : plural(summary?.count ?? 0, 'sale');
-  const heroMeta = !summary
-    ? 'Fuel additives, chain care, fresheners, cloths…'
-    : isOwner
-      ? summary.profit != null && summary.count > 0
-        ? `Profit ${formatRupees(summary.profit)}${summary.uncostedRevenue ? ` · ${formatRupees(summary.uncostedRevenue)} has no cost set` : ''}`
-        : `${plural(summary.pieces, 'piece')} sold`
-      : `${plural(summary.pieces, 'piece')} sold today`;
+  const showing = isOwner ? range : 'today';
+  const found = query.trim().toLowerCase();
+  const shown = found ? products.filter((p) => p.name.toLowerCase().includes(found)) : products;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Sell products" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Sell products" onBack={() => navigation.goBack()} foot>
+        <Tabs
+          night
+          items={[
+            { key: 'sell', label: 'Sell' },
+            { key: 'sales', label: 'Sales' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </PageHeader>
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, cartPieces > 0 && styles.scrollWithBar]}
+        contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
@@ -225,201 +230,189 @@ export function ProductsScreen({ navigation }: Props) {
           />
         }
       >
-        <LinearGradient colors={HERO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, shadow('md')]}>
-          <Text style={styles.heroEyebrow}>
-            Product sales · {isOwner ? (RANGES.find((r) => r.key === range)?.label ?? 'Today') : 'Today'}
-          </Text>
-          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-            {heroValue}
-          </Text>
-          <Text style={styles.heroMeta}>{heroMeta}</Text>
-          {isOwner && summary ? (
-            <View style={styles.heroChips}>
-              {[
-                { label: 'Cash', value: formatRupees(summary.cash) },
-                { label: 'UPI', value: formatRupees(summary.upi) },
-                { label: 'Sales', value: String(summary.count) },
-              ].map((c) => (
-                <View key={c.label} style={styles.heroChip}>
-                  <Text style={styles.heroChipLabel}>{c.label}</Text>
-                  <Text style={styles.heroChipValue} numberOfLines={1} adjustsFontSizeToFit>
-                    {c.value}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
-          <Text style={styles.heroFoot}>Kept apart from wash money · cash counts in the drawer</Text>
-        </LinearGradient>
-
         {!online ? (
           <View style={styles.notice}>
-            <IconCloudOff size={15} color={colors.amberDeep} />
-            <Text style={styles.noticeText}>Offline — sales save on this phone and sync later.</Text>
+            <IconCloudOff size={17} color={colors.amberDeep} />
+            <Text style={styles.noticeText}>Offline. Sales save on this phone and go later.</Text>
           </View>
         ) : null}
 
-        <Text style={styles.sectionTitle}>Sell</Text>
-        {products.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <View style={styles.emptyIcon}>
-              <IconTag size={26} color={PURPLE} />
+        {tab === 'sell' ? (
+          products.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <ProductArt name="box" size={84} />
+              <Text style={styles.emptyTitle}>No products yet</Text>
+              <Text style={styles.emptyBody}>
+                {isOwner ? 'In Inventory, edit an item and switch on “Sell to customers”.' : 'The owner adds them in Inventory.'}
+              </Text>
+              {isOwner ? <Button label="Open Inventory" variant="secondary" onPress={() => navigation.navigate('Inventory')} /> : null}
             </View>
-            <Text style={styles.emptyTitle}>No products for sale yet</Text>
-            <Text style={styles.emptyBody}>
-              {isOwner
-                ? 'In Inventory, open an item counted in pieces, tap Edit and switch on “Sell to customers”.'
-                : 'The owner marks the products the shop sells in Inventory.'}
-            </Text>
-            {isOwner ? (
-              <Button label="Open Inventory" variant="secondary" onPress={() => navigation.navigate('Inventory')} />
-            ) : null}
-          </View>
-        ) : (
-          <View style={styles.band}>
-            {products.map((item, i) => (
-              <ProductRow
-                key={item.id}
-                item={item}
-                quantity={cart[item.id] ?? 0}
-                onQty={(q) => setQty(item, q)}
-                isOwner={isOwner}
-                onSetPrice={() => setPricing(item)}
-                last={i === products.length - 1}
-              />
-            ))}
-          </View>
-        )}
-
-        {isOwner && products.some((p) => p.salePrice == null) ? (
-          <Pressable
-            onPress={() => navigation.navigate('Inventory')}
-            style={({ pressed }) => [styles.tipCard, pressed && styles.pressed]}
-          >
-            <IconAlert size={16} color={colors.amberDeep} />
-            <Text style={styles.tipText}>
-              {plural(products.filter((p) => p.salePrice == null).length, 'product')} without a price can’t be sold. Set prices
-              in Inventory → the item → Edit.
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <View style={styles.salesHead}>
-          <Text style={styles.sectionTitle}>Sales</Text>
-          {isOwner ? (
-            <View style={styles.rangeRow}>
-              {RANGES.map((r) => {
-                const on = r.key === range;
-                return (
-                  <Pressable
-                    key={r.key}
-                    onPress={() => {
-                      setRange(r.key);
-                      setLoading(true);
-                    }}
-                    style={[styles.rangeChip, on && styles.rangeChipOn]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.rangeText, on && styles.rangeTextOn]}>{r.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-
-        {isOwner && report && report.byItem.length > 0 ? (
-          <View style={styles.band}>
-            {report.byItem.map((b, i) => (
-              <View key={b.itemId} style={[styles.byRow, i < report.byItem.length - 1 && styles.rowDivider]}>
-                <View style={styles.flex}>
-                  <Text style={styles.byName} numberOfLines={1}>
-                    {b.name}
-                  </Text>
-                  <Text style={styles.byMeta}>
-                    {plural(b.quantity, 'piece')}
-                    {b.profit != null && b.revenue > (b.uncostedRevenue ?? 0)
-                      ? ` · profit ${formatRupees(b.profit)}`
-                      : b.uncostedRevenue
-                        ? ' · no cost set'
-                        : ''}
-                  </Text>
+          ) : (
+            <>
+              {products.length > 6 ? (
+                <View style={styles.search}>
+                  <IconSearch size={19} color={PURPLE} />
+                  <TextInput
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder="Find a product"
+                    placeholderTextColor={colors.slate}
+                    style={styles.searchText}
+                    autoCorrect={false}
+                    accessibilityLabel="Find a product"
+                  />
+                  {query ? (
+                    <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear">
+                      <IconClose size={16} color={colors.slateDeep} />
+                    </Pressable>
+                  ) : null}
                 </View>
-                <Text style={styles.byAmount}>{formatRupees(b.revenue)}</Text>
+              ) : null}
+              <View style={styles.grid}>
+                {shown.map((item) => (
+                  <ProductCard
+                    key={item.id}
+                    item={item}
+                    quantity={cart[item.id] ?? 0}
+                    onQty={(q) => setQty(item, q)}
+                    onSetPrice={isOwner ? () => setPricing(item) : undefined}
+                  />
+                ))}
               </View>
-            ))}
-          </View>
-        ) : null}
-
-        {error ? (
-          <View style={styles.notice}>
-            <IconAlert size={15} color={colors.amberDeep} />
-            <Text style={styles.noticeText}>{error}</Text>
-          </View>
-        ) : null}
-
-        {loading && !report ? (
-          <ActivityIndicator style={styles.loader} color={PURPLE} />
-        ) : sales.length === 0 ? (
-          <Text style={styles.emptyLine}>No product sales {isOwner && range !== 'today' ? 'in this period' : 'today'} yet.</Text>
+              {!shown.length ? <Text style={styles.emptyLine}>No product found</Text> : null}
+            </>
+          )
         ) : (
-          <View style={styles.band}>
-            {sales.map((s, i) => (
-              <Pressable
-                key={s.id}
-                onPress={() => setViewing(s)}
-                android_ripple={{ color: PURPLE_PALE }}
-                style={({ pressed }) => [styles.saleRow, i < sales.length - 1 && styles.rowDivider, pressed && styles.pressed]}
-                accessibilityRole="button"
-              >
-                <View style={styles.flex}>
-                  <Text style={[styles.saleItems, s.voided && styles.strike]} numberOfLines={2}>
-                    {s.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ')}
-                  </Text>
-                  <Text style={styles.saleMeta} numberOfLines={1}>
-                    {s.pending ? 'Not synced · ' : ''}
-                    {s.voided ? 'Voided · ' : ''}
-                    {s.soldBy.name} · {formatDateTime(s.at)}
-                  </Text>
-                </View>
-                <View style={styles.alignEnd}>
-                  <Text style={[styles.saleTotal, s.voided && styles.strike]}>{formatRupees(s.total)}</Text>
-                  <View style={[styles.methodPill, s.voided && styles.methodPillVoid]}>
-                    <Text style={[styles.methodText, s.voided && { color: colors.danger }]}>
-                      {s.voided ? 'Void' : PRODUCT_PAYMENT_LABEL[s.paymentMethod]}
-                    </Text>
+          <>
+            {isOwner ? (
+              <Tabs
+                inset
+                items={RANGES}
+                value={range}
+                onChange={(next) => {
+                  if (next === range) return;
+                  setRange(next);
+                  setReport(null);
+                  setLoading(true);
+                }}
+              />
+            ) : null}
+
+            {error ? (
+              <View style={styles.notice}>
+                <IconAlert size={17} color={colors.amberDeep} />
+                <Text style={styles.noticeText}>{error}</Text>
+              </View>
+            ) : null}
+            {loading && !report ? <ActivityIndicator style={styles.loader} color={PURPLE} /> : null}
+
+            {summary ? (
+              <View style={styles.money}>
+                <Text style={styles.moneyLabel}>{showing === 'today' ? 'Sold today' : showing === 'week' ? 'Sold in 7 days' : 'Sold this month'}</Text>
+                <Text style={styles.moneyBig} numberOfLines={1} adjustsFontSizeToFit>
+                  {isOwner ? formatRupees(summary.total) : plural(summary.pieces, 'piece')}
+                </Text>
+                {isOwner && summary.count > 0 ? (
+                  <View style={styles.split}>
+                    <Fact label="Cash" value={formatRupees(summary.cash)} />
+                    <Fact label="UPI" value={formatRupees(summary.upi)} />
+                    <Fact label="Pieces" value={String(summary.pieces)} />
+                    {summary.profit != null ? <Fact label="Profit" value={formatRupees(summary.profit)} good /> : null}
                   </View>
+                ) : null}
+                {isOwner && summary.uncostedRevenue ? (
+                  <Text style={styles.moneyNote}>{formatRupees(summary.uncostedRevenue)} is from products with no cost set.</Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {isOwner && report && report.byItem.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>What sold</Text>
+                <View style={styles.band}>
+                  {report.byItem.map((b, i) => (
+                    <View key={b.itemId} style={[look.row, i > 0 && look.dividerTop]}>
+                      <View style={styles.thumb}>
+                        <ProductArt name={b.name} size={38} />
+                      </View>
+                      <View style={styles.flex}>
+                        <Text style={look.rowTitle} numberOfLines={1}>
+                          {b.name}
+                        </Text>
+                        <Text style={look.rowMeta}>
+                          {plural(b.quantity, 'piece')}
+                          {b.profit != null && b.revenue > (b.uncostedRevenue ?? 0)
+                            ? ` · profit ${formatRupees(b.profit)}`
+                            : b.uncostedRevenue
+                              ? ' · no cost set'
+                              : ''}
+                        </Text>
+                      </View>
+                      <Text style={styles.saleTotal}>{formatRupees(b.revenue)}</Text>
+                    </View>
+                  ))}
                 </View>
-              </Pressable>
-            ))}
-          </View>
+              </>
+            ) : null}
+
+            {sales.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>Bills</Text>
+                <View style={styles.band}>
+                  {sales.map((s, i) => (
+                    <Pressable
+                      key={s.id}
+                      onPress={() => setViewing(s)}
+                      android_ripple={{ color: PURPLE_PALE }}
+                      style={[look.row, i > 0 && look.dividerTop]}
+                      accessibilityRole="button"
+                    >
+                      <View style={styles.flex}>
+                        <Text style={[look.rowTitle, s.voided && styles.strike]} numberOfLines={2}>
+                          {s.lines.map((l) => (l.quantity > 1 ? `${l.quantity} × ${l.name}` : l.name)).join(', ')}
+                        </Text>
+                        <Text style={look.rowMeta} numberOfLines={1}>
+                          {s.pending ? 'Not sent yet · ' : ''}
+                          {s.soldBy.name} · {formatDateTime(s.at)}
+                        </Text>
+                      </View>
+                      <View style={styles.alignEnd}>
+                        <Text style={[styles.saleTotal, s.voided && styles.strike]}>{formatRupees(s.total)}</Text>
+                        <Text style={[look.rowMeta, s.voided && styles.voidWord]}>{s.voided ? 'Voided' : PRODUCT_PAYMENT_LABEL[s.paymentMethod]}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : !loading && !error ? (
+              <Text style={styles.emptyLine}>Nothing sold {showing === 'today' ? 'today' : 'in this time'} yet</Text>
+            ) : null}
+            {summary && summary.voided > 0 && isOwner ? (
+              <Text style={styles.emptyLine}>{plural(summary.voided, 'voided bill')} not counted</Text>
+            ) : null}
+          </>
         )}
-        {summary && summary.voided > 0 && isOwner ? (
-          <Text style={styles.emptyLine}>{plural(summary.voided, 'voided sale')} not counted.</Text>
-        ) : null}
       </ScrollView>
 
-      {cartPieces > 0 ? (
-        <View style={[styles.cartBar, shadow('lg')]}>
+      {tab === 'sell' && cartPieces > 0 ? (
+        <View style={[look.footer, styles.cart]}>
           <View style={styles.flex}>
-            <Text style={styles.cartCount}>{plural(cartPieces, 'piece')}</Text>
-            <Text style={styles.cartTotal}>{formatRupees(cartTotal)}</Text>
+            <Text style={styles.cartTotal} numberOfLines={1} adjustsFontSizeToFit>
+              {formatRupees(cartTotal)}
+            </Text>
+            <Pressable onPress={clearCart} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear the bill">
+              <Text style={styles.cartCount}>
+                {plural(cartPieces, 'piece')} · <Text style={styles.clear}>Clear</Text>
+              </Text>
+            </Pressable>
           </View>
-          <Pressable onPress={clearCart} hitSlop={8} style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}>
-            <Text style={styles.clearText}>Clear</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setCheckout(true)}
-            style={({ pressed }) => [styles.checkoutBtn, pressed && styles.pressed]}
-            accessibilityRole="button"
-          >
-            <Text style={styles.checkoutText}>Take payment</Text>
-          </Pressable>
+          <View style={styles.cartButton}>
+            <Button label="Take payment" size="lg" onPress={() => setCheckout(true)} />
+          </View>
         </View>
       ) : null}
 
-      <CheckoutSheet
+      <SellSheet
         visible={checkout}
         lines={cartLines}
         total={cartTotal}
@@ -455,7 +448,17 @@ export function ProductsScreen({ navigation }: Props) {
   );
 }
 
-const METHODS: ProductPaymentMethod[] = ['cash', 'upi', 'split'];
+function Fact({ label, value, good }: { label: string; value: string; good?: boolean }) {
+  return (
+    <View style={styles.fact}>
+      <Text style={[styles.factValue, good && styles.good]} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={look.rowMeta}>{label}</Text>
+    </View>
+  );
+}
+
 
 /** Owner: the selling price of one piece and what it cost, right from the sell list. */
 function PriceSheet({
@@ -554,164 +557,6 @@ function PriceSheet({
           {margin != null ? `${margin >= 0 ? 'Profit' : 'Loss'} ${formatRupees(Math.abs(margin))} a piece · only you see this` : 'Only you see this.'}
         </Text>
       </View>
-      {error ? (
-        <View style={styles.errorRow}>
-          <IconAlert size={15} color={colors.danger} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : null}
-    </BottomSheet>
-  );
-}
-
-/** How the customer paid: cash, UPI or both. Saved offline like every other entry. */
-function CheckoutSheet({
-  visible,
-  lines,
-  total,
-  onClose,
-  onDone,
-}: {
-  visible: boolean;
-  lines: { item: StockItemView; quantity: number; price: number }[];
-  total: number;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const { submit } = useSync();
-  const [method, setMethod] = useState<ProductPaymentMethod>('cash');
-  const [cashText, setCashText] = useState('');
-  const [note, setNote] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    setMethod('cash');
-    setCashText('');
-    setNote('');
-    setSaving(false);
-    setError(null);
-  }, [visible]);
-
-  const cash = parseRupees(cashText);
-  const split = productSplit(total, method, method === 'split' && cash != null && !Number.isNaN(cash) ? cash : null);
-  const valid = lines.length > 0 && split != null;
-
-  const save = async () => {
-    if (!valid) return;
-    setSaving(true);
-    setError(null);
-    const label = lines.map((l) => `${l.quantity} × ${l.item.name}`).join(', ');
-    const result = await submit({
-      kind: 'product.sale',
-      payload: {
-        id: newId(),
-        lines: lines.map((l) => ({ itemId: l.item.id, quantity: l.quantity, unitPrice: l.price })),
-        paymentMethod: method,
-        cashAmount: method === 'split' ? split.cash : null,
-        note: note.trim() || undefined,
-        occurredAt: new Date().toISOString(),
-      },
-      meta: { label, total, names: Object.fromEntries(lines.map((l) => [l.item.id, l.item.name])) },
-    });
-    setSaving(false);
-    if (result.status === 'rejected') {
-      setError(result.message);
-      return;
-    }
-    showToast(result.status === 'queued' ? 'Sale saved on this phone — syncs when online' : `Sold · ${formatRupees(total)}`);
-    onDone();
-  };
-
-  return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      title="Take payment"
-      subtitle={`${lines.length === 1 ? lines[0]!.item.name : plural(lines.length, 'product')} · ${formatRupees(total)}`}
-      dismissable={!saving}
-      footer={
-        <Button
-          label={valid ? `Sold · ${formatRupees(total)}` : method === 'split' ? 'Enter the cash part' : 'Pick a product'}
-          size="lg"
-          onPress={() => void save()}
-          disabled={!valid}
-          loading={saving}
-        />
-      }
-    >
-      <View style={styles.billCard}>
-        {lines.map((l) => (
-          <View key={l.item.id} style={styles.billRow}>
-            <Text style={styles.billName} numberOfLines={2}>
-              {l.quantity} × {l.item.name}
-            </Text>
-            <Text style={styles.billAmount}>{formatRupees(l.quantity * l.price)}</Text>
-          </View>
-        ))}
-        <View style={[styles.billRow, styles.billTotalRow]}>
-          <Text style={styles.billTotalLabel}>Total</Text>
-          <Text style={styles.billTotal}>{formatRupees(total)}</Text>
-        </View>
-      </View>
-
-      <Text style={styles.fieldLabel}>Paid with</Text>
-      <View style={styles.segment}>
-        {METHODS.map((m) => {
-          const on = m === method;
-          return (
-            <Pressable
-              key={m}
-              onPress={() => {
-                setMethod(m);
-                setError(null);
-              }}
-              style={[styles.segmentBtn, on && styles.segmentBtnOn]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-            >
-              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{PRODUCT_PAYMENT_LABEL[m]}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {method === 'split' ? (
-        <View style={styles.fieldBlock}>
-          <Text style={styles.fieldLabel}>Cash part (₹)</Text>
-          <TextInput
-            style={[styles.textInput, cashText.trim() !== '' && !split && styles.inputBad]}
-            value={cashText}
-            onChangeText={(t) => setCashText(t.replace(/[^0-9.]/g, ''))}
-            placeholder="0"
-            placeholderTextColor={colors.slate}
-            keyboardType="decimal-pad"
-            maxLength={9}
-            autoFocus
-          />
-          <Text style={styles.fieldHint}>
-            {split ? `${formatRupees(split.cash)} cash in the box · ${formatRupees(split.upi)} by UPI` : `More than ₹0 and less than ${formatRupees(total)}.`}
-          </Text>
-        </View>
-      ) : (
-        <Text style={styles.fieldHint}>
-          {method === 'cash' ? `${formatRupees(total)} goes in the cash box.` : `${formatRupees(total)} by UPI to the shop’s QR.`}
-        </Text>
-      )}
-
-      <View style={styles.fieldBlock}>
-        <Text style={styles.fieldLabel}>Note (optional)</Text>
-        <TextInput
-          style={styles.textInput}
-          value={note}
-          onChangeText={setNote}
-          placeholder="Customer’s bike, with a wash"
-          placeholderTextColor={colors.slate}
-          maxLength={120}
-        />
-      </View>
-
       {error ? (
         <View style={styles.errorRow}>
           <IconAlert size={15} color={colors.danger} />
@@ -874,115 +719,57 @@ function SaleSheet({
   );
 }
 
-const CARD_SHADOW = {
-  shadowColor: '#0C1442',
-  shadowOpacity: 0.06,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 2,
-} as const;
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   alignEnd: { alignItems: 'flex-end', gap: 4 },
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
-  scrollWithBar: { paddingBottom: 120 },
-  pressed: { opacity: 0.75 },
+  scroll: { paddingBottom: spacing.xl, gap: 12 },
   loader: { marginTop: spacing.lg },
   strike: { textDecorationLine: 'line-through', color: colors.slate },
 
-  hero: { marginHorizontal: spacing.md, borderRadius: radius.xl, padding: spacing.md + 2, gap: 4, overflow: 'hidden' },
-  heroEyebrow: { ...typography.label, fontSize: 14, color: 'rgba(255,255,255,0.88)' },
-  heroValue: { ...typography.display, fontSize: 40, color: colors.white, letterSpacing: -1 },
-  heroMeta: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.92)' },
-  heroChips: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm + 2 },
-  heroChip: { flex: 1, backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 14, paddingVertical: 8, paddingHorizontal: 10 },
-  heroChipLabel: { ...typography.caption, fontSize: 11.5, color: 'rgba(255,255,255,0.8)', letterSpacing: 0 },
-  heroChipValue: { ...typography.body, fontSize: 16, fontWeight: '800', color: colors.white },
-  heroFoot: { ...typography.caption, fontSize: 11.5, color: 'rgba(255,255,255,0.7)', marginTop: spacing.sm, letterSpacing: 0 },
+  notice: look.notice,
+  noticeText: look.noticeText,
 
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginHorizontal: spacing.md,
-    padding: spacing.sm + 2,
-    borderRadius: 14,
-    backgroundColor: '#FEF3C7',
-  },
-  noticeText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0 },
-
-  sectionTitle: { ...typography.label, fontSize: 15, fontWeight: '800', color: colors.ink, marginHorizontal: spacing.md + 2 },
-  band: { marginHorizontal: spacing.md, backgroundColor: colors.white, borderRadius: 20, overflow: 'hidden', ...CARD_SHADOW },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-
+  sectionTitle: look.section,
+  band: look.card,
   bigInput: { height: 56, fontSize: 22, fontWeight: '800' },
 
-  tipCard: {
+  search: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 10,
+    height: 50,
     marginHorizontal: spacing.md,
-    padding: spacing.sm + 4,
-    borderRadius: 16,
-    backgroundColor: '#FEF3C7',
-  },
-  tipText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0 },
-
-  salesHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm, paddingRight: spacing.md },
-  rangeRow: { flexDirection: 'row', gap: 6 },
-  rangeChip: { paddingHorizontal: 10, height: 30, borderRadius: radius.pill, justifyContent: 'center', backgroundColor: colors.surface },
-  rangeChipOn: { backgroundColor: PURPLE },
-  rangeText: { ...typography.caption, fontSize: 12, fontWeight: '700', color: colors.slateDeep, letterSpacing: 0 },
-  rangeTextOn: { color: colors.white },
-
-  byRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
-  byName: { ...typography.body, fontSize: 14, fontWeight: '700', color: colors.ink },
-  byMeta: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
-  byAmount: { ...typography.body, fontSize: 15, fontWeight: '800', color: colors.ink },
-
-  saleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 4 },
-  saleItems: { ...typography.body, fontSize: 14, fontWeight: '700', color: colors.ink },
-  saleMeta: { ...typography.caption, fontSize: 12, color: colors.slate, marginTop: 2, letterSpacing: 0 },
-  saleTotal: { ...typography.body, fontSize: 15.5, fontWeight: '800', color: colors.ink },
-  methodPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: PURPLE_PALE },
-  methodPillVoid: { backgroundColor: '#FEE2E2' },
-  methodText: { ...typography.caption, fontSize: 11, fontWeight: '800', color: PURPLE_DEEP, letterSpacing: 0 },
-
-  emptyCard: {
-    marginHorizontal: spacing.md,
+    paddingHorizontal: 15,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.white,
-    borderRadius: 20,
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.sm,
-    ...CARD_SHADOW,
   },
-  emptyIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: PURPLE_PALE, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { ...typography.body, fontSize: 16, fontWeight: '800', color: colors.ink },
-  emptyBody: { ...typography.body, fontSize: 13.5, color: colors.slateDeep, textAlign: 'center' },
+  searchText: { flex: 1, padding: 0, fontSize: 16, color: colors.ink },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: spacing.md },
+  thumb: { width: 50, height: 50, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEF1FF' },
+  money: { ...look.panel, gap: 2, paddingVertical: 18 },
+  moneyLabel: { ...typography.body, fontSize: 15, color: colors.slateDeep },
+  moneyBig: { fontSize: 40, lineHeight: 48, fontWeight: '800', letterSpacing: -1.1, color: colors.ink },
+  moneyNote: { ...typography.body, fontSize: 13.5, color: colors.slateDeep, marginTop: 6 },
+  split: { flexDirection: 'row', gap: 8, marginTop: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.border },
+  fact: { flex: 1, gap: 1 },
+  factValue: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: colors.ink },
+  good: { color: colors.tealDeep },
+  saleTotal: { ...typography.bodyStrong, fontSize: 16, fontWeight: '800', color: colors.ink },
+  voidWord: { color: colors.danger, fontWeight: '700' },
+
+  emptyCard: look.emptyCard,
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
   emptyLine: { ...typography.caption, fontSize: 13, color: colors.slate, textAlign: 'center', marginHorizontal: spacing.md, letterSpacing: 0 },
 
-  cartBar: {
-    position: 'absolute',
-    left: spacing.md,
-    right: spacing.md,
-    bottom: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm + 2,
-    paddingLeft: spacing.md,
-    borderRadius: 22,
-    backgroundColor: colors.ink,
-  },
-  cartCount: { ...typography.caption, fontSize: 12, color: 'rgba(255,255,255,0.75)', letterSpacing: 0 },
-  cartTotal: { ...typography.body, fontSize: 19, fontWeight: '800', color: colors.white },
-  clearBtn: { paddingHorizontal: 8, paddingVertical: 6 },
-  clearText: { ...typography.label, color: 'rgba(255,255,255,0.75)', fontWeight: '700' },
-  checkoutBtn: { backgroundColor: PURPLE, borderRadius: 16, paddingHorizontal: spacing.md, height: 46, justifyContent: 'center' },
-  checkoutText: { ...typography.label, fontSize: 15, color: colors.white, fontWeight: '800' },
+  cart: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  cartTotal: { fontSize: 27, lineHeight: 33, fontWeight: '800', letterSpacing: -0.7, color: colors.ink },
+  cartCount: { ...typography.body, fontSize: 14, color: colors.slateDeep },
+  clear: { fontWeight: '700', color: PURPLE },
+  cartButton: { flex: 1.35 },
 
   // Sheets
   billCard: { backgroundColor: colors.surface, borderRadius: 16, padding: spacing.md, gap: spacing.sm },
@@ -993,11 +780,6 @@ const styles = StyleSheet.create({
   billTotalRow: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.sm },
   billTotalLabel: { ...typography.label, fontWeight: '800', color: colors.slateDeep },
   billTotal: { ...typography.body, fontSize: 20, fontWeight: '800', color: colors.ink },
-  segment: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: 14, padding: 4, gap: 4 },
-  segmentBtn: { flex: 1, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  segmentBtnOn: { backgroundColor: PURPLE },
-  segmentText: { ...typography.label, fontWeight: '700', color: colors.slateDeep },
-  segmentTextOn: { color: colors.white },
   fieldBlock: { gap: 6 },
   fieldLabel: { ...typography.caption, fontSize: 13, color: colors.slateDeep, fontWeight: '700', letterSpacing: 0 },
   fieldHint: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
@@ -1014,7 +796,7 @@ const styles = StyleSheet.create({
   inputBad: { borderColor: colors.danger },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   errorText: { ...typography.caption, flex: 1, fontSize: 13, color: colors.danger, letterSpacing: 0 },
-  profitBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: '#DDF5EF' },
+  profitBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: colors.tealPale },
   profitText: { ...typography.caption, flex: 1, fontSize: 13, fontWeight: '700', color: colors.tealDeep, letterSpacing: 0 },
   voidBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: '#FEE2E2' },
   voidText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.danger, letterSpacing: 0 },

@@ -40,7 +40,7 @@ export function UpiQr({ upiId, payee, amount, note, size = 196 }: { upiId: strin
       <View style={styles.card}>
         <Svg width={size} height={size} viewBox={`${-quiet} ${-quiet} ${count + quiet * 2} ${count + quiet * 2}`}>
           <Rect x={-quiet} y={-quiet} width={count + quiet * 2} height={count + quiet * 2} fill="#FFFFFF" />
-          <Path d={path} fill="#0B1F33" />
+          <Path d={path} fill={colors.indigoDeep} />
         </Svg>
       </View>
       <Text style={styles.amount}>Scan to pay {formatRupees(amount)}</Text>

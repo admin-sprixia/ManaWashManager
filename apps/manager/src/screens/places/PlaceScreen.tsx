@@ -14,13 +14,13 @@ import {
   Notice,
   Pill,
   ScreenContainer,
-  ScreenHeader,
   colors,
   radius,
   showAlert,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { API_BASE_URL, api } from '../../api/client';
 import { useAuth } from '../../api/auth';
 import { Band, BandRow, ScreenHero } from '../../components/ScreenChrome';
@@ -92,10 +92,8 @@ export function PlaceScreen({ navigation, route }: Props) {
 
   if (!place) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="Community" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Community" onBack={() => navigation.goBack()} />
         {detail.error ? (
           <View style={styles.pad}>
             <Notice tone="danger">{detail.error}</Notice>
@@ -119,13 +117,10 @@ export function PlaceScreen({ navigation, route }: Props) {
     const canEdit = isOwner || place.stage === 'draft';
     const sentBack = place.stage === 'draft' && setup.reviewNote;
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title={place.stage === 'review' ? 'Waiting for approval' : 'Community draft'} onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title={place.stage === 'review' ? 'Waiting for approval' : 'Community draft'} onBack={() => navigation.goBack()} />
         <ScrollView contentContainerStyle={styles.scroll} refreshControl={<RefreshControl refreshing={detail.refreshing} onRefresh={refresh} />}>
           <ScreenHero
-            tone={dropped ? 'brand' : sentBack ? 'alert' : 'teal'}
             eyebrow={placeKindLine(place)}
             title={placeTitle(place)}
             meta={
@@ -212,17 +207,14 @@ export function PlaceScreen({ navigation, route }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Community" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Community" onBack={() => navigation.goBack()} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={detail.refreshing || members.refreshing} onRefresh={refresh} />}
       >
         <ScreenHero
-          tone={place.status === 'active' ? 'teal' : 'brand'}
           eyebrow={placeKindLine(place)}
           title={placeTitle(place)}
           meta={[`${describeWashDays(place.washDays)} · ${formatClock(place.washTime)}`, team.length ? `Team: ${team.join(', ')}` : 'No team set']
@@ -394,7 +386,6 @@ const styles = StyleSheet.create({
   },
   joinText: { ...typography.label, fontSize: 13.5, lineHeight: 19, fontWeight: '700', color: '#065F46' },
   joinNext: { ...typography.caption, fontSize: 12.5, lineHeight: 17, color: '#047857', letterSpacing: 0 },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   scroll: { paddingTop: spacing.xs },
   pad: { paddingHorizontal: spacing.md, gap: spacing.md },

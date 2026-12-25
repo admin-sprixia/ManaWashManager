@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatClock, formatDay, WEEKDAY_SHORT, weekdayOf } from '@mana/domain';
 import { IconChevronRight, colors, spacing, typography } from '@mana/ui';
+import { look } from '../../../components/page/look';
 import { BoardSectionHeader } from '../../../components/board/BoardSectionHeader';
 import type { Overview } from '../shared';
 import { TEAL, TEAL_MIST, TEAL_PALE, plural } from './parts';
@@ -93,12 +94,7 @@ export function WeekSection({ days, nav }: { days: Day[]; nav: Nav }) {
 }
 
 const styles = StyleSheet.create({
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
+  band: look.card,
   strip: { flexDirection: 'row', gap: 6, paddingHorizontal: spacing.md - 4, paddingTop: spacing.sm + 4, paddingBottom: spacing.sm },
   day: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 8, borderRadius: 16 },
   dayOn: { backgroundColor: TEAL },

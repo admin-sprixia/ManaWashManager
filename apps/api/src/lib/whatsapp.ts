@@ -16,7 +16,7 @@ export function graphBase(env: Env): string {
 }
 
 export function whatsappConfigured(env: Env): boolean {
-  return Boolean(env.WHATSAPP_API_TOKEN?.trim() && env.WHATSAPP_PHONE_NUMBER_ID?.trim());
+  return env.WHATSAPP_OFF !== 'true' && Boolean(env.WHATSAPP_API_TOKEN?.trim() && env.WHATSAPP_PHONE_NUMBER_ID?.trim());
 }
 
 /** 10-digit Indian mobile → WhatsApp's "91XXXXXXXXXX"; Meta's wa_id back to 10 digits (null if not Indian). */
@@ -30,6 +30,7 @@ export type SendResult = { ok: true; id: string } | { ok: false; error: string }
 
 /** One Cloud API call to the business number's /messages. */
 export async function graphSend(env: Env, payload: Record<string, unknown>): Promise<SendResult> {
+  if (env.WHATSAPP_OFF === 'true') return { ok: false, error: 'WhatsApp is switched off here' };
   try {
     const res = await fetch(`${graphBase(env)}/${env.WHATSAPP_PHONE_NUMBER_ID!.trim()}/messages`, {
       method: 'POST',

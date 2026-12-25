@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatInr, unitLabel } from '@mana/domain';
 import { IconTag, Pill, colors, radius, spacing, typography } from '@mana/ui';
+import { look } from '../../../components/page/look';
 import { UnitTile } from '../kit';
 import { TEAL, TEAL_MIST, TEAL_PALE } from '../panel/parts';
 import { PHASE_STAFF_LABEL, PHASE_STAFF_TONE, type PlaceMember, type StaffMenu } from '../shared';
@@ -14,7 +15,7 @@ type Plan = Menu['plans'][number];
 
 const RATES = [0.25, 0.5, 0.75] as const;
 const GREEN = '#15803D';
-const PLAN_COLORS = ['#0F766E', '#4458CC', '#B45309', '#BE185D', '#0369A1', '#6D28D9'];
+const PLAN_COLORS = ['#0F766E', '#4458CC', '#B45309', '#BE185D', '#0369A1', colors.indigoTile];
 const NO_PLAN = 'No plan yet';
 /** Flats shown before "and N more". */
 const CHIP_LIMIT = 24;
@@ -354,10 +355,10 @@ export const plansTab: ReviewTab = {
 const styles = StyleSheet.create({
   label: { ...typography.caption, fontSize: 12.5, fontWeight: '700', color: colors.slateDeep, letterSpacing: 0.1 },
   empty: { gap: 4, padding: spacing.md, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, backgroundColor: colors.surface },
-  emptyTitle: { ...typography.bodyStrong, fontSize: 15, fontWeight: '800', color: colors.waterInk },
+  emptyTitle: look.emptyTitle,
   emptyText: { ...typography.caption, fontSize: 13, color: colors.slateDeep, letterSpacing: 0, lineHeight: 18 },
 
-  cardTitle: { ...typography.label, fontSize: 12, fontWeight: '800', color: TEAL, letterSpacing: 0.6, textTransform: 'uppercase' },
+  cardTitle: { ...typography.label, fontSize: 12, fontWeight: '800', color: TEAL, letterSpacing: 0.6, },
   cardNote: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0, lineHeight: 17 },
   interest: { gap: spacing.sm + 2, padding: spacing.md, borderRadius: 18, backgroundColor: TEAL_MIST, borderWidth: 1, borderColor: TEAL_PALE },
   uptake: { gap: 6 },
@@ -370,7 +371,7 @@ const styles = StyleSheet.create({
 
   earn: { gap: 6, padding: spacing.md, borderRadius: 18, backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0' },
   earnHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap', marginTop: 4 },
-  earnTitle: { ...typography.label, fontSize: 12, fontWeight: '800', color: GREEN, letterSpacing: 0.6, textTransform: 'uppercase' },
+  earnTitle: { ...typography.label, fontSize: 12, fontWeight: '800', color: GREEN, letterSpacing: 0.6, },
   earnSubTitle: { ...typography.bodyStrong, fontSize: 14, fontWeight: '800', color: colors.waterInk },
   rates: { flexDirection: 'row', gap: 4, padding: 3, borderRadius: radius.pill, backgroundColor: colors.white },
   rate: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
@@ -398,7 +399,7 @@ const styles = StyleSheet.create({
   planName: { ...typography.bodyStrong, fontSize: 14.5, fontWeight: '800', color: colors.waterInk, flex: 1 },
   planMoney: { ...typography.bodyStrong, fontSize: 14, fontWeight: '800' },
   planCount: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
-  planBar: { height: 6, borderRadius: 3, backgroundColor: '#F1F5F9', overflow: 'hidden' },
+  planBar: { height: 6, borderRadius: 3, backgroundColor: colors.surface, overflow: 'hidden' },
   planFill: { height: 6, borderRadius: 3 },
 
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },

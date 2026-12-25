@@ -18,6 +18,7 @@ export const colors = {
   indigoMist: '#C4CCF0', // dashed outlines, dividers
   indigoSoft: '#9BAEF5', // glows, soft accents
   indigoBright: '#5468D4', // glows and highlights
+  indigoTile: '#3446B4', // the solid on tiles, selected tabs and small buttons
   indigo: '#1B2878', // primary: buttons, selected states, links (the splash's top colour)
   indigoMid: '#142066', // pressed states, strong text on pale fills
   indigoDeep: '#0C1442', // gradient end, deep accents
@@ -71,12 +72,12 @@ export interface GradientSpec {
  * so the whole app reads as one; `gold` is for rewards only. */
 export const gradients = {
   hero: [colors.indigo, colors.nightMid, colors.nightDeep] as const,
-  primaryButton: [colors.indigo, colors.nightMid] as const,
-  primaryButtonPressed: [colors.nightMid, colors.nightDeep] as const,
+  primaryButton: ['#2C3C9F', '#18246F'] as const,
+  primaryButtonPressed: [colors.indigoTile, colors.indigo] as const,
   success: [colors.tealLight, colors.teal] as const,
   card: [colors.white, colors.surface] as const,
-  chipSelected: [colors.indigo, colors.nightMid] as const,
-  fab: [colors.indigo, colors.nightMid] as const,
+  chipSelected: [colors.indigoBright, '#2E3FA8'] as const,
+  fab: [colors.indigoBright, '#2E3FA8'] as const,
 } as const;
 
 /** The richer gradients the redesigned screens use, with their stop positions and direction. */

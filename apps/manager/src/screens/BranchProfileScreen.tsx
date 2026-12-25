@@ -26,15 +26,14 @@ import {
   Notice,
   PhoneField,
   ScreenContainer,
-  ScreenHeader,
   TextField,
   colors,
   radius,
-  shadow,
   showToast,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../components/page/PageHeader';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useShop } from '../offline/ShopProvider';
@@ -45,6 +44,8 @@ import { ReviewLinkSheet } from '../components/ReviewLinkSheet';
 import { ScreenHero } from '../components/ScreenChrome';
 import { Pill as ChoicePill, TONE } from './business/prices/parts';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
+import { look } from '../components/page/look';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'BranchProfile'>;
 type Settings = InferResponseType<(typeof api)['service-area']['$get'], 200>;
@@ -219,10 +220,8 @@ export function BranchProfileScreen({ navigation }: Props) {
   const code = details?.code ?? info?.code ?? '—';
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Branch details" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Branch details" onBack={() => navigation.goBack()} />
       {!settings ? (
         loadError ? (
           <View style={styles.pad}>
@@ -236,9 +235,8 @@ export function BranchProfileScreen({ navigation }: Props) {
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
             <ScreenHero
-              eyebrow={`BRANCH ${code}`}
+              eyebrow={code}
               title={savedName || 'Your branch'}
-              tone={status === 'paused' ? 'alert' : 'brand'}
               meta={[savedCity, status === 'paused' ? 'Paused by Mana Wash HQ' : 'Open for washes'].filter(Boolean).join(' · ')}
               chips={[
                 { label: 'Hours', value: hours },
@@ -246,25 +244,7 @@ export function BranchProfileScreen({ navigation }: Props) {
               ]}
             />
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsScroll}>
-              <View style={styles.tabs} accessibilityRole="tablist">
-                {TABS.map((t) => {
-                  const on = tab === t.key;
-                  return (
-                    <Pressable
-                      key={t.key}
-                      onPress={() => setTab(t.key)}
-                      style={[styles.tab, on && styles.tabOn]}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: on }}
-                    >
-                      <t.Icon size={15} color={on ? colors.indigo : colors.slateDeep} />
-                      <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </ScrollView>
+            <Tabs scroll inset items={TABS} value={tab} onChange={setTab} />
 
             {tab === 'name' ? (
               <Card icon={<IconStore size={18} color={colors.indigo} />} tint={colors.indigoPale} title="The name customers see" subtitle="On WhatsApp messages, bills and reports.">
@@ -301,7 +281,7 @@ export function BranchProfileScreen({ navigation }: Props) {
 
             {tab === 'contact' ? (
               <>
-                <Card icon={<IconPhone size={18} color={colors.tealDeep} />} tint="#CCFBF1" title="How customers reach you" subtitle="On WhatsApp replies and bills, so customers can find and call you.">
+                <Card icon={<IconPhone size={18} color={colors.tealDeep} />} tint={colors.tealPale} title="How customers reach you" subtitle="On WhatsApp replies and bills, so customers can find and call you.">
                   <TextField
                     label="Address"
                     placeholder="Main Road, near Bus Stand, Kovur"
@@ -325,7 +305,7 @@ export function BranchProfileScreen({ navigation }: Props) {
                     hint="Customers call this number, or message it on WhatsApp."
                   />
                 </Card>
-                <Card icon={<IconClock size={18} color={colors.amberDeep} />} tint="#FEF3C7" title="Opening hours" subtitle="What customers see on WhatsApp. Washes can still be added at any time.">
+                <Card icon={<IconClock size={18} color={colors.amberDeep} />} tint={colors.amberPale} title="Opening hours" subtitle="What customers see on WhatsApp. Washes can still be added at any time.">
                   <View style={styles.row}>
                     <TimeField
                       label="Opens at"
@@ -444,7 +424,7 @@ export function BranchProfileScreen({ navigation }: Props) {
                 </Card>
                 <Card
                   icon={<IconStar size={18} color={colors.amberDeep} />}
-                  tint="#FEF3C7"
+                  tint={colors.amberPale}
                   title="Google review link"
                   subtitle="The WhatsApp bill’s Rate us button opens it, so happy customers can rate you on Google."
                 >
@@ -467,19 +447,19 @@ export function BranchProfileScreen({ navigation }: Props) {
             ) : null}
 
             {tab === 'hq' ? (
-              <Card icon={<IconLock size={18} color={colors.slateDeep} />} tint="#F1F5F9" title="Set by Mana Wash HQ" subtitle="When the branch opened. Ask HQ to change any of these." flush>
+              <Card icon={<IconLock size={18} color={colors.slateDeep} />} tint={colors.surface} title="Set by Mana Wash HQ" subtitle="When the branch opened. Ask HQ to change any of these." flush>
                 <InfoRow icon={<IconTag size={16} color={colors.indigo} />} tint={colors.indigoPale} label="Branch code" value={code} />
-                <InfoRow icon={<IconBuilding size={16} color="#5B21B6" />} tint="#EDE9FE" label="Business" value={details?.business ?? '—'} />
+                <InfoRow icon={<IconBuilding size={16} color={colors.indigoTile} />} tint={colors.indigoPale} label="Business" value={details?.business ?? '—'} />
                 <InfoRow icon={<IconCalendar size={16} color={colors.waterDeep} />} tint={colors.waterPale} label="Opened on" value={details ? OPENED.format(new Date(details.openedAt)) : '—'} />
                 <InfoRow
                   icon={<IconShield size={16} color={status === 'paused' ? colors.amberDeep : colors.tealDeep} />}
-                  tint={status === 'paused' ? '#FEF3C7' : '#CCFBF1'}
+                  tint={status === 'paused' ? colors.amberPale : colors.tealPale}
                   label="Status"
                   value={status === 'paused' ? `Paused${details?.statusReason ? ` · ${details.statusReason}` : ''}` : 'Active'}
                 />
                 <InfoRow
                   icon={<IconPerson size={16} color={colors.tealDeep} />}
-                  tint="#CCFBF1"
+                  tint={colors.tealPale}
                   label={details && details.owners.length > 1 ? 'Owners' : 'Owner'}
                   value={details?.owners.length ? details.owners.join(', ') : '—'}
                   last
@@ -541,31 +521,15 @@ function InfoRow({ icon, tint, label, value, last }: { icon: React.ReactNode; ti
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
-  scroll: { paddingTop: spacing.xs, paddingBottom: spacing.xxl, gap: spacing.md },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
   pad: { paddingHorizontal: spacing.md, gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.md },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   help: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0, lineHeight: 17 },
   error: { ...typography.caption, fontSize: 12.5, color: colors.danger, letterSpacing: 0 },
 
-  tabsScroll: { paddingHorizontal: spacing.md },
-  tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: radius.pill, backgroundColor: '#E8F1F8' },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: spacing.md, borderRadius: radius.pill },
-  tabOn: { backgroundColor: colors.white, ...shadow('sm') },
-  tabText: { ...typography.bodyStrong, fontSize: 14, color: colors.slateDeep },
-  tabTextOn: { color: colors.indigo, fontWeight: '800' },
-
-  card: {
-    marginHorizontal: spacing.md,
-    borderRadius: radius.xl,
-    backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    overflow: 'hidden',
-    ...shadow('sm'),
-  },
+  card: look.card,
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm + 2, padding: spacing.md, paddingBottom: spacing.sm },
   cardIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { ...typography.bodyStrong, fontSize: 16, fontWeight: '800', color: colors.waterInk },
@@ -581,12 +545,12 @@ const styles = StyleSheet.create({
 
   pressed: { opacity: 0.8 },
   weekHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  weekLabel: { ...typography.caption, fontSize: 12, fontWeight: '800', color: colors.slateDeep, letterSpacing: 0.6, textTransform: 'uppercase' },
+  weekLabel: { ...typography.caption, fontSize: 12, fontWeight: '800', color: colors.slateDeep, letterSpacing: 0.6, },
   weekHint: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
   week: { flexDirection: 'row', gap: 6 },
   day: { flex: 1, minWidth: 0, height: 58, borderRadius: radius.lg, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', gap: 2 },
   dayOpen: { backgroundColor: '#ECFDF5', borderColor: '#6EE7B7' },
-  dayClosed: { backgroundColor: '#F8FAFC', borderColor: colors.border, borderStyle: 'dashed' },
+  dayClosed: { backgroundColor: colors.surface, borderColor: colors.border, borderStyle: 'dashed' },
   dayName: { ...typography.bodyStrong, fontSize: 14, fontWeight: '800', color: '#065F46' },
   dayNameClosed: { color: colors.slate },
   dayState: { ...typography.caption, fontSize: 10.5, fontWeight: '700', color: '#047857', letterSpacing: 0 },

@@ -58,7 +58,8 @@ export const shopRepo = {
         by: ['shopId'],
         where: { shopId: { in: ids }, status: 'paid', completedAt: { gte: from, lt: to } },
         _sum: { total: true },
-        _count: { _all: true },
+        // `planSaleId` counts the bills cards were sold on: takings, but not washes.
+        _count: { _all: true, planSaleId: true },
       });
     const [today, month, open, team] = await Promise.all([
       paidIn(range.dayFrom, range.dayTo),
@@ -76,11 +77,12 @@ export const shopRepo = {
     ]);
     const byShop = <T extends { shopId: string }>(rows: T[]) => new Map(rows.map((r) => [r.shopId, r]));
     const [t, m, o, u] = [byShop(today), byShop(month), byShop(open), byShop(team)];
+    const washesOf = (r?: (typeof today)[number]) => (r ? r._count._all - r._count.planSaleId : 0);
     return shops.map((s) => ({
       ...s,
       statusChangedAt: s.statusChangedAt?.toISOString() ?? null,
-      today: { washes: t.get(s.id)?._count._all ?? 0, takings: t.get(s.id)?._sum.total ?? 0 },
-      month: { washes: m.get(s.id)?._count._all ?? 0, takings: m.get(s.id)?._sum.total ?? 0 },
+      today: { washes: washesOf(t.get(s.id)), takings: t.get(s.id)?._sum.total ?? 0 },
+      month: { washes: washesOf(m.get(s.id)), takings: m.get(s.id)?._sum.total ?? 0 },
       openWashes: o.get(s.id)?._count._all ?? 0,
       team: u.get(s.id)?._count._all ?? 0,
     }));

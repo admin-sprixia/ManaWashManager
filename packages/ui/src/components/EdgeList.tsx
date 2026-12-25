@@ -1,14 +1,13 @@
 import React, { type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { colors, radius, spacing, typography } from '../theme';
+import { colors, spacing, typography } from '../theme';
 import { IconChevronRight } from './Icons';
 
 /**
- * The list surface both apps share: uppercase section labels over full-bleed white groups with
- * hairline borders — no floating cards.
+ * The list surface both apps share: a heading over a white rounded card of rows.
  */
 
-/** Uppercase section label above an edge-to-edge group. */
+/** Heading above a group. */
 export function SectionLabel({
   children,
   right,
@@ -24,7 +23,7 @@ export function SectionLabel({
   );
 }
 
-/** Full-bleed white group with hairline borders; each child is a row with a divider under it. */
+/** White rounded card; each child is a row with a divider under it. */
 export function EdgeGroup({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   const rows = React.Children.toArray(children).filter(Boolean);
   return (
@@ -38,14 +37,14 @@ export function EdgeGroup({ children, style }: PropsWithChildren<{ style?: Style
   );
 }
 
-/** Full-bleed white block with padding, for content that isn't rows: forms, bills, photos. */
+/** The same card with padding, for content that isn't rows: forms, bills, photos. */
 export function EdgePanel({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   return <View style={[styles.group, styles.panel, style]}>{children}</View>;
 }
 
 interface EdgeRowProps {
   icon?: ReactNode;
-  /** Tint behind the icon. */
+  /** Tint behind the icon, when its colour says something; the solid indigo tile otherwise. */
   iconBg?: string;
   title: string;
   subtitle?: string;
@@ -60,7 +59,7 @@ interface EdgeRowProps {
 
 export function EdgeRow({
   icon,
-  iconBg = colors.waterPale,
+  iconBg,
   title,
   subtitle,
   titleLines = 1,
@@ -70,9 +69,13 @@ export function EdgeRow({
   tone = 'default',
   disabled,
 }: EdgeRowProps) {
+  // Indigo on the pale tile, unless the tint says something (blocked, low).
+  const plain = iconBg == null || iconBg === colors.indigoPale;
+  const tileIcon =
+    plain && React.isValidElement<{ color?: string }>(icon) ? React.cloneElement(icon, { color: colors.indigo }) : icon;
   const body = (
     <>
-      {icon ? <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>{icon}</View> : null}
+      {icon ? <View style={[styles.iconWrap, plain ? null : { backgroundColor: iconBg }]}>{tileIcon}</View> : null}
       <View style={styles.copy}>
         <Text
           style={[styles.title, tone === 'danger' && styles.titleDanger, tone === 'muted' && styles.titleMuted]}
@@ -112,7 +115,7 @@ export type PillTone = 'water' | 'amber' | 'teal' | 'slate' | 'danger';
 export function Pill({ label, tone = 'water' }: { label: string; tone?: PillTone }) {
   const palette = PILL_TONES[tone];
   return (
-    <View style={[styles.pill, { backgroundColor: palette.bg, borderColor: palette.border }]}>
+    <View style={[styles.pill, { backgroundColor: palette.bg }]}>
       <Text style={[styles.pillText, { color: palette.fg }]}>{label}</Text>
     </View>
   );
@@ -142,11 +145,11 @@ export function RowIconButton({
 }
 
 const PILL_TONES = {
-  water: { bg: colors.waterPale, border: colors.border, fg: colors.waterDeep },
-  amber: { bg: '#FEF3C7', border: colors.amberLight, fg: colors.amberDeep },
-  teal: { bg: '#CCFBF1', border: '#99F6E4', fg: colors.tealDeep },
-  slate: { bg: '#F1F5F9', border: '#E2E8F0', fg: colors.slateDeep },
-  danger: { bg: '#FEE2E2', border: '#FECACA', fg: colors.danger },
+  water: { bg: colors.waterPale, fg: colors.waterDeep },
+  amber: { bg: '#FEF3C7', fg: colors.amberDeep },
+  teal: { bg: '#CCFBF1', fg: colors.tealDeep },
+  slate: { bg: '#F1F5F9', fg: colors.slateDeep },
+  danger: { bg: '#FEE2E2', fg: colors.danger },
 } as const;
 
 const styles = StyleSheet.create({
@@ -154,23 +157,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.lg,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md + 4,
+    marginTop: spacing.lg - 4,
     marginBottom: spacing.sm,
   },
-  label: {
-    ...typography.label,
-    color: colors.slateDeep,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    fontSize: 12,
-  },
-  labelRight: { ...typography.caption, fontWeight: '600', color: colors.slate },
+  label: { ...typography.heading, flexShrink: 1, fontSize: 17, letterSpacing: -0.2, color: colors.ink },
+  labelRight: { ...typography.label, letterSpacing: 0, color: colors.slateDeep },
   group: {
+    marginHorizontal: spacing.md,
+    borderRadius: 22,
     backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
   },
   panel: {
     paddingHorizontal: spacing.md,
@@ -178,39 +178,39 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 4,
   },
   divider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1FC',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: 13,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md - 2,
-    minHeight: 60,
+    paddingVertical: 13,
+    minHeight: 64,
     backgroundColor: colors.white,
   },
   pressed: { backgroundColor: colors.surface },
   disabled: { opacity: 0.5 },
   iconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.sm,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.indigoPale,
     alignItems: 'center',
     justifyContent: 'center',
   },
   copy: { flex: 1, gap: 2 },
-  title: { ...typography.bodyStrong, color: colors.waterInk },
+  title: { ...typography.bodyStrong, fontSize: 15.5, fontWeight: '700', color: colors.ink },
   titleDanger: { color: colors.danger },
   titleMuted: { color: colors.slate },
-  subtitle: { ...typography.caption, color: colors.slateDeep, fontSize: 13, letterSpacing: 0 },
+  subtitle: { ...typography.caption, color: colors.slateDeep, fontSize: 13, lineHeight: 18, letterSpacing: 0 },
   pill: {
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    borderRadius: 9,
     paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingVertical: 4,
   },
-  pillText: { ...typography.caption, fontWeight: '700', fontSize: 11, letterSpacing: 0.3 },
+  pillText: { ...typography.caption, fontWeight: '700', fontSize: 12, letterSpacing: 0 },
   iconButton: {
     width: 38,
     height: 38,

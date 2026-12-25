@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, G, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -28,10 +27,8 @@ import {
   type ExpenseUnit,
 } from '@mana/domain';
 import {
-  BRAND_MARK,
   brandGradients,
   ScreenContainer,
-  ScreenHeader,
   BottomSheet,
   showToast,
   IconAlert,
@@ -49,6 +46,9 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHero } from '../components/page/PageHero';
+import { look } from '../components/page/look';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { PeriodSelect, PERIOD_OPTIONS, type PeriodKey } from '../components/PeriodSelect';
 import { rangeLabel, type DateRange } from '../components/RangeCalendar';
 import { ReasonSheet } from '../components/ReasonSheet';
@@ -60,6 +60,7 @@ import { useSync } from '../offline/SyncProvider';
 import type { ExpensePaymentMethod } from '../offline/types';
 import { formatRupees } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Expenses'>;
 
@@ -92,23 +93,25 @@ export const PAID_WITH: { key: ExpensePaymentMethod; label: string; hint: string
   { key: 'other', label: 'Other', hint: 'Card, bank…' },
 ];
 
+/** One flat tile for every category; the picture and the word tell them apart. */
+const CATEGORY_TILE = { fg: colors.indigoTile, bg: colors.indigoPale } as const;
 export const CATEGORY_TONE: Record<ExpenseCategory, { fg: string; bg: string }> = {
-  chemicals: { fg: '#0369A1', bg: '#E0F2FE' },
-  labour: { fg: '#5B21B6', bg: '#EDE9FE' },
-  electricity: { fg: '#B45309', bg: '#FEF3C7' },
-  water: { fg: '#0E7490', bg: '#CFFAFE' },
-  maintenance: { fg: '#9D174D', bg: '#FCE7F3' },
-  other: { fg: '#475569', bg: '#F1F5F9' },
+  chemicals: CATEGORY_TILE,
+  labour: CATEGORY_TILE,
+  electricity: CATEGORY_TILE,
+  water: CATEGORY_TILE,
+  maintenance: CATEGORY_TILE,
+  other: CATEGORY_TILE,
 };
 
-/** Bright versions of each category's colour, for the bar on the night-indigo summary card. */
-const CATEGORY_BAR: Record<ExpenseCategory, string> = {
-  chemicals: '#38BDF8',
-  labour: '#A78BFA',
-  electricity: '#FBBF24',
-  water: '#22D3EE',
-  maintenance: '#F472B6',
-  other: '#CBD5E1',
+/** Shades for the split bar, dark to light; each is named beside it. */
+const CATEGORY_SHADE: Record<ExpenseCategory, string> = {
+  chemicals: colors.indigo,
+  labour: colors.indigoTile,
+  electricity: '#5E74E0',
+  water: '#8598EE',
+  maintenance: '#AAB8F5',
+  other: '#CDD6FA',
 };
 
 /** The list under the summary card: one at a time, so the screen stays short. */
@@ -119,13 +122,6 @@ const VIEW_TABS: { key: 'entries' | 'where' | 'items'; label: string }[] = [
 ];
 
 /** [x, y, radius, opacity] in the summary card's 340 × 200 box. */
-const HERO_STARS = [
-  [24, 28, 1.3, 0.5],
-  [90, 14, 1, 0.4],
-  [156, 44, 1.2, 0.35],
-  [64, 150, 1.1, 0.3],
-  [200, 22, 1.4, 0.55],
-] as const;
 
 export const QUICK_ADD = [100, 500, 1000];
 
@@ -357,24 +353,14 @@ export function ExpensesScreen({ navigation, route }: Props) {
     : (PERIOD_OPTIONS.find((p) => p.key === period)?.label ?? '');
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Expenses"
-          onBack={() => navigation.goBack()}
-          right={
-            <Pressable
-              onPress={() => navigation.navigate('AddExpense')}
-              style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Add expense"
-            >
-              <IconPlus size={16} color={colors.white} />
-              <Text style={styles.addBtnText}>Add</Text>
-            </Pressable>
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Expenses"
+        onBack={() => navigation.goBack()}
+        right={
+          <HeaderButton Icon={IconPlus} text="Add" label="Add expense" onPress={() => navigation.navigate('AddExpense')} />
+        }
+      />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -390,64 +376,26 @@ export function ExpensesScreen({ navigation, route }: Props) {
           />
         }
       >
+        <PageHero
+          label={`${isOwner ? 'Shop spending' : 'You logged'} · ${periodLabel}`}
+          value={formatRupees(total)}
+          note={`${live.length} entr${live.length === 1 ? 'y' : 'ies'}${
+            categories[0] ? ` · most on ${EXPENSE_CATEGORY_LABEL[categories[0]].toLowerCase()}` : ''
+          }`}
+          stats={PAID_WITH.map((m) => ({
+            label: m.key === 'cash' ? 'Drawer cash' : m.label,
+            value: formatRupees(byMethod[m.key]),
+          }))}
+        />
+
         <PeriodSelect
           value={period}
           onChange={(next) => {
             setCustomRange(null);
             setPeriod(next);
           }}
-          menuTitle="Show expenses for"
           custom={{ range: customRange, onApply: setCustomRange }}
         />
-
-        {/* Spending at a glance: total, where it went, and how it was paid */}
-        <LinearGradient
-          colors={brandGradients.hero.colors as unknown as string[]}
-          locations={brandGradients.hero.locations as unknown as number[]}
-          start={brandGradients.hero.start}
-          end={brandGradients.hero.end}
-          style={styles.hero}
-        >
-          <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 340 200" preserveAspectRatio="xMidYMid slice">
-            {HERO_STARS.map(([x, y, r, o]) => (
-              <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-            ))}
-          </Svg>
-          <Svg style={styles.heroMark} width={140} height={140} viewBox="0 0 256 256">
-            <G>
-              <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-              <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-              <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-            </G>
-          </Svg>
-          <Text style={styles.heroEyebrow}>
-            {isOwner ? 'Shop spending' : 'You logged'} · {periodLabel}
-          </Text>
-          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-            {formatRupees(total)}
-          </Text>
-          <Text style={styles.heroMeta}>
-            {live.length} entr{live.length === 1 ? 'y' : 'ies'}
-            {categories[0] ? ` · most on ${EXPENSE_CATEGORY_LABEL[categories[0]]}` : ''}
-          </Text>
-          {categories.length > 0 ? (
-            <View style={styles.heroBar}>
-              {categories.map((c) => (
-                <View key={c} style={{ flex: byCategory[c] ?? 0, backgroundColor: CATEGORY_BAR[c] }} />
-              ))}
-            </View>
-          ) : null}
-          <View style={styles.heroChips}>
-            {PAID_WITH.map((m) => (
-              <View key={m.key} style={styles.heroChip}>
-                <Text style={styles.heroChipLabel}>{m.key === 'cash' ? 'Drawer cash' : m.label}</Text>
-                <Text style={styles.heroChipValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatRupees(byMethod[m.key])}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </LinearGradient>
 
         {error ? (
           <View style={styles.notice}>
@@ -517,7 +465,7 @@ export function ExpensesScreen({ navigation, route }: Props) {
         ) : items.length === 0 ? (
           <View style={styles.emptyCard}>
             <View style={styles.emptyIcon}>
-              <IconReceipt size={28} color={colors.indigo} />
+              <IconReceipt size={28} color={colors.white} />
             </View>
             <Text style={styles.emptyTitle}>No expenses {period === 'today' ? 'today' : 'in this period'}</Text>
             <Text style={styles.emptyBody}>Bought chemicals or paid a bill? Log it so the profit numbers stay right.</Text>
@@ -533,22 +481,12 @@ export function ExpensesScreen({ navigation, route }: Props) {
         ) : (
           <>
             {/* One list at a time, so the screen stays short */}
-            <View style={styles.tabs}>
-              {VIEW_TABS.filter((t) => t.key === 'entries' || (t.key === 'where' ? categories.length > 0 : bought.length > 0)).map((t) => {
-                const on = tab === t.key;
-                return (
-                  <Pressable
-                    key={t.key}
-                    onPress={() => setTab(t.key)}
-                    style={({ pressed }) => [styles.tab, on && styles.tabOn, pressed && !on && styles.pressed]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Tabs
+              inset
+              items={VIEW_TABS.filter((t) => t.key === 'entries' || (t.key === 'where' ? categories.length > 0 : bought.length > 0))}
+              value={tab}
+              onChange={setTab}
+            />
 
             {tab === 'where' && categories.length > 0 ? (
             <View style={[styles.band, styles.breakdown]}>
@@ -556,7 +494,7 @@ export function ExpensesScreen({ navigation, route }: Props) {
                 {categories.map((c) => (
                   <View
                     key={c}
-                    style={{ flex: byCategory[c] ?? 0, backgroundColor: CATEGORY_TONE[c].fg }}
+                    style={{ flex: byCategory[c] ?? 0, backgroundColor: CATEGORY_SHADE[c] }}
                   />
                 ))}
               </View>
@@ -660,7 +598,7 @@ export function ExpensesScreen({ navigation, route }: Props) {
                       <View
                         style={[
                           styles.catIcon,
-                          { backgroundColor: voided ? '#F1F5F9' : CATEGORY_TONE[cat].bg },
+                          { backgroundColor: voided ? colors.surface : CATEGORY_TONE[cat].bg },
                         ]}
                       >
                         <ExpenseCategoryIcon
@@ -1150,51 +1088,13 @@ function ExpenseDetailSheet({
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.lg },
-  pressed: { opacity: 0.8 },
-  pressedRow: { backgroundColor: colors.surface },
-  loader: { marginTop: spacing.lg },
-  addBtn: {
+  sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.water,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md - 2,
-    height: 36,
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.sm,
   },
-  addBtnText: { ...typography.label, color: colors.white },
-
-  hero: {
-    marginHorizontal: spacing.md,
-    borderRadius: radius.xl,
-    padding: spacing.md + 2,
-    gap: 2,
-    overflow: 'hidden',
-  },
-  heroMark: { position: 'absolute', right: -22, top: -14 },
-  heroBar: {
-    flexDirection: 'row',
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    marginTop: spacing.sm + 2,
-    gap: 2,
-  },
-  heroChips: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  heroChip: {
-    flex: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    gap: 1,
-  },
-  heroChipLabel: { ...typography.caption, fontSize: 11, color: 'rgba(255,255,255,0.75)', letterSpacing: 0.3 },
-  heroChipValue: { ...typography.bodyStrong, fontSize: 15.5, color: colors.white, fontWeight: '800' },
   syncBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1207,71 +1107,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.amberLight,
   },
+  noticeText: look.noticeText,
+  notice: look.notice,
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.lg },
+  pressed: { opacity: 0.8 },
+  pressedRow: { backgroundColor: colors.surface },
+  loader: { marginTop: spacing.lg },
   syncBarText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0, fontWeight: '700' },
   syncBarAction: { ...typography.label, fontSize: 13, color: colors.amberDeep, fontWeight: '800' },
-  tabs: {
-    flexDirection: 'row',
-    marginHorizontal: spacing.md,
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tab: { flex: 1, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  tabOn: { backgroundColor: colors.indigo },
-  tabText: { ...typography.label, fontSize: 13, color: colors.slateDeep },
-  tabTextOn: { color: colors.white, fontWeight: '800' },
   tabHint: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0, paddingHorizontal: spacing.md, marginBottom: -spacing.sm },
-  emptyCard: {
-    marginHorizontal: spacing.md,
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xl,
-    gap: spacing.sm,
-    borderRadius: radius.xl,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  heroEyebrow: { ...typography.label, fontSize: 14, color: 'rgba(255,255,255,0.88)' },
-  heroValue: {
-    ...typography.display,
-    fontSize: 42,
-    color: colors.white,
-    letterSpacing: -1,
-    marginTop: 2,
-  },
-  heroMeta: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.9)' },
-
-  notice: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'center',
-    backgroundColor: '#FFFBEB',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#FDE68A',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    marginTop: -spacing.sm,
-  },
-  noticeText: {
-    ...typography.caption,
-    color: colors.amberDeep,
-    flex: 1,
-    letterSpacing: 0,
-    fontSize: 13,
-  },
-
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    marginBottom: spacing.sm,
-  },
+  emptyCard: look.emptyCard,
   sectionTitle: {
     ...typography.heading,
     fontSize: 17,
@@ -1279,12 +1124,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   dayTotal: { ...typography.bodyStrong, fontSize: 14, color: colors.slateDeep },
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
+  band: look.card,
   breakdown: { paddingHorizontal: spacing.md, paddingVertical: spacing.md, gap: spacing.sm + 4 },
   stack: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', gap: 2 },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
@@ -1318,16 +1158,8 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
 
-
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 6,
-    backgroundColor: colors.white,
-  },
+  divider: look.divider,
+  row: look.row,
   catIcon: {
     width: 42,
     height: 42,
@@ -1336,47 +1168,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowCopy: { flex: 1, gap: 3 },
-  rowTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15.5, fontWeight: '700' },
+  rowTitle: look.rowTitle,
   metaLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   catTag: { ...typography.caption, fontSize: 12, fontWeight: '800', letterSpacing: 0 },
-  rowMeta: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.slate,
-    letterSpacing: 0,
-    flexShrink: 1,
-  },
+  rowMeta: look.rowMeta,
   pendingText: { color: colors.amberDeep, fontWeight: '700' },
   failedText: { color: colors.danger, fontWeight: '700' },
   voidLine: { ...typography.caption, color: colors.danger, letterSpacing: 0, fontSize: 12 },
   rowAmount: { ...typography.heading, fontSize: 16, color: colors.waterInk },
   strike: { textDecorationLine: 'line-through', color: colors.slate },
 
-  emptyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 22,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.xs,
-  },
-  emptyTitle: { ...typography.heading, fontSize: 18, color: colors.waterInk },
-  emptyBody: {
-    ...typography.body,
-    color: colors.slateDeep,
-    textAlign: 'center',
-    fontSize: 14,
-    lineHeight: 20,
-  },
+  emptyIcon: look.emptyIcon,
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
   emptyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     height: 40,
     paddingHorizontal: 18,
-    borderRadius: radius.pill,
-    backgroundColor: colors.water,
+    borderRadius: 13,
+    backgroundColor: '#1F2C82',
     marginTop: spacing.sm,
   },
   emptyBtnText: { ...typography.label, fontSize: 14, color: colors.white },
@@ -1388,7 +1200,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
     lineHeight: 18,
   },
-
 
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   titleShrink: { flexShrink: 1 },
@@ -1426,7 +1237,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: '#93C5FD',
-    backgroundColor: '#F0F9FF',
+    backgroundColor: colors.surface,
     paddingHorizontal: spacing.sm,
   },
   slotMissing: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.sm },

@@ -46,7 +46,7 @@ export function WashPlansPane() {
           <CatalogHero
             eyebrow="Mana Wash HQ"
             title="Plans"
-            meta="Washes over months at a discount: sold at communities, at the shop counter, or both."
+            meta="Many washes, paid once."
             chips={[
               { label: 'Plans', value: activePlans },
               { label: 'Pay by', value: formatClock(data.data.rules.payDeadlineTime) },
@@ -62,8 +62,8 @@ export function WashPlansPane() {
             {plans.map((p) => (
               <BandRow
                 key={p.id}
-                icon={<IconSparkle size={18} color={p.active ? colors.tealDeep : colors.slate} />}
-                iconBg={p.active ? '#CCFBF1' : '#F1F5F9'}
+                icon={<IconSparkle size={18} color={p.active ? colors.white : colors.slate} />}
+                iconBg={p.active ? colors.indigoTile : colors.surface}
                 title={p.name}
                 subtitle={[
                   `${p.washes} washes · ${p.months === 1 ? '1 month' : `${p.months} months`}`,
@@ -115,7 +115,7 @@ export function WashPlansPane() {
             />
             <BandRow
               icon={<IconSparkle size={18} color={colors.tealDeep} />}
-              iconBg="#CCFBF1"
+              iconBg={colors.tealPale}
               title="GST on receipts"
               subtitle={
                 rules?.gstRateBp
@@ -251,7 +251,6 @@ function RulesSheet({
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
@@ -264,7 +263,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.surface,
     justifyContent: 'center',
   },
   offPillText: { ...typography.caption, fontSize: 11, color: colors.slateDeep, fontWeight: '800', letterSpacing: 0 },
@@ -272,7 +271,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.amberPale,
     justifyContent: 'center',
   },
   popPillText: { ...typography.caption, fontSize: 11, color: colors.amberDeep, fontWeight: '800', letterSpacing: 0 },

@@ -14,8 +14,6 @@ import {
   View,
   unstable_batchedUpdates,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   bodyTypeForName,
@@ -23,12 +21,12 @@ import {
   PRICE_SIZES,
   priceSizeOfBody,
   couponDiscount,
-  formatDuration,
   isValidPhone,
   normalizePhone,
   parseServiceAppliesTo,
   parseServiceKind,
   parseVehicleCategory,
+  NO_NAME,
   serviceAppliesToCategory,
   distanceKm,
   roadKm,
@@ -42,41 +40,30 @@ import {
 } from '@mana/domain';
 import {
   ScreenContainer,
-  IconChevronLeft,
-  IconClose,
-  IconPerson,
-  IconPhone,
-  IconPlate,
-  IconSearch,
-  IconTag,
   showToast,
   colors,
-  gradients,
-  radius,
   spacing,
   typography,
-  MakeLogo,
-  VehicleArt,
-  suggestedTypeId,
 } from '@mana/ui';
 import {
   VEHICLE_CARD_COMPACT_WIDTH,
   VehicleTypeCard,
 } from '../components/VehicleTypeIcon';
-import { GROUP_TONE, ServicePickRow } from '../components/ServicePickRow';
-import { FieldRow, StepHeader, type StepState } from '../components/newWash/FormParts';
+import { PageHeader } from '../components/page/PageHeader';
+import { TILE, look } from '../components/page/look';
+import { ExtraRow, FieldRow } from '../components/newWash/FormParts';
+import { KnownHeader, OtherVehicles, PlateField } from '../components/newWash/PlateHeader';
+import { MatchList } from '../components/newWash/MatchList';
+import { AddonButtons, SizeButtons, WashPicker } from '../components/newWash/WashPicker';
 import { CheckoutBar } from '../components/newWash/CheckoutBar';
-import { CustomerSearch } from '../components/newWash/CustomerSearch';
-import { WelcomeCard, type RepeatOffer } from '../components/newWash/WelcomeCard';
 import { CouponOffer, type UsableCoupon } from '../components/newWash/CouponOffer';
-import { PlanWashCard, type ShopPlan } from '../components/newWash/PlanWashCard';
+import { PlanWashCard, RenewCardRow, type PlanOption, type RenewCard, type ShopPlan } from '../components/newWash/PlanWashCard';
 import { ReferralField, useReferralQuote } from '../components/newWash/ReferralField';
 import { SellerField } from '../components/newWash/SellerField';
 import { RewardsPanel } from '../components/newWash/RewardsPanel';
 import { VisitCard } from '../components/newWash/VisitCard';
+import { useCardOffers } from '../components/cards/cardApi';
 import { SellPlanSheet } from '../components/newWash/SellPlanSheet';
-import { AddonsPicker } from '../components/newWash/AddonsPicker';
-import { VehicleModelPicker, useModelEdits } from '../components/newWash/VehicleModelPicker';
 import { BeforePhotos, type PendingPhoto } from '../components/newWash/BeforePhotos';
 import { offerPhoto } from '../utils/requiredPhoto';
 import { deleteLocalCopy } from '../offline/photoFiles';
@@ -111,6 +98,7 @@ import {
   type SearchHit,
 } from '../utils/customerSearch';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -123,9 +111,22 @@ const VEHICLE_FAMILIES: { id: VehicleCategory; label: string }[] = [
   { id: 'bike', label: 'Bikes' },
 ];
 
-const STEP_LABELS = ['Customer', 'Vehicle', 'Services'] as const;
 /** Show the service search only when the menu is long enough to need it. */
-const SEARCH_THRESHOLD = 6;
+const SEARCH_THRESHOLD = 12;
+
+/** A whole number plate ("AP39AB1234"): nothing more to type, so the page moves on by itself. */
+const WHOLE_PLATE = /^[A-Z]{2}\d{2}[A-Z]{1,3}\d{4}$/;
+const WHOLE_PHONE = /^[6-9]\d{9}$/;
+
+/** How most plates here start ("AP40"), from the vehicles we know. */
+function plateStarts(entries: readonly DirectoryEntry[]): string[] {
+  const seen = new Map<string, number>();
+  for (const e of entries) {
+    const start = e.registrationNumber.slice(0, 4);
+    if (/^[A-Z]{2}\d{2}$/.test(start)) seen.set(start, (seen.get(start) ?? 0) + 1);
+  }
+  return [...seen].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([start]) => start);
+}
 
 interface CachedCatalog {
   services: Array<{
@@ -259,17 +260,17 @@ type CustomerMode = 'search' | 'known' | 'form';
 export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   const prefillReg = route.params?.registration;
   const prefilled = useRef(false);
-  const insets = useSafeAreaInsets();
   const { submit, online } = useSync();
   const { user } = useAuth();
   const { rewards: rewardSettings, rewardsOn, refreshRewards, refreshStock } = useShop();
   const directory = useDirectory();
   const scrollRef = useRef<ScrollView>(null);
-  const searchRef = useRef<TextInput>(null);
+  /** The plate box: finds a customer first, then holds the new vehicle's number. */
   const regRef = useRef<TextInput>(null);
   const phoneRef = useRef<TextInput>(null);
   const nameRef = useRef<TextInput>(null);
   const servicesY = useRef(0);
+  const vehicleY = useRef(0);
 
   // The catalog as one value (one redraw per load), starting from the copy kept in memory.
   const shopId = user?.shopId;
@@ -303,14 +304,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   const [customerName, setCustomerName] = useState('');
   const [vehicleFamily, setVehicleFamily] = useState<VehicleCategory>('car');
   const [vehicleTypeId, setVehicleTypeId] = useState<string | null>(null);
-  /** Company and model from the size guide's list; the model picks the vehicle type. */
-  const [make, setMake] = useState<string | null>(null);
-  const [model, setModel] = useState<string | null>(null);
-  /** The type is being picked by hand (model not listed, or the suggestion overridden). */
-  const [manualType, setManualType] = useState(false);
-  /** The optional company and model picker under the sizes. */
-  const [modelOpen, setModelOpen] = useState(false);
-  const modelEdits = useModelEdits(opened);
+  const [referralOpen, setReferralOpen] = useState(false);
   /** Before photos taken here; they go up with the wash when it's started. */
   const [beforePhotos, setBeforePhotos] = useState<PendingPhoto[]>([]);
   // Leaving New Wash without starting the wash: its photos are of nothing, so drop their files.
@@ -336,12 +330,21 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   const [freeIds, setFreeIds] = useState<Set<string>>(new Set());
   /** The customer's community plans, and the one paying for this wash. */
   const [shopPlans, setShopPlans] = useState<ShopPlan[]>([]);
+  /** The wash ticked by the app from last time (not by a person): a card may change it. */
+  const tickedForThem = useRef<string | null>(null);
+  /** The card already picked by itself for this car: left out by hand, it stays out. */
+  const cardTried = useRef<string | null>(null);
+  /** The customer wants to pay and keep the card's washes: tapped off by hand. */
+  const cardLeftOut = useRef(false);
   const [planOrderId, setPlanOrderId] = useState<string | null>(null);
   /** Which of a counter plan's washes pays: its everyday one or its better one. */
   const [planKind, setPlanKind] = useState<string | null>(null);
   /** Plans bought at this counter for the vehicle. */
   const [counterPlans, setCounterPlans] = useState<ShopPlan[]>([]);
+  /** This car's finished cards, there to be filled again. */
+  const [renewCards, setRenewCards] = useState<RenewCard[]>([]);
   const [selling, setSelling] = useState(false);
+  const hasCards = useCardOffers().length > 0;
   /** Who got a commission service; `null` means whoever is entering the wash. */
   const [sellers, setSellers] = useState<Person[] | null>(null);
 
@@ -481,7 +484,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   useEffect(() => {
     if (!opened) return;
     void refreshDirectory({ force: true });
-    if (!prefillReg && !route.params?.addVehicleFor) searchRef.current?.focus();
+    if (!prefillReg && !route.params?.addVehicleFor) regRef.current?.focus();
   }, [opened, refreshDirectory, prefillReg, route.params?.addVehicleFor]);
 
   // ---------- Vehicle + services ----------
@@ -508,6 +511,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
       return [];
     });
   }, [vehicleTypes, prices]);
+  const noSizes = vehicleTypes.length > 0 && sizeChoices.length === 0;
   const selectedSize = selectedVehicle ? priceSizeOfBody(typeKeyOf(selectedVehicle)) : null;
 
   // A service is offered for exactly the vehicles the owner priced it for.
@@ -549,53 +553,11 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     selectVehicle(vt, { scroll: true });
   };
 
-  const clearModel = () => {
-    setMake(null);
-    setModel(null);
-    setManualType(false);
-    setModelOpen(false);
-  };
-
-  // One tap on a size: its prices open. A model picked earlier of another size is dropped.
+  // One tap on a size: its prices open.
   const pickSize = (vt: WashVehicleType) => {
-    if (make && model && priceSizeOfBody(typeKeyOf(vt))?.key !== selectedSize?.key) clearModel();
-    setManualType(false);
     if (vehicleTypeId === vt.id) return;
     selectVehicle(vt, { scroll: true });
   };
-
-  // A new company starts over: its models (and so the type) are different.
-  const pickMake = (next: string) => {
-    if (next === make) return;
-    animate();
-    setMake(next);
-    setModel(null);
-    setManualType(false);
-    setVehicleTypeId(null);
-    setSelectedServiceIds(new Set());
-    setFreeIds(new Set());
-  };
-
-  // The model picks the type, and the menu opens; with no type for it here, it's picked by hand.
-  const pickModel = (next: string, typeId: string | null) => {
-    setModel(next);
-    const vt = typeId ? vehicleTypes.find((v) => v.id === typeId) : undefined;
-    if (vt) {
-      setManualType(false);
-      setVehiclePickerOpen(false);
-      selectVehicle(vt, { scroll: true });
-      return;
-    }
-    animate();
-    setManualType(true);
-    setVehicleTypeId(null);
-    setSelectedServiceIds(new Set());
-    setFreeIds(new Set());
-  };
-  const modelTypeId = useMemo(
-    () => (make && model ? suggestedTypeId(vehicleTypes, make, model, modelEdits) : null),
-    [make, model, vehicleTypes, modelEdits],
-  );
 
   const switchWashMode = (next: DeliveryMode) => {
     if (next === washMode) return;
@@ -721,7 +683,6 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   const hasPhone = !noPhone && isValidPhone(phoneDigits);
   /** The customer step can be finished: a valid number, or "didn't give one". */
   const phoneOk = noPhone || hasPhone;
-  const nameOk = customerName.trim().length > 0;
 
   const vehicleTypeName = useCallback(
     (id: string) => vehicleTypes.find((vt) => vt.id === id)?.name ?? 'Vehicle',
@@ -733,7 +694,8 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     () => searchDirectory(directory.entries, query),
     [directory.entries, query],
   );
-  const recents = useMemo(() => recentEntries(directory.entries), [directory.entries]);
+  const recents = useMemo(() => recentEntries(directory.entries, 4), [directory.entries]);
+  const starts = useMemo(() => plateStarts(directory.entries), [directory.entries]);
 
   // Directory answers first; the server is only asked for an exact plate / phone it doesn't know.
   const dirPlate = useMemo(
@@ -848,6 +810,9 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   );
 
   const clearOrder = () => {
+    tickedForThem.current = null;
+    cardTried.current = null;
+    cardLeftOut.current = false;
     setSelectedServiceIds(new Set());
     setFreeIds(new Set());
     setPlanOrderId(null);
@@ -856,6 +821,8 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setDiscountOpen(false);
     setDiscountRupees('');
     setDiscountReason('');
+    setReferralOpen(false);
+    setReferrerPhone('');
   };
 
   const pickEntry = (entry: DirectoryEntry) => {
@@ -868,16 +835,27 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setVehiclePickerOpen(false);
     setRegistration(entry.registrationNumber);
     setPhone(entry.customerPhone ?? '');
-    setNoPhone(entry.customerPhone == null);
+    setNoPhone(!entry.customerPhone);
     setCustomerName(entry.customerName);
     clearOrder();
-    setMake(entry.make ?? null);
-    setModel(entry.make ? (entry.model ?? null) : null);
-    setManualType(false);
     const vt = vehicleTypes.find((v) => v.id === entry.vehicleTypeId);
     if (vt) {
       setVehicleFamily(vt.category);
       setVehicleTypeId(vt.id);
+      // Most people want what they had last time: that wash comes ticked (add-ons are asked again).
+      const last = entry.lastServices.find(({ serviceId }) => {
+        const service = services.find((x) => x.id === serviceId);
+        return (
+          service &&
+          parseServiceKind(service.kind) === 'wash' &&
+          serviceAppliesToCategory(service.appliesTo, vt.category) &&
+          prices.some((x) => x.serviceId === serviceId && x.vehicleTypeId === vt.id)
+        );
+      });
+      if (last) {
+        tickedForThem.current = last.serviceId;
+        setSelectedServiceIds(new Set([last.serviceId]));
+      }
     } else {
       setVehicleTypeId(null);
     }
@@ -916,6 +894,8 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   const startNewCustomer = () => {
     animate();
     const q = query.trim();
+    setQuery('');
+    setNoPhone(false);
     setKnown(null);
     setMode('form');
     setOwnership(null);
@@ -924,10 +904,40 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setPhone(queryKind === 'phone' ? normalizePhone(q.replace(/\D/g, '')) : '');
     setCustomerName(queryKind === 'name' ? titleCase(q) : '');
     setVehicleTypeId(null);
-    clearModel();
     clearOrder();
     focusSoon(queryKind === 'plate' ? phoneRef : regRef);
   };
+
+  // A whole plate or mobile number typed: straight on, with no button to press.
+  const typed = useRef('');
+  useEffect(() => {
+    const q = normalizeReg(query);
+    if (mode !== 'search' || !directory.ready || q === typed.current) return;
+    typed.current = q;
+    if (WHOLE_PLATE.test(q)) {
+      const saved = directory.entries.find((e) => e.registrationNumber === q);
+      if (saved) pickEntry(saved);
+      else startNewCustomer();
+    } else if (WHOLE_PHONE.test(q) && !findByPhone(directory.entries, q)) startNewCustomer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, mode, directory.ready]);
+
+  // In the form, a finished number moves on to what's still missing; with nothing left to type,
+  // the keyboard goes away and the sizes show.
+  const plateDone = mode === 'form' && WHOLE_PLATE.test(reg);
+  const phoneDone = mode === 'form' && hasPhone;
+  const wasDone = useRef({ plate: false, phone: false });
+  useEffect(() => {
+    const was = wasDone.current;
+    wasDone.current = { plate: plateDone, phone: phoneDone };
+    if (plateDone && !was.plate && regRef.current?.isFocused()) {
+      if (phoneOk) Keyboard.dismiss();
+      else phoneRef.current?.focus();
+    } else if (phoneDone && !was.phone && phoneRef.current?.isFocused()) {
+      if (regOk) Keyboard.dismiss();
+      else regRef.current?.focus();
+    }
+  }, [plateDone, phoneDone, phoneOk, regOk]);
 
   const editKnown = () => {
     animate();
@@ -945,11 +955,10 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setVehiclePickerOpen(false);
     setAddingFor(entry.customerId);
     setPhone(entry.customerPhone ?? '');
-    setNoPhone(entry.customerPhone == null);
+    setNoPhone(!entry.customerPhone);
     setCustomerName(entry.customerName);
     setRegistration('');
     setVehicleTypeId(null);
-    clearModel();
     clearOrder();
     focusSoon(regRef);
   };
@@ -959,6 +968,8 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
 
   const backToSearch = () => {
     animate();
+    setQuery('');
+    typed.current = '';
     for (const p of beforePhotos) void deleteLocalCopy(p.uri);
     setBeforePhotos([]);
     setMode('search');
@@ -971,9 +982,8 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setCustomerName('');
     setVehicleTypeId(null);
     setVehiclePickerOpen(false);
-    clearModel();
     clearOrder();
-    focusSoon(searchRef);
+    focusSoon(regRef);
   };
 
   const cancelEdit = () => {
@@ -988,7 +998,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setOwnership(null);
     setRegistration(known.registrationNumber);
     setPhone(known.customerPhone ?? '');
-    setNoPhone(known.customerPhone == null);
+    setNoPhone(!known.customerPhone);
     setCustomerName(known.customerName);
   };
 
@@ -1095,17 +1105,22 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   // Plans bought at this counter belong to the vehicle (its number plate).
   const counterReg = mode !== 'search' && regOk && online ? reg : null;
   const loadCounterPlans = useCallback(async () => {
-    if (!counterReg) return setCounterPlans([]);
+    if (!counterReg) {
+      setRenewCards([]);
+      return setCounterPlans([]);
+    }
     try {
       const res = await api['shop-plans'].vehicle.$get({ query: { registrationNumber: counterReg } });
       if (!res.ok) return;
       const body = await res.json();
+      setRenewCards(body.renew ?? []);
       setCounterPlans(
         body.plans.map((p) => ({
           orderId: p.orderId,
-          placeName: 'Bought at the shop',
+          placeName: p.card ? p.card.holder.name : 'Bought at the shop',
           // Its last day plus the grace week: the last day it can still pay.
-          unit: `use by ${new Date(`${p.useBy}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`,
+          // (A card's own last day: its quiet extra week isn't said.)
+          unit: `till ${new Date(`${p.card ? p.endsOn : p.useBy}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`,
           planName: p.title,
           vehicle: p.vehicle,
           washesUsed: p.washesUsed,
@@ -1114,6 +1129,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
           problem: p.problem,
           source: 'shop' as const,
           options: p.options,
+          card: p.card ? { id: p.card.id, label: p.card.label, tier: p.card.tier } : null,
         })),
       );
     } catch {
@@ -1122,8 +1138,11 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   }, [counterReg]);
   useEffect(() => {
     setCounterPlans([]);
+    setRenewCards([]);
     void loadCounterPlans();
   }, [loadCounterPlans]);
+  // Back from selling a card for this car: it's there to use at once.
+  useEffect(() => navigation.addListener('focus', () => void loadCounterPlans()), [navigation, loadCounterPlans]);
 
   // A plan belongs to one car: hide plans for the customer's other plates.
   const visiblePlans = useMemo(
@@ -1138,7 +1157,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
   const defaultKind = (plan: ShopPlan): string | null =>
     plan.options?.find((o) => o.left > 0 && o.service && servicesForVehicle.some((s) => s.id === o.service?.id))?.key ?? null;
 
-  const planBlocked = (plan: ShopPlan, kind: string | null = defaultKind(plan)): string | null => {
+  const planBlocked = (plan: ShopPlan, kind: string | null = defaultKind(plan), swapsCombo = false): string | null => {
     if (!online) return 'Needs internet to use';
     if (washMode !== 'hub') return 'Plan washes here are for washes at the shop';
     if (!selectedVehicle) return 'Pick the vehicle size first';
@@ -1148,7 +1167,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     const offered = servicesForVehicle.some((s) => s.id === service.id) && priceFor(service.id) != null;
     if (!offered) return `${service.name} isn’t on the ${selectedVehicle.name} menu`;
     const combo = coveredBy.get(service.id);
-    if (combo) return `In the ${combo} combo — pick ${service.name} on its own`;
+    if (combo && !swapsCombo) return `In the ${combo} combo — pick ${service.name} on its own`;
     return null;
   };
 
@@ -1169,7 +1188,9 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     activePlan.problem == null &&
     planBlocked(activePlan, activeKind) == null &&
     (selectedServiceIds.has(planService.id) || betterWash != null);
-  const planSaving = planActive && planPrice != null ? planPrice : 0;
+  // A bigger car on a smaller membership card: the card pays up to its own size's price.
+  const planCover = activePlan?.options?.find((o) => o.key === activeKind)?.cover ?? null;
+  const planSaving = planActive && planPrice != null ? Math.min(planPrice, planCover ?? planPrice) : 0;
 
   // Unpicking the covered service (with no better wash picked instead) drops the plan wash with it.
   useEffect(() => {
@@ -1191,15 +1212,16 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setPlanKind(kind);
   };
 
-  const togglePlan = (plan: ShopPlan, kind: string | null = defaultKind(plan)) => {
+  const togglePlan = (plan: ShopPlan, kind: string | null = defaultKind(plan), swapsCombo = false) => {
     animate();
     if (planOrderId === plan.orderId) {
+      cardLeftOut.current = true;
       setPlanOrderId(null);
       setPlanKind(null);
       return;
     }
     const service = planServiceOf(plan, kind);
-    if (plan.problem || planBlocked(plan, kind) || !service) return;
+    if (plan.problem || planBlocked(plan, kind, swapsCombo) || !service) return;
     // One kind of discount per bill: the plan wash replaces every other one.
     setCouponApplied(false);
     setFreeIds(new Set());
@@ -1208,8 +1230,74 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setDiscountRupees('');
     setDiscountReason('');
     if (!selectedServiceIds.has(service.id)) toggleService(service.id);
+    cardLeftOut.current = false;
     setPlanKind(plan.options ? kind : null);
     setPlanOrderId(plan.orderId);
+  };
+
+  /**
+   * A wash tapped on the price list, with a membership card for this car. A wash the card holds is
+   * taken from the card; for a dearer one the card gives its best wash, so the customer pays the
+   * least. Tapping the card off keeps it out.
+   */
+  const pickWash = (serviceId: string) => {
+    const otherDiscount = freeIds.size > 0 || couponApplied || Boolean(discountRupees);
+    const plan = activePlan?.card
+      ? activePlan
+      : cardLeftOut.current || otherDiscount
+        ? undefined
+        : counterPlans.find((p) => p.card && !p.problem);
+    const options = plan?.options?.filter((o) => o.left > 0 && o.service && !planBlocked(plan, o.key, true)) ?? [];
+    if (!plan || selectedServiceIds.has(serviceId) || !options.length) return toggleService(serviceId);
+    const held = options.find((o) => o.service?.id === serviceId);
+    if (held) {
+      if (activePlan?.orderId !== plan.orderId) return togglePlan(plan, held.key, true);
+      toggleService(serviceId);
+      setPlanKind(held.key);
+      return;
+    }
+    toggleService(serviceId);
+    const price = priceFor(serviceId) ?? 0;
+    const priceOf = (o: PlanOption) => priceFor(o.service!.id) ?? 0;
+    const pays = (o: PlanOption) => Math.min(priceOf(o), o.cover ?? priceOf(o));
+    const best = options.filter((o) => priceOf(o) < price).sort((a, b) => pays(b) - pays(a))[0];
+    if (!best) return;
+    setPlanKind(best.key);
+    setPlanOrderId(plan.orderId);
+  };
+
+  // A car on a membership card: the card is picked by itself, so nobody is charged by mistake.
+  // It keeps last time's wash when the card has it, and never undoes what a person chose.
+  useEffect(() => {
+    const plan = counterPlans.find((p) => p.card && !p.problem);
+    if (!plan || !selectedVehicle || planOrderId) return;
+    const key = [plan.orderId, reg, planPhone, selectedVehicle.id, washMode].join('|');
+    if (cardTried.current === key) return;
+    const same = plan.options?.find((o) => o.left > 0 && o.service && selectedServiceIds.has(o.service.id));
+    const theirs = [...selectedServiceIds].some((id) => id !== tickedForThem.current);
+    if (freeIds.size > 0 || discountRupees || (theirs && !same)) {
+      cardTried.current = key;
+      return;
+    }
+    const kind = same?.key ?? defaultKind(plan);
+    if (!kind || planBlocked(plan, kind, true)) return;
+    cardTried.current = key;
+    togglePlan(plan, kind, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counterPlans, selectedVehicle, servicesForVehicle, planOrderId, reg, planPhone, washMode, selectedServiceIds]);
+
+  /** Membership cards take the place of plans once the branch sells them. */
+  const sellPlan = () => {
+    if (!hasCards) return setSelling(true);
+    if (!selectedVehicle) return;
+    navigation.navigate('MemberCards', {
+      sellTo: {
+        ...(known && !known.customerId.startsWith('local:') && known.customerPhone === phoneDigits ? { customerId: known.customerId } : {}),
+        phone: phoneDigits,
+        name: customerName.trim() || known?.customerName?.trim() || '',
+        cars: [{ registrationNumber: reg, vehicleTypeId: selectedVehicle.id, vehicleName: selectedVehicle.name }],
+      },
+    });
   };
 
   const onGiftGiven = () => {
@@ -1293,71 +1381,29 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     });
   };
 
-  // ---------- Repeat last wash ----------
-
-  const repeatIds = useMemo(() => {
-    if (mode !== 'known' || !known || !vehicleTypeId) return [];
-    const offered = new Set(servicesForVehicle.map((s) => s.id));
-    return known.lastServices
-      .map((s) => s.serviceId)
-      .filter((id) => offered.has(id) && priceFor(id) != null);
-  }, [mode, known, vehicleTypeId, servicesForVehicle, priceFor]);
-
-  const repeatOffer = useMemo<RepeatOffer | null>(() => {
-    if (repeatIds.length === 0 || !vehicleTypeId) return null;
-    try {
-      const { subtotal: total } = calculatePrice(
-        repeatIds.map((serviceId) => ({ serviceId, quantity: 1 })),
-        vehicleTypeId,
-        prices,
-      );
-      const names = repeatIds
-        .map((id) => services.find((s) => s.id === id)?.name ?? '')
-        .filter(Boolean);
-      return {
-        summary: names.join(' + '),
-        total,
-        applied:
-          selectedServiceIds.size === repeatIds.length &&
-          repeatIds.every((id) => selectedServiceIds.has(id)),
-      };
-    } catch {
-      return null;
-    }
-  }, [repeatIds, vehicleTypeId, prices, services, selectedServiceIds]);
-
-  const repeatLastWash = () => {
-    animate();
-    setSelectedServiceIds(new Set(repeatIds));
-  };
-
   // ---------- Validation + steps ----------
 
   const customerDone =
     mode === 'known' ||
-    (mode === 'form' && regOk && phoneOk && nameOk && (!conflict || ownership !== null));
+    (mode === 'form' && regOk && phoneOk && (!conflict || ownership !== null));
   const stepsDone = [customerDone, Boolean(vehicleTypeId), selectedServiceIds.size > 0];
   const activeStep = stepsDone.findIndex((d) => !d);
-  const stepState = (i: number): StepState =>
-    stepsDone[i] ? 'done' : i === activeStep ? 'active' : 'upcoming';
 
   // An add-on (Premium Care) is never billed on its own: it goes on top of a wash.
   const onlyAddons = [...selectedServiceIds].every((id) => services.find((s) => s.id === id)?.kind === 'addon');
   const missing =
     mode === 'search'
-      ? 'Find the customer, or tap New customer'
+      ? 'Type the number plate'
       : !regOk
         ? 'Add the vehicle number'
         : !phoneOk
-          ? 'Add a valid 10-digit mobile number, or tap “Customer didn’t give a number”'
-          : !nameOk
-            ? 'Add the customer’s name'
+          ? 'Add the 10-digit mobile number'
             : conflict && !ownership
               ? 'Confirm who owns this vehicle'
               : !vehicleTypeId
-                ? 'Choose the vehicle size'
+                ? 'Pick the size'
                 : selectedServiceIds.size === 0
-                  ? 'Pick at least one service'
+                  ? 'Pick a wash'
                   : onlyAddons
                     ? 'Add a wash: an add-on goes with a wash'
                   : visit?.tooFar && visitRules
@@ -1401,24 +1447,24 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     setNoPhone(false);
     setCustomerName('');
     setVehicleTypeId(null);
-    clearModel();
     setReferrerPhone('');
     setVisitPoint(null);
     setVisitKey((k) => k + 1);
     clearOrder();
   };
 
+  const takingPhoto = useRef(false);
   const startWash = async () => {
     if (missing || !vehicleTypeId || !breakdown || submitting) return;
-    // A before photo is asked for (scratches and dents on record) but optional: some tablets'
-    // cameras don't hand the photo back, and the wash must still start.
+    // Asked for, so old scratches and dents are on record first; it can be skipped.
     let photos = beforePhotos;
     if (photos.length === 0) {
-      const taken = await offerPhoto(
-        'Take the before photo?',
-        'A photo of the car as it arrived puts scratches and dents on record. Skip it if the camera isn’t working.',
+      if (takingPhoto.current) return;
+      takingPhoto.current = true;
+      const taken = await offerPhoto('Take the before photo?', 'Old scratches and dents stay on record.').finally(
+        () => (takingPhoto.current = false),
       );
-      if (taken === null) return;
+      if (!taken) return;
       if (taken !== 'skip') {
         photos = [taken];
         unsentPhotos.current = photos;
@@ -1433,7 +1479,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
         serviceId,
         quantity: 1,
       }));
-      const name = customerName.trim();
+      const name = customerName.trim() || phoneEntry?.customerName || NO_NAME;
       const referralQuote = referralActive ? await referral.ensureFresh() : null;
       if (referralActive && !referralQuote) {
         throw new Error('Couldn’t confirm the referral — check the connection, or remove it.');
@@ -1452,8 +1498,6 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             registrationNumber: reg,
             ownership: conflict && ownership ? ownership : undefined,
             vehicleTypeId,
-            make: make && model ? make : undefined,
-            model: make && model ? model : undefined,
             services: lineItems,
             quoted: lineItems.flatMap((l) => {
               const price = priceFor(l.serviceId);
@@ -1488,7 +1532,11 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             sellers: commissionTotal > 0 ? pickedSellers : undefined,
           },
         },
-        { requireOnline: couponActive || referralActive || freeActive || planActive },
+        {
+          requireOnline: couponActive || referralActive || freeActive || planActive,
+          // An ordinary wash is on the board at once. A change of owner waits, as it can be refused.
+          instant: !(conflict && ownership),
+        },
       );
       if (result.status === 'rejected') {
         // The card may have changed (used on another phone, a wash voided): show it as it is now.
@@ -1502,14 +1550,12 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
         await submit({
           kind: 'photo.upload',
           payload: { id: photo.id, jobId, kind: 'before', uri: photo.uri, contentType: photo.contentType, occurredAt },
-        });
+        }, { instant: true });
       }
       setBeforePhotos([]);
       directory.recordVisit({
         registrationNumber: reg,
         vehicleTypeId,
-        make: make && model ? make : undefined,
-        model: make && model ? model : undefined,
         customerName: name,
         customerPhone: hasPhone ? phoneDigits : null,
         services: lineItems,
@@ -1524,7 +1570,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             ? `Wash started for ${firstName} · free ${freeActiveIds.map((id) => freeCards.get(id)?.serviceName).join(' + ')} used`
             : planActive && activePlan
               ? `Wash started for ${firstName} · ${activePlan.washesTotal - activePlan.washesUsed - 1} plan washes left`
-              : `Wash started for ${firstName} · ${reg}`,
+              : name === NO_NAME ? `Wash started · ${reg}` : `Wash started for ${firstName} · ${reg}`,
         result.status === 'queued' ? 'offline' : 'success',
       );
       resetForm();
@@ -1536,11 +1582,112 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
     }
   };
 
-  const doneCount = stepsDone.filter(Boolean).length;
-  const headerSubtitle =
-    activeStep === -1
-      ? 'All set — review and start'
-      : `Step ${activeStep + 1} of 3 · ${STEP_LABELS[activeStep]}`;
+  // Tapping a step, or the button that names what's missing, goes to that part of the page.
+  const goToStep = (i: number) => {
+    Keyboard.dismiss();
+    const y = i === 0 ? 0 : i === 1 ? vehicleY.current : servicesY.current;
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - 4), animated: true });
+  };
+  const goToMissing = () => {
+    goToStep(activeStep === -1 ? 2 : activeStep);
+    if (mode === 'search') regRef.current?.focus();
+    else if (mode === 'form' && !regOk) regRef.current?.focus();
+    else if (mode === 'form' && !phoneOk) phoneRef.current?.focus();
+  };
+
+  const lastIds = new Set(mode === 'known' ? known?.lastServices.map((x) => x.serviceId) : []);
+  const washGroups = serviceGroups.map(({ group, items }) => ({
+    group,
+    items: items.map((x) => {
+      const price = priceFor(x.id);
+      return {
+        id: x.id,
+        name: x.name,
+        price: price != null ? formatRupees(price) : 'No price',
+        note: lastIds.has(x.id) ? 'Last time' : group === 'Combos' ? comboMeta(x, price) : x.popular ? 'Popular' : null,
+        covered: coveredBy.has(x.id),
+      };
+    }),
+  }));
+  const picking = !(mode === 'known' && selectedVehicle && !vehiclePickerOpen);
+  const canSellPlan =
+    washMode === 'hub' &&
+    selectedVehicle != null &&
+    (!hasCards || (selectedVehicle.category === 'car' && !counterPlans.some((p) => p.card))) &&
+    regOk &&
+    // The card’s own page asks for a missing number.
+    (hasCards || hasPhone) &&
+    online;
+  const canDiscount = breakdown != null && !couponActive && !referralActive && !freeActive && !planActive;
+  const wantsDiscount = canDiscount && discountOpen;
+  const wantsReferral = isNewCustomer && referralOpen;
+  /** What only some washes need: one row each, and a row that's opened is filled in right there. */
+  const extras: { key: string; row: React.ReactNode }[] = [];
+  if (canDiscount) {
+    extras.push({
+      key: 'discount',
+      row: wantsDiscount ? (
+        <>
+          <FieldRow
+            label="Discount"
+            prefix="₹"
+            value={discountRupees}
+            onChangeText={(t) => setDiscountRupees(t.replace(/[^\d]/g, ''))}
+            placeholder="0"
+            keyboardType="number-pad"
+            maxLength={6}
+            autoFocus
+            trailing={
+              <Pressable onPress={closeDiscount} hitSlop={12} accessibilityRole="button" accessibilityLabel="Remove discount">
+                <Text style={styles.linkText}>Remove</Text>
+              </Pressable>
+            }
+          />
+          <FieldRow label="Reason" value={discountReason} onChangeText={setDiscountReason} placeholder="Regular customer" maxLength={80} last />
+          {discountTooBig ? <Text style={styles.discountError}>{`Discount can’t be more than ${formatRupees(subtotal)}.`}</Text> : null}
+        </>
+      ) : (
+        <ExtraRow label="Discount" action="Add" onPress={() => (animate(), setDiscountOpen(true))} />
+      ),
+    });
+  }
+  if (isNewCustomer) {
+    extras.push({
+      key: 'friend',
+      row: wantsReferral ? (
+        <ReferralField
+          value={referrerPhone}
+          onChange={setReferrerPhone}
+          state={referral}
+          online={online}
+          saving={referralSaving}
+          formatMoney={formatRupees}
+          onClose={() => setReferralOpen(false)}
+        />
+      ) : (
+        <ExtraRow label="Sent by a friend" action="Add" onPress={() => (animate(), setReferralOpen(true))} />
+      ),
+    });
+  }
+  if (canSellPlan) extras.push({ key: 'card', row: <ExtraRow label={hasCards ? 'Membership card' : 'Plan'} action="Sell" onPress={sellPlan} /> });
+  if (mode === 'known' && !picking) {
+    extras.push({
+      key: 'size',
+      row: (
+        <ExtraRow
+          label="Size"
+          value={selectedSize?.name ?? selectedVehicle?.name}
+          action="Change"
+          onPress={() => {
+            animate();
+            setVehiclePickerOpen(true);
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+          }}
+        />
+      ),
+    });
+  }
+  if (mode === 'known') extras.push({ key: 'vehicle', row: <ExtraRow label="Another vehicle" action="Add" onPress={addVehicleForKnown} /> });
 
   return (
     <ScreenContainer noPadding edges={['bottom']}>
@@ -1548,43 +1695,30 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <LinearGradient
-          colors={gradients.hero as unknown as string[]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.9, y: 1 }}
-          style={[styles.header, { paddingTop: insets.top + spacing.sm }]}
-        >
-          <View pointerEvents="none" style={styles.headerOrb} />
-          <View style={styles.headerRow}>
-            <Pressable
-              onPress={() => navigation.goBack()}
-              style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <IconChevronLeft size={22} color={colors.white} />
-            </Pressable>
-            <View style={styles.headerCopy}>
-              <Text style={styles.headerTitle}>New wash</Text>
-              <Text style={styles.headerSubtitle}>{headerSubtitle}</Text>
-            </View>
-          </View>
-          <View
-            style={styles.progress}
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 3, now: doneCount }}
-          >
-            {stepsDone.map((done, i) => (
-              <View key={STEP_LABELS[i]} style={styles.progressItem}>
-                <View style={[styles.progressTrack, done && styles.progressTrackDone]} />
-                <Text style={[styles.progressLabel, done && styles.progressLabelDone]}>
-                  {STEP_LABELS[i]}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </LinearGradient>
+        <PageHeader title="New wash" onBack={() => navigation.goBack()} foot>
+          {mode === 'known' && known ? (
+            <KnownHeader
+              entry={known}
+              vehicle={selectedSize?.name ?? selectedVehicle?.name ?? null}
+              onEdit={editKnown}
+              onChange={backToSearch}
+            />
+          ) : (
+            <PlateField
+              ref={regRef}
+              value={mode === 'search' ? query : registration}
+              onChangeText={mode === 'search' ? setQuery : (t) => setRegistration(t.toUpperCase())}
+              checking={server.looking && (mode === 'form' || localHits.length === 0)}
+              onClear={known ? cancelEdit : backToSearch}
+              starts={starts}
+              maxLength={mode === 'search' ? 40 : 15}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => (mode === 'form' ? phoneRef.current?.focus() : undefined)}
+              accessibilityLabel={mode === 'search' ? 'Number plate, mobile or name' : 'Number plate'}
+            />
+          )}
+        </PageHeader>
 
         <ScrollView
           ref={scrollRef}
@@ -1593,234 +1727,119 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* 1 · Customer */}
-          <StepHeader
-            index={1}
-            title="Customer"
-            state={stepState(0)}
-            hint={
-              mode === 'search'
-                ? 'Search by plate, phone or name'
-                : mode === 'form' && !stepsDone[0]
-                  ? known
-                    ? 'Editing saved details'
-                    : phoneEntry && !plateEntry
-                      ? 'New vehicle for a saved customer'
-                      : 'New customer — plate, mobile and name'
-                  : undefined
-            }
-            summary={mode === 'form' && stepsDone[0] ? customerName.trim().split(/\s+/)[0] : null}
-          />
-
+          {/* Who */}
           {mode === 'search' ? (
-            <CustomerSearch
-              ref={searchRef}
+            <MatchList
               query={query}
-              onChangeQuery={setQuery}
               hits={searchHits}
               recents={recents}
-              queryKind={queryKind}
-              vehicleTypeName={vehicleTypeName}
+              nameless={query.trim()}
+              status={
+                !online
+                  ? `No internet · searching ${directory.entries.length} saved vehicles`
+                  : directory.syncing && directory.entries.length === 0
+                    ? 'Getting customers…'
+                    : null
+              }
               onPick={pickEntry}
-              onNewCustomer={startNewCustomer}
-              checkingServer={server.looking && localHits.length === 0}
-              status={{
-                online,
-                count: directory.entries.length,
-                lastSyncAt: directory.lastSyncAt,
-                syncing: directory.syncing,
-              }}
+              onNew={startNewCustomer}
             />
-          ) : mode === 'known' && known ? (
-            <WelcomeCard
-              entry={known}
-              vehicleTypeName={vehicleTypeName(vehicleTypeId ?? known.vehicleTypeId)}
-              otherVehicles={knownOthers}
-              vehicleTypeNameFor={vehicleTypeName}
-              repeat={repeatOffer}
-              formatMoney={formatRupees}
-              onRepeat={repeatLastWash}
-              onChange={backToSearch}
-              onEdit={editKnown}
-              onPickVehicle={pickEntry}
-              onAddVehicle={addVehicleForKnown}
-            />
+          ) : mode === 'known' ? (
+            knownOthers.length > 0 ? <OtherVehicles vehicles={knownOthers} onPick={pickEntry} /> : null
           ) : (
-            <>
-              <View style={styles.group}>
-                <FieldRow
-                  ref={regRef}
-                  icon={<IconPlate size={18} color={colors.waterDeep} />}
-                  label="Vehicle number"
-                  plate
-                  value={registration}
-                  onChangeText={(t) => setRegistration(t.toUpperCase())}
-                  placeholder="KA 01 AB 1234"
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  returnKeyType="next"
-                  onSubmitEditing={() => phoneRef.current?.focus()}
-                  blurOnSubmit={false}
-                  maxLength={13}
-                  valid={regOk && !server.looking}
-                  trailing={
-                    server.looking ? (
-                      <ActivityIndicator size="small" color={colors.water} />
-                    ) : undefined
-                  }
-                />
-                {noPhone ? (
-                  <View style={styles.noPhoneRow}>
-                    <IconPhone size={17} color={colors.slate} />
-                    <View style={styles.flex}>
-                      <Text style={styles.noPhoneTitle}>No mobile number</Text>
-                      <Text style={styles.noPhoneHint}>Known by the vehicle number. No WhatsApp ready message or bill.</Text>
-                    </View>
-                    <Pressable
-                      onPress={() => {
-                        animate();
-                        setNoPhone(false);
-                        setTimeout(() => phoneRef.current?.focus(), 50);
-                      }}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.linkText}>Add number</Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  <FieldRow
-                    ref={phoneRef}
-                    icon={<IconPhone size={17} color={colors.waterDeep} />}
-                    label="Mobile number"
-                    prefix="+91"
-                    value={phone}
-                    onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))}
-                    placeholder="98765 43210"
-                    keyboardType="phone-pad"
-                    returnKeyType="next"
-                    onSubmitEditing={() => nameRef.current?.focus()}
-                    blurOnSubmit={false}
-                    maxLength={14}
-                    valid={hasPhone}
-                  />
-                )}
-                {!noPhone && !phone.trim() ? (
+            <View style={styles.group}>
+              {noPhone ? (
+                <View style={styles.noPhoneRow}>
+                  <Text style={styles.noPhoneTitle}>No mobile number</Text>
                   <Pressable
                     onPress={() => {
                       animate();
-                      setNoPhone(true);
-                      setOwnership(null);
-                      nameRef.current?.focus();
+                      setNoPhone(false);
+                      setTimeout(() => phoneRef.current?.focus(), 50);
                     }}
-                    style={({ pressed }) => [styles.noPhoneLink, pressed && { opacity: 0.7 }]}
+                    hitSlop={12}
                     accessibilityRole="button"
                   >
-                    <Text style={styles.guideLinkText}>Customer didn’t give a number ›</Text>
+                    <Text style={styles.linkText}>Add</Text>
                   </Pressable>
-                ) : null}
+                </View>
+              ) : (
                 <FieldRow
-                  ref={nameRef}
-                  icon={<IconPerson size={18} color={colors.waterDeep} />}
-                  label="Customer name"
-                  value={customerName}
-                  onChangeText={setCustomerName}
-                  placeholder="Full name"
-                  autoCapitalize="words"
-                  autoCorrect={false}
-                  returnKeyType="done"
-                  maxLength={60}
-                  valid={nameOk}
-                  last
+                  ref={phoneRef}
+                  label="Mobile"
+                  prefix="+91"
+                  value={phone}
+                  onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))}
+                  placeholder="98765 43210"
+                  keyboardType="phone-pad"
+                  returnKeyType="next"
+                  onSubmitEditing={() => nameRef.current?.focus()}
+                  blurOnSubmit={false}
+                  maxLength={14}
+                  trailing={
+                    phone.trim() ? undefined : (
+                      <Pressable
+                        onPress={() => {
+                          animate();
+                          setNoPhone(true);
+                          setOwnership(null);
+                          Keyboard.dismiss();
+                        }}
+                        hitSlop={12}
+                        accessibilityRole="button"
+                        accessibilityLabel="No mobile number"
+                      >
+                        <Text style={styles.linkText}>No number</Text>
+                      </Pressable>
+                    )
+                  }
                 />
-                {isNewCustomer ? (
-                  <ReferralField
-                    value={referrerPhone}
-                    onChange={setReferrerPhone}
-                    state={referral}
-                    online={online}
-                    saving={referralSaving}
-                    formatMoney={formatRupees}
-                  />
-                ) : null}
-                {conflict && baseline ? (
-                  <OwnershipQuestion
-                    plate={baseline.registrationNumber}
-                    ownerName={baseline.customerName}
-                    ownerPhone={baseline.customerPhone ?? ''}
-                    newPhone={phoneDigits}
-                    holderName={holder ? holder.customerName || 'another customer' : null}
-                    value={ownership}
-                    onChange={chooseOwnership}
-                  />
-                ) : plateEntry && !(known && known.registrationNumber === reg) ? (
-                  <KnownNotice
-                    name={plateEntry.customerName}
-                    id={plateEntry.customerId}
-                    eyebrow="SAVED VEHICLE"
-                    body={`${plateEntry.registrationNumber} · ${vehicleTypeName(plateEntry.vehicleTypeId)} · ${plateEntry.visitCount} visit${plateEntry.visitCount === 1 ? '' : 's'}`}
-                    actionLabel="Use"
-                    onAction={() => pickEntry(plateEntry)}
-                  />
-                ) : phoneEntry && !plateEntry ? (
-                  <KnownNotice
-                    name={phoneEntry.customerName}
-                    id={phoneEntry.customerId}
-                    eyebrow="SAVED CUSTOMER"
-                    body={`${regOk ? `${reg} will be added to their profile` : 'This vehicle will be added to their profile'} · ${phoneCustomerVehicles.length} vehicle${phoneCustomerVehicles.length === 1 ? '' : 's'} on file`}
-                  />
-                ) : null}
-              </View>
-              <Pressable
-                onPress={cancelEdit}
-                style={styles.linkRow}
-                hitSlop={6}
-                accessibilityRole="button"
-              >
-                <Text style={styles.linkText}>
-                  {known ? 'Cancel changes' : 'Search saved customers instead'}
-                </Text>
-              </Pressable>
-            </>
+              )}
+              <FieldRow
+                ref={nameRef}
+                label="Name"
+                value={customerName}
+                onChangeText={setCustomerName}
+                placeholder="Can skip"
+                autoCapitalize="words"
+                autoCorrect={false}
+                returnKeyType="done"
+                maxLength={60}
+                last
+              />
+              {conflict && baseline ? (
+                <OwnershipQuestion
+                  plate={baseline.registrationNumber}
+                  ownerName={baseline.customerName}
+                  ownerPhone={baseline.customerPhone ?? ''}
+                  newPhone={phoneDigits}
+                  holderName={holder ? holder.customerName || 'another customer' : null}
+                  value={ownership}
+                  onChange={chooseOwnership}
+                />
+              ) : plateEntry && !(known && known.registrationNumber === reg) ? (
+                <KnownNotice
+                  name={plateEntry.customerName}
+                  eyebrow="We know this vehicle"
+                  body={`${vehicleTypeName(plateEntry.vehicleTypeId)} · ${plateEntry.visitCount} visit${plateEntry.visitCount === 1 ? '' : 's'}`}
+                  actionLabel="Use"
+                  onAction={() => pickEntry(plateEntry)}
+                />
+              ) : phoneEntry && !plateEntry ? (
+                <KnownNotice
+                  name={phoneEntry.customerName}
+                  eyebrow="We know this customer"
+                  body={`This is a new vehicle for them. ${phoneCustomerVehicles.length} saved already.`}
+                />
+              ) : null}
+            </View>
           )}
 
-          {/* 2 · Vehicle type */}
-          <StepHeader
-            index={2}
-            title="Vehicle size"
-            state={stepState(1)}
-            summary={selectedVehicle ? (make && model ? `${model} · ${selectedSize?.name ?? selectedVehicle.name}` : (selectedSize?.name ?? selectedVehicle.name)) : null}
-            hint={selectedVehicle ? undefined : 'Tap the size; the model is optional'}
-          />
-          {mode === 'known' && selectedVehicle && !vehiclePickerOpen ? (
-            <View style={styles.group}>
-              <View style={styles.savedVehicle}>
-                {make && model ? (
-                  <MakeLogo make={make} height={40} />
-                ) : (
-                  <VehicleArt name={selectedVehicle.name} bodyKey={selectedVehicle.bodyKey} style={styles.savedVehicleImg} />
-                )}
-                <View style={styles.flex}>
-                  <Text style={styles.savedVehicleName}>{make && model ? `${make} ${model}` : selectedVehicle.name}</Text>
-                  <Text style={styles.savedVehicleHint}>
-                    {make && model ? `${selectedVehicle.name} · ` : ''}
-                    {known?.lastVisit ? 'saved from their last visit' : 'saved on their profile'}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => {
-                    animate();
-                    setVehiclePickerOpen(true);
-                  }}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Change vehicle type"
-                >
-                  <Text style={styles.linkText}>Change</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
+          {/* Size */}
+          <View onLayout={(e) => (vehicleY.current = e.nativeEvent.layout.y)}>
+            {picking && mode !== 'search' ? <Text style={styles.title}>Size</Text> : null}
+          </View>
+          {!picking || mode === 'search' ? null : (
             <>
               {catalogLoading && vehicleTypes.length === 0 ? (
                 <View style={styles.notice}>
@@ -1835,138 +1854,28 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
                   </Pressable>
                 </View>
               ) : (
-                <View style={styles.sizeGrid}>
-                  {sizeChoices.map(({ size, vt }) => {
-                    const on = !manualType && selectedSize?.key === size.key;
-                    return (
-                      <Pressable
-                        key={size.key}
-                        onPress={() => pickSize(vt)}
-                        style={({ pressed }) => [styles.sizeCard, on && styles.sizeCardOn, pressed && styles.sizeCardPressed]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                        accessibilityLabel={`${size.name}, like ${size.examples}`}
-                      >
-                        <VehicleArt name={vt.name} bodyKey={vt.bodyKey} category={vt.category} style={styles.sizeArt} />
-                        <View style={styles.flex}>
-                          <Text style={[styles.sizeName, on && styles.sizeNameOn]} numberOfLines={2}>
-                            {size.name}
-                          </Text>
-                          <Text style={styles.sizeExamples} numberOfLines={2}>
-                            {size.examples}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <SizeButtons
+                  choices={sizeChoices.map(({ size, vt }) => ({ key: size.key, vt }))}
+                  value={selectedSize?.key ?? null}
+                  onPick={pickSize}
+                />
               )}
 
-              {make && model && selectedVehicle && !manualType ? (
-                <View style={styles.group}>
-                  <View style={styles.savedVehicle}>
-                    <MakeLogo make={make} height={34} />
-                    <View style={styles.flex}>
-                      <Text style={styles.savedVehicleName}>{`${make} ${model}`}</Text>
-                      <Text style={styles.savedVehicleHint}>{`${selectedSize?.name ?? selectedVehicle.name} · from the model`}</Text>
-                    </View>
-                    <Pressable
-                      onPress={() => {
-                        animate();
-                        setMake(null);
-                        setModel(null);
-                        setModelOpen(true);
-                      }}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel="Change the model"
-                    >
-                      <Text style={styles.linkText}>Change</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : modelOpen || make ? (
-                <VehicleModelPicker
-                  types={vehicleTypes}
-                  edits={modelEdits}
-                  make={make}
-                  model={model}
-                  onMake={pickMake}
-                  onPick={pickModel}
-                />
-              ) : null}
-              {model && manualType && !modelTypeId ? (
-                <View style={styles.notice}>
-                  <Text style={styles.noticeText}>
-                    This branch has no vehicle type for {make} {model}. Pick the closest size above.
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={styles.sizeLinks}>
-                {!modelOpen && !make ? (
-                  <Pressable
-                    onPress={() => {
-                      animate();
-                      setModelOpen(true);
-                    }}
-                    hitSlop={6}
-                    style={({ pressed }) => [styles.guideLink, pressed && { opacity: 0.7 }]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.guideLinkText}>+ Add the model (optional)</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  onPress={() => navigation.navigate('VehicleGuide', { category: selectedVehicle?.category === 'bike' ? 'bike' : 'car' })}
-                  hitSlop={6}
-                  style={({ pressed }) => [styles.guideLink, pressed && { opacity: 0.7 }]}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.guideLinkText}>Size guide ›</Text>
-                </Pressable>
-                {!manualType ? (
-                  <Pressable
-                    onPress={() => {
-                      animate();
-                      setManualType(true);
-                    }}
-                    hitSlop={6}
-                    style={({ pressed }) => [styles.guideLink, pressed && { opacity: 0.7 }]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.guideLinkText}>Other vehicle ›</Text>
-                  </Pressable>
-                ) : null}
-              </View>
             </>
           )}
-          {manualType && !(mode === 'known' && selectedVehicle && !vehiclePickerOpen) ? (
+          {/* A branch with no priced sizes picks from its own list. */}
+          {noSizes && picking && mode !== 'search' ? (
             <>
-              <View style={styles.segmentWrap}>
-                <View style={styles.segment} accessibilityRole="tablist">
-                  {VEHICLE_FAMILIES.map((f) => {
-                    const on = vehicleFamily === f.id;
-                    const count = vehicleTypes.filter((vt) => vt.category === f.id).length;
-                    return (
-                      <Pressable
-                        key={f.id}
-                        onPress={() => switchFamily(f.id)}
-                        style={[styles.segmentBtn, on && styles.segmentBtnOn]}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: on }}
-                      >
-                        <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
-                          {f.label}
-                        </Text>
-                        <Text style={[styles.segmentCount, on && styles.segmentCountOn]}>
-                          {count}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
+              <Tabs
+                inset
+                items={VEHICLE_FAMILIES.map((f) => ({
+                  key: f.id,
+                  label: f.label,
+                  count: vehicleTypes.filter((vt) => vt.category === f.id).length,
+                }))}
+                value={vehicleFamily}
+                onChange={switchFamily}
+              />
 
               {catalogLoading && vehicleTypes.length === 0 ? (
                 <View style={styles.notice}>
@@ -2010,42 +1919,11 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             </>
           ) : null}
 
-          <BeforePhotos photos={beforePhotos} onChange={setBeforePhotos} />
+          {/* Wash */}
+          <View onLayout={(e) => (servicesY.current = e.nativeEvent.layout.y)} />
 
-          {/* 3 · Services */}
-          <View onLayout={(e) => (servicesY.current = e.nativeEvent.layout.y)}>
-            <StepHeader
-              index={3}
-              title="Services"
-              state={stepState(2)}
-              summary={selectedServiceIds.size > 0 ? `${selectedServiceIds.size} selected` : null}
-              hint={
-                !selectedVehicle
-                  ? 'Choose the size to see its menu'
-                  : `${selectedVehicle.category === 'bike' ? 'Bike' : 'Car'} menu with ${washMode === 'doorstep' ? 'doorstep ' : ''}prices for ${selectedVehicle.name}`
-              }
-            />
-          </View>
-
-          {modes.length > 1 ? (
-            <View style={styles.segmentWrap}>
-              <View style={styles.segment} accessibilityRole="tablist" accessibilityLabel="Where the wash happens">
-                {WASH_MODES.map((m) => {
-                  const on = washMode === m.id;
-                  return (
-                    <Pressable
-                      key={m.id}
-                      onPress={() => switchWashMode(m.id)}
-                      style={[styles.segmentBtn, on && styles.segmentBtnOn]}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: on }}
-                    >
-                      <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{m.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+          {modes.length > 1 && mode !== 'search' ? (
+            <Tabs inset label="Where the wash happens" items={WASH_MODES.map((m) => ({ key: m.id, label: m.label }))} value={washMode} onChange={switchWashMode} />
           ) : null}
 
           {washMode === 'doorstep' && visitRules ? (
@@ -2074,16 +1952,6 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             />
           ) : null}
 
-          {washMode === 'hub' && selectedVehicle && regOk && hasPhone && online && mode !== 'search' ? (
-            <Pressable
-              onPress={() => setSelling(true)}
-              style={({ pressed }) => [styles.sellPlan, pressed && styles.sellPlanPressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.sellPlanText}>Sell a plan for {reg}</Text>
-            </Pressable>
-          ) : null}
-
           {visiblePlans.map((plan) => (
             <PlanWashCard
               key={plan.orderId}
@@ -2099,14 +1967,12 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             />
           ))}
 
+          {renewCards.map((c) => (
+            <RenewCardRow key={c.id} card={c} onPress={() => navigation.navigate('MemberCard', { cardId: c.id })} />
+          ))}
+
           {!selectedVehicle ? (
-            <View style={[styles.notice, styles.noticeSoft]}>
-              <Text style={styles.noticeTitle}>Services appear here</Text>
-              <Text style={styles.noticeText}>
-                Each size has its own price list, so pick the{' '}
-                {vehicleFamily === 'bike' ? 'bike' : 'car'} size first.
-              </Text>
-            </View>
+            null
           ) : servicesForVehicle.length === 0 ? (
             <View style={styles.notice}>
               <Text style={styles.noticeText}>
@@ -2117,10 +1983,10 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             </View>
           ) : (
             <>
+              <Text style={styles.title}>Wash</Text>
               {mainServices.length > SEARCH_THRESHOLD ? (
                 <View style={styles.searchWrap}>
                   <View style={styles.search}>
-                    <IconSearch size={17} color={colors.slate} />
                     <TextInput
                       style={styles.searchInput}
                       placeholder={`Search ${mainServices.length} services`}
@@ -2136,9 +2002,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
                         hitSlop={10}
                         accessibilityLabel="Clear search"
                       >
-                        <View style={styles.clearBtn}>
-                          <IconClose size={10} color={colors.white} />
-                        </View>
+                        <Text style={styles.linkText}>Clear</Text>
                       </Pressable>
                     ) : null}
                   </View>
@@ -2148,54 +2012,21 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
               {serviceGroups.length === 0 ? (
                 serviceQuery.trim() ? <Text style={styles.emptySearch}>No services match “{serviceQuery}”</Text> : null
               ) : (
-                serviceGroups.map(({ group, items }) => (
-                  <View key={group}>
-                    <View style={styles.groupLabelRow}>
-                      <View
-                        style={[styles.groupDot, { backgroundColor: GROUP_TONE[group].accent }]}
-                      />
-                      <Text style={styles.groupLabel}>{group}</Text>
-                    </View>
-                    <View style={styles.group}>
-                      {items.map((s, i) => {
-                        const price = priceFor(s.id);
-                        const covered = coveredBy.get(s.id);
-                        return (
-                          <ServicePickRow
-                            key={s.id}
-                            name={s.name}
-                            group={group}
-                            meta={
-                              group === 'Combos'
-                                ? comboMeta(s, price)
-                                : [s.popular ? 'Most popular' : null, s.durationMin ? formatDuration(s.durationMin) : null, s.description?.trim() || null]
-                                    .filter(Boolean)
-                                    .join(' · ') || null
-                            }
-                            priceLabel={price != null ? formatRupees(price) : 'No price'}
-                            selected={selectedServiceIds.has(s.id)}
-                            onPress={() => toggleService(s.id)}
-                            showDivider={i < items.length - 1}
-                            disabledNote={covered ? 'In combo' : undefined}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ))
+                <WashPicker groups={washGroups} selected={selectedServiceIds} onToggle={pickWash} />
               )}
 
-              {addonsForVehicle.length > 0 ? (
-                <AddonsPicker
-                  addons={addonsForVehicle.map((s) => ({ id: s.id, name: s.name, description: s.description, price: priceFor(s.id) }))}
-                  selected={selectedServiceIds}
-                  onToggle={(id) => {
-                    animate();
-                    toggleService(id);
-                  }}
-                  hasWash={hasWashPicked}
-                  formatMoney={formatRupees}
-                />
+              {addonsForVehicle.length > 0 && hasWashPicked ? (
+                <>
+                  <Text style={styles.title}>Add-ons</Text>
+                  <AddonButtons
+                    addons={addonsForVehicle.map((x) => {
+                      const price = priceFor(x.id);
+                      return { id: x.id, name: x.name, price: price != null ? formatRupees(price) : null };
+                    })}
+                    selected={selectedServiceIds}
+                    onToggle={toggleService}
+                  />
+                </>
               ) : null}
 
               {commissionTotal > 0 && pickedSellers.length > 0 ? (
@@ -2222,79 +2053,32 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
                 />
               ) : null}
 
-              {/* Optional discount */}
-              {breakdown && !couponActive && !referralActive && !freeActive && !planActive ? (
-                <View style={[styles.group, styles.discountGroup]}>
-                  {!discountOpen ? (
-                    <Pressable
-                      onPress={() => {
-                        animate();
-                        setDiscountOpen(true);
-                      }}
-                      android_ripple={{ color: colors.waterPale }}
-                      style={styles.discountRow}
-                      accessibilityRole="button"
-                    >
-                      <View style={styles.discountIcon}>
-                        <IconTag size={17} color={colors.amberDeep} />
-                      </View>
-                      <View style={styles.flex}>
-                        <Text style={styles.discountTitle}>Add a discount</Text>
-                        <Text style={styles.discountHint}>
-                          Optional · needs a reason for the owner’s records
-                        </Text>
-                      </View>
-                      <Text style={styles.discountAdd}>Add</Text>
-                    </Pressable>
-                  ) : (
-                    <>
-                      <FieldRow
-                        icon={<IconTag size={17} color={colors.amberDeep} />}
-                        label={`Discount (max ${formatRupees(subtotal)})`}
-                        prefix="₹"
-                        value={discountRupees}
-                        onChangeText={(t) => setDiscountRupees(t.replace(/[^\d]/g, ''))}
-                        placeholder="0"
-                        keyboardType="number-pad"
-                        maxLength={6}
-                        autoFocus
-                        trailing={
-                          <Pressable
-                            onPress={closeDiscount}
-                            hitSlop={8}
-                            accessibilityLabel="Remove discount"
-                          >
-                            <Text style={styles.discountRemove}>Remove</Text>
-                          </Pressable>
-                        }
-                      />
-                      <FieldRow
-                        icon={<IconPerson size={17} color={colors.amberDeep} />}
-                        label="Reason"
-                        value={discountReason}
-                        onChangeText={setDiscountReason}
-                        placeholder="e.g. first visit, regular customer"
-                        maxLength={80}
-                        last
-                      />
-                      {discountTooBig || discountNeedsReason ? (
-                        <Text style={styles.discountError}>
-                          {discountTooBig
-                            ? `Discount can’t be more than ${formatRupees(subtotal)}.`
-                            : 'Add a reason so the discount can be tracked.'}
-                        </Text>
-                      ) : null}
-                    </>
-                  )}
-                </View>
-              ) : null}
             </>
           )}
+
+          {mode !== 'search' && selectedVehicle ? (
+            <>
+              <View style={styles.photoGap} />
+              <BeforePhotos photos={beforePhotos} onChange={setBeforePhotos} />
+              {extras.length ? (
+                <>
+                  <Text style={styles.title}>More</Text>
+                  <View style={styles.group}>
+                    {extras.map((x, i) => (
+                      <View key={x.key} style={i > 0 && look.dividerTop}>
+                        {x.row}
+                      </View>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </>
+          ) : null}
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </ScrollView>
 
-        {mode === 'search' && keyboardOpen ? null : (
+        {keyboardOpen && (mode === 'search' || (mode === 'form' && !customerDone)) ? null : (
           <CheckoutBar
             serviceCount={selectedServiceIds.size}
             subtotal={subtotal + visitAmount}
@@ -2305,7 +2089,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
                   ? 'free wash'
                   : `${freeActiveIds.length} free washes`
                 : planActive
-                ? 'plan wash'
+                ? activePlan?.card ? 'by card' : 'plan wash'
                 : couponActive
                 ? `${offer.percent}% coupon`
                 : referralActive && referral.quote
@@ -2314,7 +2098,9 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
             }
             total={finalTotal}
             missing={missing}
+            startLabel="Start wash"
             submitting={submitting}
+            onMissing={goToMissing}
             onSubmit={() => void startWash()}
           />
         )}
@@ -2337,134 +2123,27 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  sellPlan: {
-    marginHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.indigoMist,
-    backgroundColor: colors.indigoPale,
-    alignItems: 'center',
-  },
-  sellPlanPressed: { opacity: 0.7 },
-  sellPlanText: { ...typography.label, fontSize: 14, color: colors.indigo, fontWeight: '800' },
-  guideLink: { alignSelf: 'flex-start', paddingVertical: 2 },
-  guideLinkText: { ...typography.caption, fontSize: 12.5, color: colors.indigo, fontWeight: '700', letterSpacing: 0 },
   flex: { flex: 1 },
-  header: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
-    overflow: 'hidden',
-    gap: spacing.md,
-  },
-  headerOrb: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    top: -80,
-    right: -50,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backBtnPressed: { backgroundColor: 'rgba(255,255,255,0.3)' },
-  headerCopy: { flex: 1 },
-  headerTitle: {
-    ...typography.title,
-    color: colors.white,
-    fontSize: 26,
-    letterSpacing: -0.5,
-    textShadowColor: 'rgba(8,47,73,0.25)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-  },
-  headerSubtitle: { ...typography.body, color: 'rgba(255,255,255,0.88)', fontSize: 14 },
-  progress: { flexDirection: 'row', gap: spacing.sm },
-  progressItem: { flex: 1, gap: 6 },
-  progressTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.28)' },
-  progressTrackDone: { backgroundColor: colors.white },
-  progressLabel: {
-    ...typography.caption,
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 11,
-    letterSpacing: 0.4,
-  },
-  progressLabelDone: { color: colors.white, fontWeight: '700' },
-  content: { paddingBottom: spacing.xl },
-  group: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  segmentWrap: { paddingHorizontal: spacing.md },
-  segment: {
-    flexDirection: 'row',
-    backgroundColor: '#E6EEF6',
-    borderRadius: radius.md + 2,
-    padding: 3,
-    gap: 3,
-  },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: radius.md,
-    paddingVertical: 10,
-  },
-  segmentBtnOn: {
-    backgroundColor: colors.white,
-    shadowColor: colors.waterMidnight,
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
-  },
-  segmentText: { ...typography.bodyStrong, color: colors.slateDeep, fontSize: 15 },
-  segmentTextOn: { color: colors.waterInk },
-  segmentCount: {
-    ...typography.caption,
-    fontWeight: '700',
-    color: colors.slate,
-    minWidth: 20,
-    textAlign: 'center',
-  },
-  segmentCountOn: { color: colors.water },
+  title: { ...look.section, marginTop: 20, marginBottom: 10 },
+  content: { paddingTop: 4, paddingBottom: spacing.xl },
+  group: look.card,
+  photoGap: { height: 18 },
   vehicleRow: { gap: spacing.sm + 4, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   notice: {
     marginHorizontal: spacing.md,
-    marginTop: spacing.sm,
     padding: spacing.md,
-    borderRadius: radius.lg,
+    borderRadius: 22,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
     gap: spacing.sm,
     alignItems: 'flex-start',
   },
-  noticeSoft: { backgroundColor: '#F1F7FD', borderStyle: 'dashed', borderColor: '#BFD7EA' },
-  noticeTitle: { ...typography.bodyStrong, color: colors.waterInk },
   noticeText: { ...typography.body, color: colors.slateDeep, fontSize: 14 },
   noticeError: { ...typography.body, color: colors.danger, fontSize: 14 },
   retryBtn: {
     backgroundColor: colors.water,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
@@ -2474,8 +2153,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: '#E6EEF6',
-    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm + 4,
   },
   searchInput: {
@@ -2484,57 +2165,12 @@ const styles = StyleSheet.create({
     color: colors.waterInk,
     paddingVertical: 10,
   },
-  clearBtn: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: colors.slate,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   emptySearch: {
     ...typography.body,
     color: colors.slateDeep,
     textAlign: 'center',
     padding: spacing.lg,
   },
-  groupLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm + 4,
-    paddingBottom: 6,
-  },
-  groupDot: { width: 6, height: 6, borderRadius: 3 },
-  groupLabel: {
-    ...typography.caption,
-    color: colors.slateDeep,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    fontSize: 11,
-  },
-  discountGroup: { marginTop: spacing.lg },
-  discountRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 4,
-  },
-  discountIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm + 2,
-    backgroundColor: '#FEF3C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  discountTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 16 },
-  discountHint: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
-  discountAdd: { ...typography.label, color: colors.water, fontSize: 14 },
-  discountRemove: { ...typography.label, color: colors.danger, fontSize: 13 },
   discountError: {
     ...typography.caption,
     color: colors.danger,
@@ -2542,51 +2178,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm + 2,
   },
-  linkRow: { alignSelf: 'flex-start', paddingHorizontal: spacing.md, paddingTop: spacing.sm + 4 },
-  linkText: { ...typography.label, color: colors.water, fontSize: 14 },
-  savedVehicle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-  },
-  savedVehicleImg: { width: 64, height: 46, borderRadius: radius.sm + 2 },
+  linkText: { ...typography.label, letterSpacing: 0, color: TILE, fontSize: 14.5, fontWeight: '700' },
   noPhoneRow: {
+    ...look.divider,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm + 2,
+    justifyContent: 'space-between',
+    minHeight: 60,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   noPhoneTitle: { ...typography.bodyStrong, color: colors.slateDeep, fontSize: 15 },
-  noPhoneHint: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
-  noPhoneLink: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  sizeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
-  sizeCard: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: 84,
-    padding: spacing.sm + 2,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-  },
-  sizeCardOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
-  sizeCardPressed: { opacity: 0.85 },
-  sizeArt: { width: 72, height: 52, borderRadius: radius.sm + 2 },
-  sizeName: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 16 },
-  sizeNameOn: { color: colors.indigo },
-  sizeExamples: { ...typography.caption, color: colors.slate, letterSpacing: 0, marginTop: 2 },
-  sizeLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
-  savedVehicleName: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 16 },
-  savedVehicleHint: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
   error: {
     ...typography.label,
     color: colors.danger,

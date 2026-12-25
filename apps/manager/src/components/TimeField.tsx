@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheet, Button, FieldLabel, IconClock, colors, radius, spacing, typography } from '@mana/ui';
+import { Tabs } from './page/Tabs';
 
 const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
@@ -98,16 +99,14 @@ export function TimeField({
           </View>
         }
       >
-        <View style={styles.ampm} accessibilityRole="tablist">
-          {(['AM', 'PM'] as const).map((k) => {
-            const on = (k === 'PM') === pm;
-            return (
-              <Pressable key={k} onPress={() => setPm(k === 'PM')} style={[styles.ampmBtn, on && styles.ampmBtnOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
-                <Text style={[styles.ampmText, on && styles.ampmTextOn]}>{k === 'AM' ? 'AM · morning' : 'PM · afternoon / night'}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Tabs
+          items={[
+            { key: 'AM' as const, label: 'AM · morning' },
+            { key: 'PM' as const, label: 'PM · afternoon / night' },
+          ]}
+          value={pm ? 'PM' : 'AM'}
+          onChange={(k) => setPm(k === 'PM')}
+        />
 
         <Text style={styles.gridLabel}>Hour</Text>
         <View style={styles.grid}>
@@ -156,12 +155,7 @@ const styles = StyleSheet.create({
   value: { ...typography.bodyStrong, fontSize: 17, fontWeight: '800', color: colors.waterInk, letterSpacing: 0.2 },
   placeholder: { color: colors.slate, fontWeight: '600', fontSize: 15 },
   footer: { flexDirection: 'row', gap: spacing.sm },
-  ampm: { flexDirection: 'row', padding: 4, borderRadius: radius.pill, backgroundColor: colors.surface, gap: 4 },
-  ampmBtn: { flex: 1, height: 42, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  ampmBtnOn: { backgroundColor: colors.indigo },
-  ampmText: { ...typography.label, fontSize: 13.5, fontWeight: '800', color: colors.slateDeep },
-  ampmTextOn: { color: colors.white },
-  gridLabel: { ...typography.caption, fontSize: 12, fontWeight: '800', color: colors.slate, letterSpacing: 0.6, textTransform: 'uppercase', marginTop: spacing.sm },
+  gridLabel: { ...typography.caption, fontSize: 12, fontWeight: '800', color: colors.slate, letterSpacing: 0.6, marginTop: spacing.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   cell: {
     width: '22%',
@@ -174,7 +168,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cellOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  cellOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   cellText: { ...typography.bodyStrong, fontSize: 16, fontWeight: '800', color: colors.waterInk },
   cellTextOn: { color: colors.white },
 });

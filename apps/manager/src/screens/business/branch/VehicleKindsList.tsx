@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { VehicleArt, colors, radius, spacing, typography } from '@mana/ui';
+import { look } from '../../../components/page/look';
 
 /** What the list needs from HQ's catalog: the groups with their sizes, and the kinds. */
 export interface KindsCatalog {
@@ -49,7 +50,7 @@ export function VehicleKindsList({
                 onValueChange={(next) =>
                   onChange(next ? [...new Set([...value, ...ids])] : value.filter((id) => !ids.includes(id)), `${cls.name} ${next ? 'on' : 'off'}`)
                 }
-                trackColor={{ true: colors.indigo, false: colors.border }}
+                trackColor={{ false: colors.border, true: colors.indigoTile }}
                 thumbColor={colors.white}
                 accessibilityLabel={cls.name}
               />
@@ -80,7 +81,7 @@ export function VehicleKindsList({
                               onValueChange={(next) =>
                                 onChange(next ? [...value, b.id] : value.filter((x) => x !== b.id), `${b.name} ${next ? 'on' : 'off'}`)
                               }
-                              trackColor={{ true: colors.indigo, false: colors.border }}
+                              trackColor={{ false: colors.border, true: colors.indigoTile }}
                               thumbColor={colors.white}
                               accessibilityLabel={b.name}
                             />
@@ -111,10 +112,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.indigoPale,
   },
-  groupHeadOff: { backgroundColor: '#F1F5F9' },
+  groupHeadOff: { backgroundColor: colors.surface },
   groupTitle: { ...typography.bodyStrong, fontSize: 16, fontWeight: '800', color: colors.waterInk },
   groupMeta: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0 },
-  band: { backgroundColor: colors.white, borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, overflow: 'hidden' },
+  band: { ...look.card, marginHorizontal: 0 },
   sizeDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   sizeHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: spacing.sm + 2, paddingBottom: 2 },
   badge: { minWidth: 30, height: 24, paddingHorizontal: 6, borderRadius: 12, backgroundColor: colors.indigoPale, alignItems: 'center', justifyContent: 'center' },

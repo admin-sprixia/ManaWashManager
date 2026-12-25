@@ -29,7 +29,6 @@ import {
   ChoiceChips,
   IconCheck,
   ScreenContainer,
-  ScreenHeader,
   TextField,
   colors,
   radius,
@@ -37,6 +36,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api, apiErrorMessage } from '../../api/client';
 import { parseRupees } from '../../utils/format';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
@@ -44,6 +44,7 @@ import { useApiData } from '../places/shared';
 import { CatalogHero, bpToText, failure, paiseToText, textToBp, useCatalog } from './shared';
 import { EditorCard, SwitchRow } from './editorParts';
 import { nth, planPreview, planSizes, priceKey, type PlanMode } from './plansShared';
+import { Tabs } from '../../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'BusinessPlanEdit'>;
 type Data = InferResponseType<(typeof api)['business']['plans']['$get'], 200>;
@@ -166,7 +167,10 @@ export function PlanEditorScreen({ navigation, route }: Props) {
   );
   const preview = atCommunity.length ? atCommunity : atShop;
   const serviceName = services.find((s) => s.value === serviceId)?.label ?? 'a wash';
-  const cheapest = preview.length ? preview.reduce((a, b) => (b.total < a.total ? b : a)) : null;
+  // With its own prices, "from" is the lowest price typed; a size left empty isn't one of them.
+  const shownMode: PlanMode = atCommunity.length ? priceMode : 'hub';
+  const priced = fixed?.size ? preview.filter((p) => fixed.has(priceKey(p.key, shownMode))) : preview;
+  const cheapest = priced.length ? priced.reduce((a, b) => (b.total < a.total ? b : a)) : null;
 
   const save = async () => {
     const w = Number(washes);
@@ -233,10 +237,8 @@ export function PlanEditorScreen({ navigation, route }: Props) {
   const title = plan ? plan.name : 'New plan';
   if (!ready) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title={title} onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title={title} onBack={() => navigation.goBack()} />
         {data.error ? (
           <View style={styles.centerPad}>
             <Text style={styles.error}>{data.error}</Text>
@@ -254,10 +256,8 @@ export function PlanEditorScreen({ navigation, route }: Props) {
   }
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title={title} onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title={title} onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -390,27 +390,14 @@ export function PlanEditorScreen({ navigation, route }: Props) {
                   : 'Wash price'
             }
           >
-            <View style={styles.segment} accessibilityRole="tablist">
-              {[
-                { on: false, label: 'From the wash price' },
-                { on: true, label: 'Own price per size' },
-              ].map((o) => {
-                const selected = ownPrices === o.on;
-                return (
-                  <Pressable
-                    key={o.label}
-                    onPress={() => setOwnPrices(o.on)}
-                    style={[styles.segmentBtn, selected && styles.segmentBtnOn]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                  >
-                    <Text style={[styles.segmentText, selected && styles.segmentTextOn]}>
-                      {o.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Tabs
+              items={[
+                { key: 'wash' as const, label: 'From the wash price' },
+                { key: 'own' as const, label: 'Own price per size' },
+              ]}
+              value={ownPrices ? 'own' : 'wash'}
+              onChange={(k) => setOwnPrices(k === 'own')}
+            />
             {!ownPrices ? (
               <View style={styles.discount}>
                 <Text style={styles.discountLabel}>Discount on {serviceName}</Text>
@@ -662,12 +649,11 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.35 },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
-  scroll: { padding: spacing.md, paddingBottom: spacing.xxl, gap: spacing.md },
+  scroll: { paddingHorizontal: spacing.md, paddingBottom: spacing.xxl, gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.sm },
-  heroBleed: { marginHorizontal: -spacing.md, marginTop: -spacing.xs },
+  heroBleed: { marginHorizontal: -spacing.md },
   help: {
     ...typography.caption,
     fontSize: 12.5,
@@ -713,8 +699,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     gap: 6,
   },
-  placeCardOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
-  placeLabel: { ...typography.bodyStrong, fontSize: 14.5, color: colors.ink, fontWeight: '800' },
+  placeCardOn: { borderColor: colors.indigoTile, backgroundColor: colors.indigoPale },
+  placeLabel: { ...typography.bodyStrong, fontSize: 13, letterSpacing: -0.2, color: colors.ink, fontWeight: '700' },
   placeLabelOn: { color: colors.indigo },
   tick: {
     width: 20,
@@ -726,26 +712,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tickOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  tickOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
 
-  segment: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-  },
-  segmentBtn: {
-    flex: 1,
-    height: 40,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  segmentBtnOn: { backgroundColor: colors.indigo },
-  segmentText: { ...typography.label, fontSize: 13, fontWeight: '800', color: colors.slateDeep },
-  segmentTextOn: { color: colors.white },
 
   priceGrid: {
     borderRadius: radius.lg,
@@ -775,7 +743,7 @@ const styles = StyleSheet.create({
     color: colors.waterInk,
     paddingVertical: 0,
   },
-  priceInputAway: { borderColor: '#99F6E4', backgroundColor: '#F0FDFA' },
+  priceInputAway: { borderColor: '#D3DBFB', backgroundColor: colors.surface },
 
   discount: { gap: spacing.sm },
   discountLabel: { ...typography.label, fontSize: 13, color: colors.slateDeep, fontWeight: '700' },
@@ -791,7 +759,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  discountChipOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  discountChipOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   discountChipText: {
     ...typography.bodyStrong,
     fontSize: 15,
@@ -852,7 +820,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   payColShop: { color: colors.indigo },
-  payColCommunity: { color: colors.tealDeep },
+  payColCommunity: { color: colors.indigo },
   payRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -901,7 +869,7 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   payCellShop: { backgroundColor: colors.indigoPale },
-  payCellCommunity: { backgroundColor: '#E6F7F3' },
+  payCellCommunity: { backgroundColor: colors.indigoPale },
   payTotal: { ...typography.bodyStrong, fontSize: 16.5, fontWeight: '800', color: colors.waterInk },
   payEach: { ...typography.caption, fontSize: 11, color: colors.slateDeep, letterSpacing: 0 },
   payFoot: {

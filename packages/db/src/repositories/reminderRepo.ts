@@ -14,6 +14,7 @@ export const reminderRepo = {
   lapsedWhere(dueBefore: Date, seenAfter: Date): Prisma.VehicleWhereInput {
     return {
       NOT: { registrationNumber: { startsWith: 'WALK-IN' } },
+      removedAt: null,
       // A customer without a number can't be reminded.
       customer: { phone: { not: null } },
       jobs: {

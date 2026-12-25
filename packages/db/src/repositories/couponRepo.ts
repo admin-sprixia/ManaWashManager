@@ -1,6 +1,6 @@
 import type { DbClient } from '../client';
 
-export type CouponCancelReason = 'replaced' | 'owner_changed' | 'referral_voided';
+export type CouponCancelReason = 'replaced' | 'owner_changed' | 'referral_voided' | 'vehicle_removed';
 export type CouponKind = 'comeback' | 'referral';
 
 const couponInclude = {

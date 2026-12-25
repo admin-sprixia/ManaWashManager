@@ -12,27 +12,23 @@ import LinearGradient from 'react-native-linear-gradient';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { VehicleCategory } from '@mana/domain';
 import {
-  GradientHero,
-  MakeLogo,
   ScreenContainer,
   brandGradients,
   showToast,
   IconAlert,
   IconCar,
-  IconChevronLeft,
   IconClock,
   IconClose,
   IconCloudOff,
   IconShare,
   IconSparkle,
   colors,
-  radius,
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
 import { LaneTabs } from '../components/board/LaneTabs';
 import { LANE_META, LANE_ORDER, type Lane } from '../components/board/lanes';
-import { VehicleModelPicker, useModelEdits } from '../components/newWash/VehicleModelPicker';
 import { useShop } from '../offline/ShopProvider';
 import { useOpened } from '../utils/useOpened';
 import { formatRupees } from '../utils/format';
@@ -48,6 +44,9 @@ import {
 } from '../utils/branchMenu';
 import { shareMenuPdf } from '../utils/menuPdf';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { PageHeader } from '../components/page/PageHeader';
+import { PageHero } from '../components/page/PageHero';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Menu'>;
 
@@ -57,14 +56,6 @@ const MENU_NAME: Record<Lane, string> = {
   community: 'community',
   doorstep: 'doorstep',
 };
-
-const CARD_SHADOW = {
-  shadowColor: '#0C1442',
-  shadowOpacity: 0.06,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 2,
-} as const;
 
 /** How many size chips a card shows before "+N more". */
 const CHIPS_SHOWN = 6;
@@ -179,7 +170,7 @@ const MenuCard = React.memo(function MenuCard({
 
 /**
  * The branch's menu: its hub, community and doorstep menus (only the ones it runs), for every
- * vehicle or one — picked by company and model, or by size — with only the vehicles this branch
+ * vehicle or one, picked by size, with only the vehicles this branch
  * washes. Shared as a print-ready PDF on the logo's night indigo.
  */
 export function MenuScreen({ navigation }: Props) {
@@ -187,13 +178,9 @@ export function MenuScreen({ navigation }: Props) {
   const { catalog, loading, error, reload } = useBranchMenu();
   /** The menu (hundreds of prices) is drawn once the screen has slid in, so opening is instant. */
   const opened = useOpened(navigation, 300);
-  const edits = useModelEdits(opened);
   const [laneChoice, setLaneChoice] = useState<Lane | null>(null);
   const [category, setCategory] = useState<VehicleCategory | null>(null);
   const [typeId, setTypeId] = useState<string | null>(null);
-  const [make, setMake] = useState<string | null>(null);
-  const [model, setModel] = useState<string | null>(null);
-  const [notWashed, setNotWashed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [sharing, setSharing] = useState(false);
 
@@ -225,27 +212,16 @@ export function MenuScreen({ navigation }: Props) {
 
   const clearVehicle = () => {
     setTypeId(null);
-    setMake(null);
-    setModel(null);
-    setNotWashed(false);
   };
   const pickLane = (l: Lane) => {
     setLaneChoice(l);
-    setNotWashed(false);
   };
   const pickType = useCallback((t: MenuVehicleType | null) => {
     setTypeId(t?.id ?? null);
-    setMake(null);
-    setModel(null);
-    setNotWashed(false);
     if (t) setCategory(t.category);
   }, []);
 
-  const vehicleLabel = pickedType
-    ? make && model
-      ? `${make} ${model} · ${pickedType.name}`
-      : pickedType.name
-    : null;
+  const vehicleLabel = pickedType?.name ?? null;
 
   const share = async () => {
     if (!catalog || sharing) return;
@@ -276,6 +252,7 @@ export function MenuScreen({ navigation }: Props) {
 
   return (
     <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Menu" onBack={() => navigation.goBack()} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -290,39 +267,12 @@ export function MenuScreen({ navigation }: Props) {
           />
         }
       >
-        <GradientHero palette={meta.palette}>
-          <View style={styles.heroContent}>
-            <View style={styles.topRow}>
-              <Pressable
-                onPress={() => navigation.goBack()}
-                hitSlop={8}
-                style={({ pressed }) => [styles.glassBtn, pressed && styles.pressed]}
-                accessibilityLabel="Back"
-              >
-                <IconChevronLeft size={20} color={colors.white} />
-              </Pressable>
-              <View style={styles.flex}>
-                <Text style={styles.eyebrow}>
-                  {shop ? `${shop.name} · ${shop.code}` : 'Branch menu'}
-                </Text>
-                <Text style={styles.heroTitle}>Menu</Text>
-              </View>
-            </View>
-            {lanes.length > 1 ? <LaneTabs lanes={lanes} value={lane} onChange={pickLane} /> : null}
-            <View style={styles.heroChips}>
-              <View style={styles.heroChip}>
-                <Text style={styles.heroChipLabel}>Services</Text>
-                <Text style={styles.heroChipValue}>{itemCount}</Text>
-              </View>
-              <View style={styles.heroChip}>
-                <Text style={styles.heroChipLabel}>{pickedType ? 'Vehicle' : 'Vehicle sizes'}</Text>
-                <Text style={styles.heroChipValue} numberOfLines={1}>
-                  {pickedType ? pickedType.name : shownTypes.length}
-                </Text>
-              </View>
-            </View>
-          </View>
-        </GradientHero>
+        <PageHero
+          label={pickedType ? pickedType.name : (shop?.name ?? 'This branch')}
+          value={itemCount === 1 ? '1 service' : `${itemCount} services`}
+        >
+          {lanes.length > 1 ? <LaneTabs lanes={lanes} value={lane} onChange={pickLane} /> : null}
+        </PageHero>
 
         <View style={styles.body}>
           {error ? (
@@ -336,12 +286,12 @@ export function MenuScreen({ navigation }: Props) {
             </View>
           ) : null}
 
-          {/* Which vehicle: every one, cars or bikes, a size, or a company and model */}
+          {/* Which vehicle: every one, cars or bikes, or a size */}
           {opened ? (
             <View style={styles.card}>
               <View style={styles.cardHead}>
-                <View style={[styles.cardIcon, { backgroundColor: colors.indigoPale }]}>
-                  <IconCar size={16} color={colors.indigo} />
+                <View style={styles.cardIcon}>
+                  <IconCar size={20} color={colors.indigo} />
                 </View>
                 <Text style={styles.cardTitle}>Which vehicle?</Text>
                 {pickedType || category ? (
@@ -360,15 +310,12 @@ export function MenuScreen({ navigation }: Props) {
 
               {pickedType ? (
                 <View style={[styles.picked, { borderColor: accent }]}>
-                  {make ? <MakeLogo make={make} height={30} /> : null}
                   <View style={styles.flex}>
                     <Text style={styles.pickedTitle} numberOfLines={1}>
-                      {make && model ? `${make} ${model}` : pickedType.name}
+                      {pickedType.name}
                     </Text>
                     <Text style={styles.pickedSub}>
-                      {make && model
-                        ? `Priced as ${pickedType.name}`
-                        : CATEGORY_LABEL[pickedType.category]}
+                      {CATEGORY_LABEL[pickedType.category]}
                     </Text>
                   </View>
                   <Pressable
@@ -381,24 +328,11 @@ export function MenuScreen({ navigation }: Props) {
                   </Pressable>
                 </View>
               ) : (
-                <View style={styles.segment}>
-                  {[null, ...categories].map((c) => {
-                    const on = category === c || (c === null && !category);
-                    return (
-                      <Pressable
-                        key={c ?? 'all'}
-                        onPress={() => setCategory(c)}
-                        style={[styles.segmentItem, on && { backgroundColor: accent }]}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: on }}
-                      >
-                        <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
-                          {c ? CATEGORY_LABEL[c] : 'All vehicles'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <Tabs
+                  items={[{ key: 'all' as const, label: 'All vehicles' }, ...categories.map((c) => ({ key: c, label: CATEGORY_LABEL[c] }))]}
+                  value={category ?? 'all'}
+                  onChange={(c) => setCategory(c === 'all' ? null : c)}
+                />
               )}
 
               <Text style={styles.subLabel}>By size</Text>
@@ -426,43 +360,6 @@ export function MenuScreen({ navigation }: Props) {
                     );
                   })}
               </ScrollView>
-
-              <Text style={styles.subLabel}>Or by company and model</Text>
-              <View style={styles.pickerWrap}>
-                <VehicleModelPicker
-                  types={full.vehicleTypes}
-                  edits={edits}
-                  make={make}
-                  model={model}
-                  onMake={(m) => {
-                    setMake(m);
-                    setModel(null);
-                    setTypeId(null);
-                    setNotWashed(false);
-                  }}
-                  onPick={(m, id) => {
-                    setModel(m);
-                    if (id) {
-                      setTypeId(id);
-                      const t = full.vehicleTypes.find((x) => x.id === id);
-                      if (t) setCategory(t.category);
-                      setNotWashed(false);
-                    } else {
-                      setTypeId(null);
-                      setNotWashed(true);
-                    }
-                  }}
-                />
-              </View>
-              {notWashed ? (
-                <View style={styles.warn}>
-                  <IconAlert size={14} color={colors.amberDeep} />
-                  <Text style={styles.warnText}>
-                    {make} {model} isn’t on this branch’s {MENU_NAME[lane]} menu. Pick a size above
-                    to see the closest prices.
-                  </Text>
-                </View>
-              ) : null}
             </View>
           ) : null}
 
@@ -559,79 +456,20 @@ const styles = StyleSheet.create({
   scroll: { paddingBottom: spacing.xl },
   loader: { marginTop: spacing.xl },
 
-  heroContent: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md + 4,
-    gap: spacing.md,
-  },
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
-  glassBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  eyebrow: {
-    ...typography.caption,
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.7)',
-    letterSpacing: 0,
-  },
-  heroTitle: { ...typography.display, fontSize: 28, color: colors.white, letterSpacing: -0.4 },
-  heroChips: { flexDirection: 'row', gap: spacing.sm },
-  heroChip: {
-    flex: 1,
-    padding: spacing.sm + 2,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  heroChipLabel: {
-    ...typography.caption,
-    fontSize: 11.5,
-    color: 'rgba(255,255,255,0.7)',
-    letterSpacing: 0,
-  },
-  heroChipValue: { ...typography.heading, fontSize: 18, color: colors.white, marginTop: 2 },
-
-  body: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.md },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm + 4,
-    borderRadius: 14,
-    backgroundColor: '#FFF7ED',
-  },
-  noticeText: {
-    ...typography.caption,
-    flex: 1,
-    fontSize: 12.5,
-    color: colors.amberDeep,
-    letterSpacing: 0,
-  },
+  body: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: spacing.md },
+  notice: look.notice,
+  noticeText: look.noticeText,
 
   card: {
     backgroundColor: colors.white,
     borderRadius: 22,
     padding: spacing.md,
     gap: spacing.sm + 2,
-    ...CARD_SHADOW,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  cardIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  cardIcon: look.icon,
   cardTitle: {
     ...typography.bodyStrong,
     flex: 1,
@@ -653,22 +491,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0,
   },
-  segment: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-  },
-  segmentItem: {
-    flex: 1,
-    height: 38,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentText: { ...typography.label, fontSize: 13, color: colors.slateDeep },
-  segmentTextOn: { color: colors.white, fontWeight: '800' },
   picked: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -676,7 +498,7 @@ const styles = StyleSheet.create({
     padding: spacing.sm + 2,
     borderRadius: 16,
     borderWidth: 1.5,
-    backgroundColor: '#F5F7FF',
+    backgroundColor: colors.surface,
   },
   pickedTitle: { ...typography.bodyStrong, fontSize: 15, color: colors.ink, fontWeight: '800' },
   pickedSub: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
@@ -692,16 +514,15 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontSize: 11.5,
     color: colors.slate,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0,
     fontWeight: '700',
     marginTop: 2,
   },
   typeStrip: { gap: spacing.sm, paddingVertical: 2 },
   typeChip: {
     paddingHorizontal: 14,
-    height: 36,
-    borderRadius: 18,
+    height: 42,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.white,
@@ -747,7 +568,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: 22,
     paddingHorizontal: spacing.md,
-    ...CARD_SHADOW,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   item: {
     paddingVertical: spacing.md,
@@ -796,7 +618,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#DDF5EF',
+    backgroundColor: colors.tealPale,
     justifyContent: 'center',
   },
   saveText: {
@@ -834,35 +656,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
   },
 
-  empty: {
-    backgroundColor: colors.white,
-    borderRadius: 22,
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.sm,
-    ...CARD_SHADOW,
-  },
-  emptyIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: { ...typography.heading, fontSize: 17, color: colors.ink, textAlign: 'center' },
-  emptyBody: { ...typography.body, fontSize: 13, color: colors.slateDeep, textAlign: 'center' },
+  empty: look.emptyCard,
+  emptyIcon: look.emptyIcon,
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
 
-  footer: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm + 2,
-    paddingBottom: spacing.md,
-    backgroundColor: colors.white,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    ...CARD_SHADOW,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 8,
-  },
+  footer: look.footer,
   shareBtn: {
     height: 54,
     borderRadius: 18,

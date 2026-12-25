@@ -31,8 +31,8 @@ const opt = (name) => {
 const flag = (name) => args.includes(`--${name}`);
 
 const SOURCES = {
-  production: { bucket: 'mana-backups', flags: ['--remote'] },
-  staging: { bucket: 'mana-backups-staging', flags: ['--remote'] },
+  production: { bucket: 'mana-backups', flags: [] },
+  staging: { bucket: 'mana-backups-staging', flags: [] },
   local: { bucket: 'mana-backups', flags: ['--local'] },
 };
 const TARGETS = {
@@ -43,6 +43,8 @@ const TARGETS = {
 /** Rows per INSERT statement and statements per file — well inside D1's statement limits. */
 const ROWS_PER_INSERT = 50;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
+/** As src/scheduled.ts keeps them. */
+const KEEP_DAYS = 30;
 
 function die(message) {
   console.error(message);
@@ -58,6 +60,7 @@ const wrangler = (...a) =>
     env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
   });
 
+// wrangler's R2 commands have no `--remote`: they use the real bucket unless told `--local`.
 const source = SOURCES[opt('from') ?? 'production'] ?? die('--from must be production, staging or local');
 
 function getObject(key) {
@@ -103,9 +106,18 @@ function insertOrder(manifest) {
 }
 
 if (flag('list')) {
-  const out = wrangler('r2', 'object', 'list', source.bucket, '--prefix', 'backups/', ...source.flags);
-  const days = [...new Set([...out.matchAll(/backups\/(\d{4}-\d{2}-\d{2})\/manifest\.json/g)].map((m) => m[1]))];
-  console.log(days.length ? days.sort().join('\n') : 'No complete backups found.');
+  // wrangler can't list a bucket, so the days a backup is kept for are asked for one by one.
+  const found = [];
+  for (let back = 0; back <= KEEP_DAYS; back++) {
+    const day = new Date(Date.now() + 5.5 * 3600_000 - back * 86_400_000).toISOString().slice(0, 10);
+    try {
+      getObject(`backups/${day}/manifest.json`);
+      found.push(day);
+    } catch {
+      // No complete backup that day.
+    }
+  }
+  console.log(found.length ? found.reverse().join('\n') : 'No complete backups found.');
   process.exit(0);
 }
 

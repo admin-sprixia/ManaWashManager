@@ -6,6 +6,7 @@ import { BoardSectionHeader } from '../../../components/board/BoardSectionHeader
 import { placeTitle, type PlaceListItem } from '../shared';
 import { Chip, PanelRow, PlaceTile, QuietRow, TEAL, plural } from './parts';
 import type { Nav } from './types';
+import { Tabs } from '../../../components/page/Tabs';
 
 const FILTERS: { key: PlaceStatus; label: string }[] = [
   { key: 'active', label: 'Active' },
@@ -52,24 +53,12 @@ export function AllCommunitiesSection({ live, nav }: { live: PlaceListItem[]; na
             </View>
           ) : null}
           {showFilters ? (
-            <View style={styles.filters} accessibilityRole="tablist">
-              {FILTERS.filter((f) => f.key === 'active' || counts[f.key] > 0).map((f) => {
-                const on = filter === f.key;
-                return (
-                  <Pressable
-                    key={f.key}
-                    onPress={() => setFilter(f.key)}
-                    style={[styles.filter, on && styles.filterOn]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.filterText, on && styles.filterTextOn]}>
-                      {f.label} {counts[f.key]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Tabs
+              scroll
+              items={FILTERS.filter((f) => f.key === 'active' || counts[f.key] > 0).map((f) => ({ key: f.key, label: f.label, count: counts[f.key] }))}
+              value={filter}
+              onChange={setFilter}
+            />
           ) : null}
         </View>
       ) : null}
@@ -145,18 +134,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   search: { flex: 1, paddingVertical: 9, ...typography.body, fontSize: 15, color: colors.waterInk },
-  filters: { flexDirection: 'row', gap: spacing.sm },
-  filter: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-  },
-  filterOn: { backgroundColor: TEAL, borderColor: TEAL },
-  filterText: { ...typography.label, fontSize: 13, color: colors.slateDeep, fontWeight: '700' },
-  filterTextOn: { color: colors.white },
   add: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -17,13 +17,13 @@ import {
   IconCheck,
   Notice,
   ScreenContainer,
-  ScreenHeader,
   colors,
   showAlert,
   spacing,
   showToast,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api } from '../../api/client';
 import { formatDateTime } from '../../utils/format';
 import { plansTab } from './review/PlansTab';
@@ -141,10 +141,8 @@ export function PlaceFormScreen({ navigation, route }: Props) {
 
   if (!place) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title={title} onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title={title} onBack={() => navigation.goBack()} />
         {detail.error ? (
           <View style={styles.pad}>
             <Notice tone="danger">{detail.error}</Notice>
@@ -212,10 +210,8 @@ export function PlaceFormScreen({ navigation, route }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title={title} onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title={title} onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -228,7 +224,6 @@ export function PlaceFormScreen({ navigation, route }: Props) {
         >
           <View>
             <ScreenHero
-              tone={!settings.live && toCheck ? 'alert' : 'teal'}
               eyebrow={
                 settings.live
                   ? 'Wash settings'
@@ -380,7 +375,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   wide: { flex: 1.5 },
   row: { flexDirection: 'row', gap: spacing.sm },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   scroll: { paddingTop: spacing.xs },
   pad: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.md },

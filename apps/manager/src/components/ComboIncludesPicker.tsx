@@ -4,13 +4,13 @@ import type { Service } from '@mana/domain';
 import {
   colors,
   radius,
-  shadow,
   spacing,
   typography,
   IconCheck,
   IconGift,
   IconPlus,
 } from '@mana/ui';
+import { look } from './page/look';
 
 interface ComboIncludesPickerProps {
   /** Plain services the combo can bundle. */
@@ -21,9 +21,9 @@ interface ComboIncludesPickerProps {
   onCreateSingle?: () => void;
 }
 
-const COMBO_INK = '#5B21B6';
-const COMBO_TINT = '#F5F3FF';
-const COMBO_ACCENT = '#7C3AED';
+const COMBO_INK = colors.indigoTile;
+const COMBO_TINT = colors.surface;
+const COMBO_ACCENT = colors.indigoTile;
 
 /** Tick the services a combo bundles; a combo needs at least two. */
 export function ComboIncludesPicker({ services, selected, onChange, onCreateSingle }: ComboIncludesPickerProps) {
@@ -53,7 +53,7 @@ export function ComboIncludesPicker({ services, selected, onChange, onCreateSing
   }
   const on = new Set(selected);
   return (
-    <View style={[styles.card, shadow('sm')]}>
+    <View style={[styles.card, styles.edge]}>
       {services.map((s, i) => {
         const picked = on.has(s.id);
         return (
@@ -90,6 +90,7 @@ export function ComboIncludesPicker({ services, selected, onChange, onCreateSing
 }
 
 const styles = StyleSheet.create({
+  edge: { borderWidth: 1, borderColor: colors.border },
   card: {
     borderRadius: radius.lg,
     backgroundColor: colors.white,
@@ -106,7 +107,7 @@ const styles = StyleSheet.create({
   },
   rowOn: { backgroundColor: COMBO_TINT },
   rowPressed: { opacity: 0.7 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  divider: look.dividerTop,
   check: {
     width: 24,
     height: 24,
@@ -137,7 +138,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.xs,
-    ...shadow('sm'),
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   emptyTitle: { ...typography.bodyStrong, fontSize: 16, color: COMBO_INK, textAlign: 'center' },
   emptyText: { ...typography.body, fontSize: 14, lineHeight: 20, color: colors.slateDeep, textAlign: 'center' },
@@ -148,7 +150,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     height: 42,
     paddingHorizontal: spacing.md + 2,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     backgroundColor: COMBO_ACCENT,
   },
   emptyBtnText: { ...typography.label, fontSize: 14, color: colors.white, fontWeight: '700' },

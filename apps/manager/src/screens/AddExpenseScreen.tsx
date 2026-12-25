@@ -11,7 +11,6 @@ import {
   View,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, G, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -36,8 +35,6 @@ import {
   type StockUnit,
 } from '@mana/domain';
 import {
-  BRAND_MARK,
-  brandGradients,
   ScreenContainer,
   Button,
   showToast,
@@ -62,6 +59,7 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
 import { CalendarSheet } from '../components/CalendarSheet';
 import { ExpenseCategoryIcon } from '../components/ExpenseCategoryIcon';
 import { ReasonSheet } from '../components/ReasonSheet';
@@ -90,6 +88,8 @@ import {
   parseQuantity,
   ratePerUnit,
 } from './ExpensesScreen';
+import { NightArt } from '../components/art/NightArt';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddExpense'>;
 type Step = 0 | 1 | 2;
@@ -118,11 +118,14 @@ const KEY_ROWS = [
 type Key = (typeof KEY_ROWS)[number][number];
 const EDIT_REASONS = ['Wrong amount', 'Wrong item', 'Wrong date', 'Typing mistake'];
 
+/** What's picked: the deep indigo of the app's buttons, under white words. */
+const PICKED = '#243189';
+
 /** How each way of paying looks on step 3. */
 const PAY_TONE: Record<ExpensePaymentMethod, { fg: string; bg: string }> = {
   cash: { fg: '#047857', bg: '#D1FAE5' },
-  upi: { fg: '#6D28D9', bg: '#EDE9FE' },
-  other: { fg: '#B45309', bg: '#FEF3C7' },
+  upi: { fg: colors.indigoTile, bg: colors.indigoPale },
+  other: { fg: '#B45309', bg: colors.amberPale },
 };
 
 /** One-tap quantities for each unit, the amounts the shop usually buys. */
@@ -149,22 +152,6 @@ function lastDays(count: number): string[] {
   return Array.from({ length: count }, (_, i) => isoDaysAgo(i));
 }
 
-const STARS = [
-  [22, 30, 1.2, 0.5],
-  [74, 12, 0.9, 0.4],
-  [128, 50, 1.1, 0.3],
-  [196, 22, 1.3, 0.45],
-  [262, 58, 0.9, 0.35],
-  [300, 16, 1, 0.4],
-  [40, 92, 0.8, 0.3],
-  [236, 104, 1, 0.3],
-  [96, 150, 1, 0.3],
-  [330, 176, 1.2, 0.35],
-  [18, 214, 0.9, 0.3],
-  [170, 236, 0.8, 0.25],
-  [286, 268, 1, 0.3],
-  [60, 306, 1.1, 0.3],
-] as const;
 
 function asUnit(value: string | null | undefined): ExpenseUnit | null {
   return value && (EXPENSE_UNITS as readonly string[]).includes(value) ? (value as ExpenseUnit) : null;
@@ -245,14 +232,13 @@ function Section({
   );
 }
 
-/** One proof photo: a big dashed tile to take it, then the picture itself with a retake button. */
+/** One proof photo: a tile to take it, then the picture itself with a retake button. */
 function ProofTile({
   label,
   hint,
   photo,
   busy,
   locked,
-  tone,
   onTake,
   onView,
 }: {
@@ -261,7 +247,6 @@ function ProofTile({
   photo: PhotoSource | null;
   busy: boolean;
   locked: boolean;
-  tone: { fg: string; bg: string };
   onTake: () => void;
   onView: () => void;
 }) {
@@ -308,28 +293,17 @@ function ProofTile({
       accessibilityRole="button"
       accessibilityLabel={`Add ${label} photo`}
     >
-      <LinearGradient
-        colors={brandGradients.hero.colors as unknown as string[]}
-        locations={brandGradients.hero.locations as unknown as number[]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={[styles.proofGlow, { backgroundColor: tone.fg }]} />
       {busy ? (
-        <ActivityIndicator color={colors.white} />
+        <ActivityIndicator color={colors.indigo} />
       ) : (
         <>
           <View style={styles.proofCam}>
-            <IconCamera size={24} color={colors.white} />
+            <IconCamera size={24} color={colors.indigo} />
           </View>
           <Text style={styles.proofLabel}>{label} photo</Text>
           <Text style={styles.proofHint} numberOfLines={2}>
             {hint}
           </Text>
-          <View style={styles.proofTap}>
-            <Text style={styles.proofTapText}>Tap to take</Text>
-          </View>
         </>
       )}
     </Pressable>
@@ -642,7 +616,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
     ? (viewing === 'bill' ? billPhoto : itemPhoto) ?? savedPhotos[viewing]
     : null;
   const olderDay = !lastDays(7).includes(date);
-  const accent = category ? tone.fg : colors.indigoMist;
+  const accent = colors.white;
 
   const receiptRows: { label: string; value: string }[] = [
     { label: 'Item', value: item.trim() || '—' },
@@ -656,25 +630,8 @@ export function AddExpenseScreen({ navigation, route }: Props) {
   return (
     <ScreenContainer noPadding edges={['bottom']}>
       {/* Night header: back, the step, progress — and on step 1, the amount itself */}
-      <LinearGradient
-        colors={brandGradients.hero.colors as unknown as string[]}
-        locations={brandGradients.hero.locations as unknown as number[]}
-        start={brandGradients.hero.start}
-        end={brandGradients.hero.end}
-        style={[styles.hero, step === 0 && styles.heroGrow, { paddingTop: insets.top + spacing.sm }]}
-      >
-        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-          {STARS.map(([x, y, r, o]) => (
-            <Circle key={`${x}-${y}`} cx={x} cy={y + insets.top} r={r} fill="#FFFFFF" fillOpacity={o} />
-          ))}
-        </Svg>
-        <Svg style={[styles.heroMark, { top: insets.top - 10 }]} width={150} height={150} viewBox="0 0 256 256">
-          <G>
-            <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.06} />
-            <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.09} />
-            <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.13} />
-          </G>
-        </Svg>
+      <View style={[styles.hero, step === 0 && styles.heroGrow, { paddingTop: insets.top + spacing.sm }]}>
+        <NightArt lotus={{ x: -78, foot: -30, h: 150 }} starsTo={0.6} wave={{ color: colors.surface, depth: 0.55 }} soft />
 
         <View style={styles.headerRow}>
           <Pressable onPress={back} hitSlop={8} style={({ pressed }) => [styles.glassBtn, pressed && styles.pressed]} accessibilityLabel="Back">
@@ -697,7 +654,6 @@ export function AddExpenseScreen({ navigation, route }: Props) {
 
         {step === 0 ? (
           <View style={styles.amountBox}>
-            <Text style={styles.amountEyebrow}>Amount paid</Text>
             <Text style={[styles.amountText, !paise && styles.amountEmpty]} numberOfLines={1} adjustsFontSizeToFit>
               <Text style={styles.amountRupee}>₹</Text>
               {amountDisplay(amount)}
@@ -733,7 +689,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
             </View>
           </Pressable>
         )}
-      </LinearGradient>
+      </View>
 
       {/* Body: one step at a time */}
       {step === 0 ? (
@@ -750,7 +706,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                     onPress={() => pickCategory(c)}
                     style={({ pressed }) => [
                       styles.catTile,
-                      { backgroundColor: on ? t.fg : colors.white, borderColor: on ? t.fg : colors.border },
+                      { backgroundColor: on ? PICKED : colors.white, borderColor: on ? PICKED : colors.border },
                       pressed && !on && styles.pressed,
                     ]}
                     accessibilityRole="radio"
@@ -764,7 +720,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                     </Text>
                     {on ? (
                       <View style={styles.catCheck}>
-                        <IconCheck size={10} color={t.fg} />
+                        <IconCheck size={10} color={PICKED} />
                       </View>
                     ) : null}
                   </Pressable>
@@ -808,7 +764,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                       <Pressable
                         key={sug}
                         onPress={() => pickItem(on ? '' : sug)}
-                        style={({ pressed }) => [styles.pill, on && { backgroundColor: tone.fg, borderColor: tone.fg }, pressed && !on && styles.pressed]}
+                        style={({ pressed }) => [styles.pill, on && { backgroundColor: PICKED, borderColor: PICKED }, pressed && !on && styles.pressed]}
                         accessibilityRole="radio"
                         accessibilityState={{ selected: on }}
                       >
@@ -868,25 +824,15 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                   })}
                 </View>
                 {setup.units.length > 1 ? (
-                  <View style={styles.segment}>
-                    {setup.units.map((u) => {
-                      const on = unit === u;
-                      return (
-                        <Pressable
-                          key={u}
-                          onPress={() => {
-                            setUnit(u);
-                            setUnitTouched(true);
-                          }}
-                          style={({ pressed }) => [styles.segmentItem, styles.segmentSmall, on && styles.segmentOn, pressed && !on && styles.pressed]}
-                          accessibilityRole="radio"
-                          accessibilityState={{ selected: on }}
-                        >
-                          <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{EXPENSE_UNIT_LABEL[u]}</Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                  <Tabs
+                    items={setup.units.map((u) => ({ key: u, label: EXPENSE_UNIT_LABEL[u] }))}
+                    value={unit}
+                    label="Counted in"
+                    onChange={(u) => {
+                      setUnit(u);
+                      setUnitTouched(true);
+                    }}
+                  />
                 ) : null}
                 {rate ? (
                   <View style={styles.rateLine}>
@@ -926,7 +872,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                     value={addToStock}
                     disabled={stockClash}
                     onValueChange={setStockOn}
-                    trackColor={{ false: colors.border, true: colors.indigoMist }}
+                    trackColor={{ false: colors.border, true: colors.indigoTile }}
                     thumbColor={addToStock ? colors.indigo : colors.white}
                   />
                 </Pressable>
@@ -941,7 +887,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
           ) : (
             <>
               <Section
-                title={editing ? 'Proof photos' : 'Two photos, so every rupee can be checked'}
+                title="Photos"
                 tint={tone}
                 icon={<IconCamera size={16} color={tone.fg} />}
               >
@@ -957,7 +903,6 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                         photo={local ?? savedPhotos[kind]}
                         busy={photoBusy === kind}
                         locked={editing}
-                        tone={tone}
                         onTake={() => void takePhoto(kind)}
                         onView={() => setViewing(kind)}
                       />
@@ -972,7 +917,7 @@ export function AddExpenseScreen({ navigation, route }: Props) {
                 ) : null}
               </Section>
 
-              <Section title="Paid with" tint={{ fg: colors.tealDeep, bg: '#DDF5EF' }} icon={<IconWallet size={16} color={colors.tealDeep} />}>
+              <Section title="Paid with" tint={{ fg: colors.tealDeep, bg: colors.tealPale }} icon={<IconWallet size={16} color={colors.tealDeep} />}>
                 <View style={styles.payRow}>
                   {PAID_WITH.map((m) => {
                     const on = paymentMethod === m.key;
@@ -1188,14 +1133,6 @@ export function AddExpenseScreen({ navigation, route }: Props) {
   );
 }
 
-const CARD_SHADOW = {
-  shadowColor: '#0C1442',
-  shadowOpacity: 0.06,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 2,
-} as const;
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   pressed: { opacity: 0.72 },
@@ -1204,48 +1141,27 @@ const styles = StyleSheet.create({
   // Night header
   hero: {
     paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    gap: spacing.sm + 2,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    overflow: 'hidden',
+    paddingBottom: 48,
+    gap: spacing.sm + 4,
   },
   // Step 1: the header takes the spare height, so the amount sits big in the middle of it.
-  heroGrow: { flex: 1, minHeight: 190 },
-  heroMark: { position: 'absolute', right: -24 },
+  heroGrow: { flex: 1, minHeight: 230 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
-  glassBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroTitle: { ...typography.heading, fontSize: 19, color: colors.white },
+  glassBtn: { ...look.headerBtn, width: 44, paddingHorizontal: 0 },
+  heroTitle: { ...typography.heading, fontSize: 20, color: colors.white },
   heroStep: { ...typography.caption, fontSize: 12.5, color: 'rgba(255,255,255,0.68)', letterSpacing: 0 },
   progress: { flexDirection: 'row', gap: 6 },
   progressTrack: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' },
   progressFill: { height: 5, borderRadius: 3 },
   amountBox: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 2 },
-  amountEyebrow: {
-    ...typography.caption,
-    fontSize: 11.5,
-    color: 'rgba(255,255,255,0.6)',
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
-    fontWeight: '700',
-  },
   amountText: { ...typography.display, fontSize: 56, color: colors.white, letterSpacing: -1, marginVertical: 2 },
   amountEmpty: { color: 'rgba(255,255,255,0.35)' },
   amountRupee: { fontSize: 32, color: 'rgba(255,255,255,0.7)' },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
   glassChip: {
     paddingHorizontal: 14,
-    height: 32,
-    borderRadius: radius.pill,
+    height: 36,
+    borderRadius: 13,
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.18)',
@@ -1283,7 +1199,8 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     padding: spacing.md,
     gap: spacing.sm + 2,
-    ...CARD_SHADOW,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   cardIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
@@ -1292,7 +1209,7 @@ const styles = StyleSheet.create({
   catTitle: { ...typography.bodyStrong, fontSize: 15, color: colors.ink, fontWeight: '800' },
 
   // Step 1
-  body: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.md, backgroundColor: colors.white },
+  body: { paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.md },
   catGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   catTile: {
     flexBasis: '31%',
@@ -1304,7 +1221,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
   },
-  catIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  catIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   catText: { ...typography.label, fontSize: 13, fontWeight: '700' },
   catCheck: {
     position: 'absolute',
@@ -1317,13 +1234,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pad: { gap: 10, paddingBottom: spacing.sm, paddingTop: 2, width: '100%', maxWidth: 360, alignSelf: 'center' },
+  pad: { gap: 8, paddingBottom: spacing.sm, paddingTop: 2, width: '100%', maxWidth: 360, alignSelf: 'center' },
   padRow: { flexDirection: 'row', justifyContent: 'space-between' },
   padKey: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.surface,
+    width: 88,
+    height: 50,
+    borderRadius: 17,
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
@@ -1336,7 +1253,6 @@ const styles = StyleSheet.create({
 
   // Steps 2 and 3
   scrollBody: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.lg, gap: spacing.md },
-  hint: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0, marginTop: -4 },
   input: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1349,13 +1265,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   inputText: { ...typography.body, flex: 1, fontSize: 16, color: colors.ink, paddingVertical: 0 },
-  inputFilled: { borderColor: colors.indigo, backgroundColor: colors.white },
+  inputFilled: { borderColor: colors.indigoTile, backgroundColor: colors.white },
   clearInput: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   subLabel: {
     ...typography.caption,
     fontSize: 11.5,
     color: colors.slate,
-    textTransform: 'uppercase',
     letterSpacing: 1,
     fontWeight: '700',
     marginTop: 2,
@@ -1366,8 +1281,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 14,
-    height: 38,
-    borderRadius: 19,
+    height: 42,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.white,
@@ -1380,7 +1295,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.sm + 2,
     borderRadius: 20,
-    backgroundColor: '#F5F7FF',
+    backgroundColor: colors.surface,
   },
   presetRow: { flexDirection: 'row', gap: spacing.sm },
   preset: {
@@ -1393,11 +1308,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.white,
   },
-  presetOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
+  presetOn: { borderColor: colors.indigoTile, backgroundColor: colors.indigoPale },
   presetText: { ...typography.label, fontSize: 14, color: colors.ink, fontWeight: '700' },
   presetTextOn: { color: colors.indigo, fontWeight: '800' },
-  segmentSmall: { height: 34 },
-  qtyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   qtyBtn: {
     width: 54,
     height: 54,
@@ -1406,7 +1319,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qtyBtnPlus: { backgroundColor: colors.indigo },
+  qtyBtnPlus: { backgroundColor: colors.indigoTile },
   qtyValue: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   qtyInput: { ...typography.display, minWidth: 36, fontSize: 38, color: colors.ink, textAlign: 'center', paddingVertical: 0, paddingHorizontal: 0 },
   qtyUnit: { ...typography.label, fontSize: 16, color: colors.slateDeep, fontWeight: '700' },
@@ -1418,13 +1331,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 30,
     borderRadius: 15,
-    backgroundColor: '#E6F7F2',
+    backgroundColor: colors.tealPale,
   },
   rateText: { ...typography.caption, fontSize: 12.5, color: colors.tealDeep, letterSpacing: 0 },
   rateStrong: { fontWeight: '800' },
   stockRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
   stockRowOn: { backgroundColor: colors.indigoPale },
-  stockIconOn: { backgroundColor: colors.indigo },
+  stockIconOn: { backgroundColor: colors.indigoTile },
   stockTitle: { ...typography.bodyStrong, fontSize: 14.5, color: colors.ink, fontWeight: '800' },
   stockHint: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
   infoLine: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
@@ -1439,10 +1352,10 @@ const styles = StyleSheet.create({
     gap: 6,
     padding: spacing.sm,
     overflow: 'hidden',
+    backgroundColor: colors.indigoPale,
   },
   proofFilled: { padding: 0 },
   proofLocked: { backgroundColor: colors.surface },
-  proofGlow: { position: 'absolute', width: 140, height: 140, borderRadius: 70, top: -40, right: -50, opacity: 0.35 },
   proofImage: { ...StyleSheet.absoluteFillObject, width: undefined, height: undefined },
   proofShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 64 },
   proofBadge: {
@@ -1476,28 +1389,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.2)',
   },
   retakeText: { ...typography.caption, fontSize: 11.5, color: colors.white, fontWeight: '700', letterSpacing: 0 },
-  proofCam: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  proofLabel: { ...typography.label, fontSize: 14, color: colors.white, fontWeight: '800' },
-  proofHint: { ...typography.caption, fontSize: 11.5, color: 'rgba(255,255,255,0.62)', textAlign: 'center', letterSpacing: 0 },
+  proofCam: { width: 54, height: 54, borderRadius: 27, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  proofLabel: { ...typography.label, fontSize: 14.5, color: colors.ink, fontWeight: '700' },
+  proofHint: { ...typography.caption, fontSize: 12, color: colors.slateDeep, textAlign: 'center', letterSpacing: 0 },
   proofHintDark: { ...typography.caption, fontSize: 11.5, color: colors.slateDeep, textAlign: 'center', letterSpacing: 0 },
-  proofTap: {
-    marginTop: 2,
-    paddingHorizontal: 10,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.white,
-    justifyContent: 'center',
-  },
-  proofTapText: { ...typography.caption, fontSize: 11, color: colors.indigo, fontWeight: '800', letterSpacing: 0 },
   payRow: { flexDirection: 'row', gap: spacing.sm },
   sourceBlock: { gap: spacing.sm, paddingTop: spacing.sm },
   sourceTitle: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0.3, fontWeight: '700' },
@@ -1523,7 +1418,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
-  payCardOn: { borderColor: colors.indigo, backgroundColor: '#F5F7FF' },
+  payCardOn: { borderColor: colors.indigoTile, backgroundColor: colors.surface },
   payIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   payLabel: { ...typography.bodyStrong, fontSize: 15, color: colors.ink, fontWeight: '800' },
   payHint: { ...typography.caption, fontSize: 11.5, color: colors.slateDeep, letterSpacing: 0 },
@@ -1534,7 +1429,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: colors.indigo,
+    backgroundColor: colors.indigoTile,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1550,35 +1445,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
-  dayChipOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  dayChipOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   dayMore: { width: 76, gap: 6 },
   dayWeek: { ...typography.caption, fontSize: 11.5, color: colors.slateDeep, fontWeight: '700', letterSpacing: 0 },
   dayNum: { ...typography.heading, fontSize: 22, color: colors.ink },
   dayTextOn: { color: colors.white },
-  segment: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-  },
-  segmentItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: radius.pill,
-  },
-  segmentOn: { backgroundColor: colors.indigo },
-  segmentText: { ...typography.label, fontSize: 13.5, color: colors.slateDeep },
-  segmentTextOn: { color: colors.white, fontWeight: '800' },
   addNote: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 2 },
   addNoteText: { ...typography.label, fontSize: 13.5, color: colors.indigo, fontWeight: '700' },
 
   // Receipt
-  receipt: { backgroundColor: colors.white, borderRadius: 22, paddingTop: spacing.md, ...CARD_SHADOW },
+  receipt: { backgroundColor: colors.white, borderRadius: 22, paddingTop: spacing.md, borderWidth: 1, borderColor: colors.border },
   receiptHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, marginBottom: spacing.sm },
   receiptIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   receiptTitle: { ...typography.bodyStrong, flex: 1, fontSize: 15, color: colors.ink, fontWeight: '800' },
@@ -1603,18 +1479,7 @@ const styles = StyleSheet.create({
   receiptTotalLabel: { ...typography.label, fontSize: 14, color: colors.slateDeep, fontWeight: '700' },
   receiptTotalValue: { ...typography.display, fontSize: 26, color: colors.ink, letterSpacing: -0.5 },
 
-  footer: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm + 2,
-    paddingBottom: spacing.md,
-    gap: 6,
-    backgroundColor: colors.white,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    ...CARD_SHADOW,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 8,
-  },
+  footer: look.footer,
   footerFlat: { elevation: 0, shadowOpacity: 0 },
   missing: { ...typography.caption, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0, textAlign: 'center' },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, justifyContent: 'center' },

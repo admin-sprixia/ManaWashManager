@@ -13,6 +13,11 @@ export function formatDay(date: string): string {
   return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+/** "24 Sep 2027" for a YYYY-MM-DD shop day that may be in another year. */
+export function formatFullDay(date: string): string {
+  return new Date(`${date}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 /** Parses a rupee amount typed by a person into paise; null when empty, NaN when invalid. */
 export function parseRupees(text: string): number | null {
   const t = text.trim().replace(/,/g, '');

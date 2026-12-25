@@ -113,6 +113,14 @@ check('…doorstep washes and their money are shown apart', today?.doorstepWashe
 check('…with the void and the car still waiting', today?.voided === 1 && today?.pendingNow === 1, show(r));
 r = await call(T.owner, 'GET', `/jobs/stats?${day(YESTERDAY)}`);
 check('Yesterday: only the wash paid yesterday', r.status === 200 && r.body?.carsWashed === 1 && r.body?.revenue === 30000 && r.body?.upi === 30000 && r.body?.doorstepWashes === 0, show(r));
+const points = (x) => x?.trend?.points ?? [];
+const adds = (x) => points(x).reduce((n, p) => n + p.revenue, 0) === x?.revenue && points(x).reduce((n, p) => n + p.washes, 0) === x?.carsWashed;
+check('The chart: one day goes by the hour paid, in India time', today?.trend?.unit === 'hour' && points(today).length === 1 && points(today)[0].key === '00' && adds(today), JSON.stringify(today?.trend));
+check('…with the day before beside it', today?.previous?.revenue === 30000 && today?.previous?.carsWashed === 1 && today?.previous?.net === 30000, JSON.stringify(today?.previous));
+r = await call(T.owner, 'GET', '/jobs/stats?range=week');
+check('A week goes by day, and adds up to the same money', r.body?.trend?.unit === 'day' && points(r.body).map((p) => p.key).join() === `${YESTERDAY},${TODAY}` && adds(r.body), JSON.stringify(r.body?.trend));
+r = await call(T.owner, 'GET', `/jobs/stats?range=custom&from=${istDay(60)}&to=${TODAY}`);
+check('Two months go by month, and add up too', r.body?.trend?.unit === 'month' && points(r.body).every((p) => /^\d{4}-\d{2}$/.test(p.key)) && adds(r.body), JSON.stringify(r.body?.trend));
 r = await call(T.manager, 'GET', '/jobs/stats?range=today');
 check('Reports are the owner’s', r.status === 403, show(r));
 
@@ -201,6 +209,14 @@ r = await call(T.sita, 'GET', `/shop/me/earnings?range=custom&from=${YESTERDAY}&
 check('Sita sees her own commission and days', r.status === 200 && r.body?.commission === 2000 && r.body?.attendance?.daysWorked === 1.5, show(r));
 r = await call(T.sita, 'GET', '/reports/staff?range=today');
 check('Staff can’t open the staff report', r.status === 403, show(r));
+
+// ─── A split payment ─────────────────────────────────────────────────────────
+
+d1Run(`UPDATE jobs SET cash_amount = 10000 WHERE shop_id = '${SHOP}' AND payment_method = 'upi' AND total = 30000;`);
+r = await call(T.owner, 'GET', `/reports/staff?${day(YESTERDAY)}`);
+const splitStats = (await call(T.owner, 'GET', `/jobs/stats?${day(YESTERDAY)}`)).body;
+check('₹300 paid as ₹100 cash + ₹200 UPI shows as both on the staff report', person(r, U.sita)?.cash === 10000 && person(r, U.sita)?.upi === 20000 && person(r, U.sita)?.collected === 30000, JSON.stringify(person(r, U.sita)));
+check('…the same as on Reports', splitStats?.cash === 10000 && splitStats?.upi === 20000, `${splitStats?.cash} / ${splitStats?.upi}`);
 
 // ─── Clean up ────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { IconCheck, IconGift, colors, radius, spacing, typography } from '@mana/ui';
+import { colors, spacing, typography } from '@mana/ui';
 
 export interface UsableCoupon {
   code: string;
@@ -39,13 +39,6 @@ export function CouponOffer({
 
   return (
     <View style={[styles.card, applied && styles.cardApplied]}>
-      <View style={[styles.icon, applied && styles.iconApplied]}>
-        {applied ? (
-          <IconCheck size={18} color={colors.white} />
-        ) : (
-          <IconGift size={19} color={colors.tealDeep} />
-        )}
-      </View>
       <View style={styles.copy}>
         <Text style={styles.title}>
           {coupon.percent}% comeback offer
@@ -89,22 +82,12 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
     padding: spacing.md,
-    borderRadius: radius.lg,
+    borderRadius: 20,
     backgroundColor: '#F0FDFA',
     borderWidth: 1.5,
-    borderStyle: 'dashed',
     borderColor: colors.tealLight,
   },
-  cardApplied: { borderStyle: 'solid', borderColor: colors.teal, backgroundColor: '#ECFDF5' },
-  icon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#CCFBF1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconApplied: { backgroundColor: colors.teal },
+  cardApplied: { borderColor: colors.teal, backgroundColor: '#ECFDF5' },
   copy: { flex: 1, gap: 2 },
   title: { ...typography.bodyStrong, color: colors.tealDeep, fontSize: 15 },
   saving: { color: colors.teal, fontWeight: '800' },
@@ -113,7 +96,7 @@ const styles = StyleSheet.create({
   btn: {
     paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     backgroundColor: colors.teal,
   },
   btnApplied: { backgroundColor: colors.white, borderWidth: 1, borderColor: '#A7F3D0' },

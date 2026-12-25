@@ -29,7 +29,6 @@ import {
   IconMapPin,
   IconStore,
   ScreenContainer,
-  ScreenHeader,
   TextField,
   colors,
   radius,
@@ -38,6 +37,8 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { SOFT } from '../../components/page/look';
+import { PageHeader } from '../../components/page/PageHeader';
 import { api, apiErrorMessage } from '../../api/client';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import type { Point } from '../../utils/location';
@@ -327,24 +328,23 @@ export function OpenBranchScreen({ navigation }: Props) {
   );
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Open a branch"
-          onBack={() => (step > 0 ? go(step - 1) : navigation.goBack())}
-        />
-      </View>
-      <View style={styles.progressWrap}>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title={STEPS[step] ?? 'Open a branch'}
+        onBack={() => (step > 0 ? go(step - 1) : navigation.goBack())}
+        right={
+          <Text style={styles.stepOf}>
+            {step + 1} of {STEPS.length}
+          </Text>
+        }
+        foot
+      >
         <View style={styles.progress}>
           {STEPS.map((t, i) => (
             <View key={t} style={[styles.progressBar, i <= step && styles.progressBarOn]} />
           ))}
         </View>
-        <Text style={styles.stepEyebrow}>
-          Step {step + 1} of {STEPS.length}
-        </Text>
-        <Text style={styles.stepTitle}>{STEPS[step]}</Text>
-      </View>
+      </PageHeader>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -488,7 +488,7 @@ export function OpenBranchScreen({ navigation }: Props) {
                           <Switch
                             value={on}
                             onValueChange={() => toggleCheck(c.kind)}
-                            trackColor={{ false: colors.border, true: '#99F6E4' }}
+                            trackColor={{ false: colors.border, true: colors.indigoTile }}
                             thumbColor={on ? colors.tealDeep : colors.white}
                             accessibilityLabel={`${CHECK_TITLE[c.kind]}: checked`}
                           />
@@ -681,9 +681,7 @@ function SummaryRow({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  headerPad: { paddingHorizontal: spacing.md },
   scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
-  loading: { marginTop: spacing.md },
   bottomPad: { height: 120 },
   card: {
     marginHorizontal: spacing.md,
@@ -717,14 +715,13 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: 4,
     borderRadius: radius.xl,
-    backgroundColor: colors.indigo,
+    backgroundColor: colors.indigoTile,
   },
   codeEyebrow: {
     ...typography.caption,
     color: 'rgba(255,255,255,0.75)',
     fontWeight: '800',
     letterSpacing: 1,
-    textTransform: 'uppercase',
   },
   code: {
     ...typography.display,
@@ -764,7 +761,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
-  chipOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  chipOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   chipText: { fontSize: 14, fontWeight: '700', color: colors.slateDeep },
   chipCode: { fontSize: 11.5, fontWeight: '800', color: colors.slate, letterSpacing: 0.5 },
   chipTextOn: { color: colors.white },
@@ -797,29 +794,6 @@ const styles = StyleSheet.create({
   checkToggleText: { ...typography.label, color: colors.waterInk, fontWeight: '700' },
 
   servicesPad: { marginHorizontal: spacing.md, gap: spacing.sm },
-  servicesHelp: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.slate,
-    letterSpacing: 0,
-    lineHeight: 17,
-  },
-  menuLinks: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  vehicleGroup: { gap: 6, marginBottom: spacing.xs },
-  vehicleGroupTitle: {
-    ...typography.label,
-    fontSize: 13.5,
-    color: colors.waterInk,
-    fontWeight: '800',
-  },
-  flexText: { flex: 1 },
-  menuLink: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.indigo,
-    fontWeight: '700',
-    letterSpacing: 0,
-  },
   footer: {
     position: 'absolute',
     left: 0,
@@ -841,19 +815,10 @@ const styles = StyleSheet.create({
   },
   footerRow: { flexDirection: 'row', gap: spacing.sm },
   footerBack: { width: 110 },
-  progressWrap: { paddingHorizontal: spacing.md, paddingBottom: spacing.sm, gap: 4 },
-  progress: { flexDirection: 'row', gap: 4, marginBottom: 6 },
-  progressBar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
-  progressBarOn: { backgroundColor: colors.indigo },
-  stepEyebrow: {
-    ...typography.caption,
-    fontSize: 12,
-    color: colors.slateDeep,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  stepTitle: { ...typography.heading, fontSize: 22, color: colors.waterInk, letterSpacing: -0.3 },
+  progress: { flexDirection: 'row', gap: 5 },
+  stepOf: { fontSize: 14, color: SOFT },
+  progressBar: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(155,174,245,0.25)' },
+  progressBarOn: { backgroundColor: colors.white },
   lead: {
     ...typography.body,
     fontSize: 14,

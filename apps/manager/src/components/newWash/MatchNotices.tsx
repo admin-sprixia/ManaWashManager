@@ -1,19 +1,17 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Avatar, IconAlert, colors, radius, spacing, typography } from '@mana/ui';
+import { colors, radius, spacing, typography } from '@mana/ui';
 import { formatPhone, maskPhone } from '../../utils/customerSearch';
 
 /** Teal strip under the form: "we know this person / vehicle", with an optional action. */
 export function KnownNotice({
   name,
-  id,
   eyebrow,
   body,
   actionLabel,
   onAction,
 }: {
   name: string;
-  id: string;
   eyebrow: string;
   body: string;
   actionLabel?: string;
@@ -21,7 +19,6 @@ export function KnownNotice({
 }) {
   return (
     <View style={styles.known}>
-      <Avatar name={name || '?'} id={id} size={38} />
       <View style={styles.flex}>
         <Text style={styles.knownEyebrow}>{eyebrow}</Text>
         <Text style={styles.knownName} numberOfLines={1}>
@@ -90,9 +87,6 @@ export function OwnershipQuestion({
   return (
     <View style={styles.owner}>
       <View style={styles.ownerHead}>
-        <View style={styles.ownerIcon}>
-          <IconAlert size={16} color={colors.amberDeep} />
-        </View>
         <View style={styles.flex}>
           <Text style={styles.ownerTitle}>Who owns {plate} now?</Text>
           <Text style={styles.ownerBody}>
@@ -152,7 +146,7 @@ const styles = StyleSheet.create({
   knownBody: { ...typography.caption, color: colors.slateDeep, letterSpacing: 0 },
   knownBtn: {
     backgroundColor: colors.teal,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
@@ -167,14 +161,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 2,
   },
   ownerHead: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'flex-start' },
-  ownerIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#FEF3C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   ownerTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
   ownerBody: { ...typography.caption, color: colors.slateDeep, letterSpacing: 0, marginTop: 1 },
   options: { gap: spacing.sm },

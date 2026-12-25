@@ -1,4 +1,5 @@
-import { BODY_TYPES, type JobStatus } from '@mana/domain';
+import { BODY_TYPES, NO_NAME, priceSize, type JobStatus } from '@mana/domain';
+import { vehicleSizeKey } from '@mana/ui';
 import type { BoardJob } from '../offline/types';
 
 export const STATUS_LABEL: Record<JobStatus, string> = {
@@ -31,16 +32,24 @@ export function vehicleBodyKey(vt: JobVehicle['vehicleType']): string | null {
   return vt.bodyTypeId ? (BODY_TYPES.find((b) => vt.bodyTypeId!.endsWith(`_${b.key}`))?.key ?? null) : null;
 }
 
-/** "Maruti Suzuki Swift", or null when the model isn't known. */
-export function vehicleModelLine(vehicle: JobVehicle): string | null {
-  const make = vehicle.make?.trim();
-  const model = vehicle.model?.trim();
-  if (!make || !model) return null;
-  return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
+/** "Hatchback", "SUV / 7-seater": the size the vehicle is priced as, else its own type's name. */
+export function vehicleSizeName(vt: { name: string; bodyKey?: string | null; category?: string | null }): string {
+  return priceSize(vehicleSizeKey(vt))?.name ?? vt.name;
 }
 
 export function isWalkIn(vehicle: JobVehicle): boolean {
   return vehicle.registrationNumber.startsWith('WALK-IN');
+}
+
+/** The membership card or plan that paid for this wash, as the counter says it: "Card MW 2001". */
+export function paidByCard(job: { discountReason?: string | null }): string | null {
+  const m = /^(Card|Plan) wash · ([^·]+?) ·/.exec(job.discountReason ?? '');
+  return m ? `${m[1]} ${m[2]}` : null;
+}
+
+/** This wash took the last one on its membership card: the card's number ("MW 2001"), ready to renew. */
+export function lastWashOf(job: { discountReason?: string | null }): string | null {
+  return /^Card wash · ([^·]+?) ·.*· 0 left\b/.exec(job.discountReason ?? '')?.[1] ?? null;
 }
 
 /** "AP39AB1234" → "AP 39 AB 1234", the way it's painted on the plate. */
@@ -57,16 +66,18 @@ export function servicesLine(job: Pick<BoardJob, 'jobServices'>, max = 2): strin
   return `${names.slice(0, max - 1).join(' + ')} + ${names.length - max + 1} more`;
 }
 
-/** Walk-ins are stored as `WALK-IN-<timestamp>` for uniqueness — never show that raw string. */
-export function vehicleHeadline(job: Pick<BoardJob, 'vehicle'>): { title: string; meta: string } {
-  const model = vehicleModelLine(job.vehicle);
-  const reg = job.vehicle.registrationNumber;
-  if (isWalkIn(job.vehicle)) return { title: model ?? 'Walk-in', meta: model ? 'Walk-in' : '' };
-  return { title: reg, meta: model ?? '' };
+/** The number on the plate, or null for a walk-in (stored as `WALK-IN-<timestamp>`: never show that). */
+export function plateOf(job: Pick<BoardJob, 'vehicle'>): string | null {
+  return isWalkIn(job.vehicle) ? null : job.vehicle.registrationNumber;
 }
 
+/** The plate as words, for the top of a sheet. */
+export const plateLine = (job: Pick<BoardJob, 'vehicle'>): string => plateOf(job) ?? 'Walk-in';
+
+/** Their name, or their number when no name was given. */
 export function customerLine(job: Pick<BoardJob, 'customer'>): string {
-  return job.customer.name?.trim() || job.customer.phone || 'Customer';
+  const name = job.customer.name?.trim();
+  return (name && name !== NO_NAME ? name : job.customer.phone) || 'Customer';
 }
 
 export function firstName(name: string | null | undefined): string {

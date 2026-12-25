@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadow, spacing, typography } from '../theme';
@@ -21,6 +22,8 @@ interface BottomSheetProps extends PropsWithChildren {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  /** Drawn across the top in place of the title and subtitle, on a dark ground. */
+  hero?: React.ReactNode;
   /** Pinned under the scrollable body — primary actions live here so they never scroll away. */
   footer?: React.ReactNode;
   /** Block backdrop / back-button dismissal while a request is in flight. */
@@ -37,12 +40,14 @@ export function BottomSheet({
   onClose,
   title,
   subtitle,
+  hero,
   footer,
   dismissable = true,
   scroll = true,
   children,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const close = () => {
     if (dismissable) onClose();
   };
@@ -111,29 +116,33 @@ export function BottomSheet({
             styles.sheet,
             shadow('lg'),
             {
-              paddingBottom: Math.max(insets.bottom, spacing.md),
-              marginBottom: keyboard,
+              marginBottom: keyboard + Math.max(insets.bottom, 10),
+              // With the keyboard up there's less room: the body scrolls, the top never leaves the screen.
+              ...(keyboard > 0 ? { maxHeight: height - keyboard - insets.top - 24 } : null),
               transform: [{ translateY: dragY }],
             },
           ]}
         >
-          <View {...pan.panHandlers}>
-            <View style={styles.handleZone}>
-              <View style={styles.handle} />
+          <View {...pan.panHandlers} style={hero ? styles.hero : null}>
+            {hero}
+            <View style={[styles.handleZone, hero ? styles.heroHandle : null]}>
+              <View style={[styles.handle, hero ? styles.glass : null]} />
             </View>
-            <View style={styles.header}>
-              <View style={styles.headerCopy}>
-                <Text style={styles.title}>{title}</Text>
-                {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-              </View>
+            <View style={hero ? styles.heroClose : styles.header}>
+              {hero ? null : (
+                <View style={styles.headerCopy}>
+                  <Text style={styles.title}>{title}</Text>
+                  {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+                </View>
+              )}
               <Pressable
                 onPress={close}
                 hitSlop={10}
-                style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.closeBtn, hero ? styles.glass : null, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Close"
               >
-                <IconClose size={18} color={colors.slateDeep} />
+                <IconClose size={18} color={hero ? colors.white : colors.indigoTile} />
               </Pressable>
             </View>
           </View>
@@ -164,13 +173,17 @@ const styles = StyleSheet.create({
   },
   sheet: {
     backgroundColor: colors.white,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    maxHeight: '90%',
-    width: '100%',
+    borderRadius: 30,
+    maxHeight: '88%',
+    marginHorizontal: 10,
+    paddingBottom: 18,
     maxWidth: 600,
-    alignSelf: 'center',
   },
+  // Clipped to the sheet's own corners (the sheet can't clip: it would lose its shadow).
+  hero: { borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden', marginBottom: 2 },
+  heroHandle: { position: 'absolute', top: 0, left: 0, right: 0 },
+  heroClose: { position: 'absolute', top: 16, right: 16 },
+  glass: { backgroundColor: 'rgba(155,174,245,0.28)' },
   handleZone: { alignItems: 'center', paddingTop: spacing.sm, paddingBottom: 2 },
   handle: {
     width: 44,
@@ -203,9 +216,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.indigoPale,
     alignItems: 'center',
     justifyContent: 'center',
   },

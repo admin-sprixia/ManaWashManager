@@ -47,14 +47,17 @@ export const directoryRepo = {
     options: { rewards: boolean; now?: Date } = { rewards: false },
   ): Promise<DirectoryEntry[]> {
     const rows = await db.vehicle.findMany({
-      where: cursor
-        ? {
-            OR: [
-              { updatedAt: { gt: cursor.updatedAt } },
-              { updatedAt: cursor.updatedAt, id: { gt: cursor.id } },
-            ],
-          }
-        : undefined,
+      where: {
+        removedAt: null,
+        ...(cursor
+          ? {
+              OR: [
+                { updatedAt: { gt: cursor.updatedAt } },
+                { updatedAt: cursor.updatedAt, id: { gt: cursor.id } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
       take: Math.min(limit, MAX_IN_LIST),
       select: { id: true, registrationNumber: true, vehicleTypeId: true, make: true, model: true, customerId: true, updatedAt: true },
@@ -70,7 +73,8 @@ export const directoryRepo = {
       db.job.groupBy({
         by: ['customerId'],
         where: { customerId: { in: customerIds } },
-        _count: { _all: true },
+        // `planSaleId` counts the bills a card or plan was sold on: money, but not a wash.
+        _count: { _all: true, planSaleId: true },
         _max: { createdAt: true },
       }),
       db.$queryRaw<{ vehicleId: string; serviceId: string; quantity: number | bigint }[]>`
@@ -81,7 +85,7 @@ export const directoryRepo = {
            AND j.vehicle_id IN (${Prisma.join(vehicleIds)})
            AND j.id = (
              SELECT l.id FROM jobs l
-              WHERE l.shop_id = j.shop_id AND l.vehicle_id = j.vehicle_id AND l.status <> 'void'
+              WHERE l.shop_id = j.shop_id AND l.vehicle_id = j.vehicle_id AND l.status <> 'void' AND l.plan_sale_id IS NULL
               ORDER BY l.created_at DESC
               LIMIT 1
            )
@@ -110,7 +114,7 @@ export const directoryRepo = {
         customerId: v.customerId,
         customerName: customer?.name ?? '',
         customerPhone: customer?.phone ?? '',
-        visitCount: visit?._count._all ?? 0,
+        visitCount: visit ? visit._count._all - visit._count.planSaleId : 0,
         lastVisit: visit?._max.createdAt?.toISOString() ?? null,
         lastServices: linesByVehicle.get(v.id) ?? [],
         rewardCards: cards?.get(v.id) ?? [],
@@ -118,6 +122,14 @@ export const directoryRepo = {
         updatedAt: v.updatedAt.toISOString(),
       };
     });
+  },
+
+  /**
+   * How many vehicles the directory holds. A phone whose copy has a different number missed a
+   * deletion (a deleted row can't be "changed since"), so it downloads the list afresh.
+   */
+  async count(db: DbClient): Promise<number> {
+    return db.vehicle.count({ where: { removedAt: null } });
   },
 
   /**

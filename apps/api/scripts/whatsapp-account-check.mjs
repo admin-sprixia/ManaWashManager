@@ -120,7 +120,7 @@ d1Run(
   `INSERT INTO shop_plan_orders (id, shop_id, plan_id, customer_id, vehicle_id, title, catalog_service_id, washes_total, washes_used, price, payment_method, sale_job_id, starts_on, ends_on, sold_by_user_id)
    VALUES ('${ORDER}', '${shop}', '${plan}', '${ids.customer}', '${ids.vehicle}', 'Check Plan', '${planWash}', 4, 1, 100000, 'cash', 'sale_wac_${phone}', '${today}', '${ends}', '${OWNER}');` +
     `INSERT INTO shop_plan_order_washes (shop_id, order_id, catalog_service_id, washes_total, washes_used, sort_order) VALUES ('${shop}', '${ORDER}', '${planWash}', 4, 1, 0);` +
-    `INSERT INTO shop_plan_uses (id, shop_id, order_id, job_id, day, catalog_service_id) VALUES ('use_wac_${phone}', '${shop}', '${ORDER}', 'job_wac_used_${phone}', '${today}', '${planWash}');`,
+    `INSERT INTO shop_plan_uses (id, shop_id, order_id, job_id, vehicle_id, day, catalog_service_id) VALUES ('use_wac_${phone}', '${shop}', '${ORDER}', 'job_wac_used_${phone}', '${ids.vehicle}', '${today}', '${planWash}');`,
 );
 
 // ─── Their welcome and menu ──────────────────────────────────────────────────

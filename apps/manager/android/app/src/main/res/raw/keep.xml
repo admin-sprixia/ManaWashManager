@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's own pictures are asked for by name from JavaScript, which shrinkResources can't see:
+     without this it swaps them (the car makes' logos) for blank ones in release builds. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/__packages_*,@drawable/src_assets_*,@drawable/node_modules_*,@drawable/__node_modules_*" />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followUpMessage, planWashMessage, stampCardLine, WA_TEMPLATES, washMessageDate, washTemplateMessage, type WashMessageInput } from '../index';
+import { cardWashCreditMessage, cardWelcomeMessage, followUpMessage, planWashMessage, stampCardLine, WA_TEMPLATES, washMessageDate, washTemplateMessage, type WashMessageInput } from '../index';
 
 const wash: WashMessageInput = {
   customerName: 'Ravi Kumar',
@@ -19,7 +19,7 @@ const wash: WashMessageInput = {
 
 describe('WhatsApp wash templates', () => {
   it('has every template in English and Telugu, with an example per blank', () => {
-    for (const name of ['wash_ready', 'wash_bill', 'wash_invoice', 'wash_reminder', 'comeback_offer', 'referral_reward', 'plan_ending']) {
+    for (const name of ['wash_ready', 'wash_bill', 'wash_invoice', 'wash_reminder', 'comeback_offer', 'referral_reward', 'plan_ending', 'card_welcome', 'card_wash_credit', 'card_credit_ending']) {
       expect(WA_TEMPLATES.filter((t) => t.name === name).map((t) => t.language).sort()).toEqual(['en', 'te']);
     }
     for (const t of WA_TEMPLATES) {
@@ -187,5 +187,39 @@ describe('Stamp card on the bill', () => {
     expect(washTemplateMessage('bill', { ...wash, stampCard: null }, 'en', { stamps: true }).name).toBe('wash_bill');
     expect(washTemplateMessage('bill', { ...wash, stampCard: card }, 'en').params).toHaveLength(7);
     expect(washTemplateMessage('ready', { ...wash, stampCard: card }, 'en', { stamps: true }).name).toBe('wash_ready');
+  });
+});
+
+describe('Membership card messages', () => {
+  it('welcomes a new card with its number, washes, cars and page', () => {
+    const m = cardWelcomeMessage(
+      {
+        customerName: 'Ravi Kumar', card: 'Smart 12', number: 'MW 2001', washes: [{ wash: 'Express Wash', count: 6 }, { wash: 'Basic Wash', count: 6 }],
+        cars: ['AP39AB1234', 'AP39CD5678'], useBy: '22 Dec 2027', link: 'https://manawashmanager.com/c/ABC234', place: 'Sri Mana Wash, Kovur', branchId: 'b1',
+      },
+      'en',
+    );
+    expect(m.preview).toContain('Hi Ravi, your Smart 12 card is ready');
+    expect(m.preview).toContain('Washes: *6 Express, 6 Basic*');
+    expect(m.preview).toContain('AP39AB1234, AP39CD5678');
+    expect(m.buttonPayloads).toEqual(['loc|b1']);
+  });
+  it('says the credit a smaller car saved, and when it ends', () => {
+    const m = cardWashCreditMessage(
+      {
+        customerName: 'Ravi', vehicle: 'Swift', registrationNumber: 'AP39AB1234', wash: 'Basic Wash', plan: 'MW 2001', left: [{ wash: 'Express Wash', count: 6 }, { wash: 'Basic Wash', count: 0 }],
+        useBy: '22 Dec 2027', place: 'x', branchId: 'b1', credit: 26000, creditTotal: 36000,
+      },
+      'en',
+    );
+    expect(m.preview).toContain('you saved *₹260* credit. Your credit is now *₹360*');
+    expect(m.preview).toContain('Left on card MW 2001: 6 Express,');
+    const end = followUpMessage({ kind: 'credit_ending', customerName: 'Ravi', place: 'Sri Mana Wash, Kovur', branchId: 'b1', credit: 36000, endsOn: '22 Mar 2028' }, 'en');
+    expect(end.params).toEqual(['Ravi', '₹360', 'Sri Mana Wash, Kovur', '22 Mar 2028']);
+    expect(end.buttonPayloads).toEqual(['loc|b1', 'STOP']);
+  });
+  it('names a card, not a car, when it is ending', () => {
+    const m = followUpMessage({ kind: 'plan_ending', customerName: 'Ravi', place: 'x', branchId: 'b1', plan: 'Smart 12 card', vehicle: 'MW 2001', registrationNumber: '', endsOn: '22 Dec 2027', washesLeft: 4, hours: '8 am – 7 pm, every day' }, 'en');
+    expect(m.preview).toContain('your Smart 12 card for MW 2001 ends on 22 Dec 2027, and 4 washes are still left');
   });
 });

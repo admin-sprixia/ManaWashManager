@@ -214,7 +214,7 @@ export const rewardRoutes = new Hono<{ Bindings: Env }>()
     const [cards, owed, liveJobs] = await Promise.all([
       rewardRepo.cardsForVehicles(db, [vehicle.id], now),
       rewardRepo.owedGifts(db, { vehicleIds: [vehicle.id] }),
-      db.job.count({ where: { vehicleId: vehicle.id, status: { not: 'void' } } }),
+      db.job.count({ where: { vehicleId: vehicle.id, status: { not: 'void' }, planSaleId: null } }),
     ]);
     return c.json({
       eligible: true as const,

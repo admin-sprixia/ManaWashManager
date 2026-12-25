@@ -121,6 +121,8 @@ export function isValidPhone(input: string): boolean {
 
 /** Minimum length for a void / correction reason — "mistake" is fine, "x" is not. */
 export const MIN_REASON_LENGTH = 3;
+/** Sent for a customer whose name wasn't asked; it never replaces a name we already have. */
+export const NO_NAME = 'Customer';
 
 /** How long after collecting anyone on shift can still fix how a wash was paid. */
 export const PAYMENT_FIX_MINUTES = 15;
@@ -249,7 +251,8 @@ export type JobEventAction =
   /** A wash that waited offline kept the price the customer was quoted (from: today's, to: kept). */
   | 'price_kept'
   /** The services changed (from/to: the service names; reason: why, with the old and new bill). */
-  | 'services_changed';
+  | 'services_changed'
+  | 'card_used';
 
 export type ExpenseCategory =
   'chemicals' | 'labour' | 'electricity' | 'water' | 'maintenance' | 'other';

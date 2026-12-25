@@ -158,7 +158,7 @@ export function HomeVisitPricing({
             value={rules.roundTo9}
             disabled={rounding}
             onValueChange={(on) => void toggleRound(on)}
-            trackColor={{ false: colors.border, true: TONE.home.line }}
+            trackColor={{ false: colors.border, true: colors.indigoTile }}
             thumbColor={rules.roundTo9 ? TONE.home.main : colors.white}
             accessibilityLabel="End visit charges in 9"
           />
@@ -703,14 +703,15 @@ const styles = StyleSheet.create({
   dayRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
   chip: {
     paddingHorizontal: spacing.sm + 4,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+    minHeight: 42,
+    justifyContent: 'center',
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: '#D3DBF5',
     backgroundColor: colors.white,
     maxWidth: 220,
   },
-  chipOn: { backgroundColor: colors.tealDeep, borderColor: colors.tealDeep },
+  chipOn: { backgroundColor: '#243189', borderColor: '#243189' },
   chipText: { fontSize: 13.5, fontWeight: '700', color: colors.slateDeep },
   chipTextOn: { color: colors.white },
   kmBox: {
@@ -718,7 +719,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1.5,
     borderColor: colors.border,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     paddingHorizontal: spacing.sm + 2,
     backgroundColor: colors.surface,
   },

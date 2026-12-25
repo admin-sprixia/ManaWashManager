@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   ScreenContainer,
-  ScreenHeader,
   Button,
   IconAlert,
   IconBug,
@@ -16,6 +15,8 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { Band, ScreenHero, SectionTitle, TipBand } from '../components/ScreenChrome';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
@@ -24,6 +25,7 @@ import { APP_VERSION } from '../config/app';
 import { formatDateTime, formatDay, istDate } from '../utils/format';
 import { emailSupport } from '../utils/support';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ErrorLog'>;
 
@@ -42,7 +44,7 @@ type Filter = 'all' | 'app' | 'api';
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 const SOURCE = {
-  app: { label: 'App', bg: '#FEF3C7', fg: colors.amberDeep, solid: colors.amber },
+  app: { label: 'App', bg: colors.amberPale, fg: colors.amberDeep, solid: colors.amber },
   api: { label: 'Server', bg: '#FEE2E2', fg: colors.danger, solid: colors.danger },
 } as const;
 
@@ -152,26 +154,16 @@ export function ErrorLogScreen({ navigation }: Props) {
     );
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Error log"
-          onBack={() => navigation.goBack()}
-          right={
-            rows.length ? (
-              <Pressable
-                onPress={shareAll}
-                style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Email the error log to support"
-              >
-                <IconShare size={15} color={colors.white} />
-                <Text style={styles.headerBtnText}>Send</Text>
-              </Pressable>
-            ) : undefined
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Error log"
+        onBack={() => navigation.goBack()}
+        right={
+          rows.length ? (
+            <HeaderButton Icon={IconShare} text="Send" label="Email the error log to support" onPress={shareAll} />
+          ) : undefined
+        }
+      />
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -199,10 +191,9 @@ export function ErrorLogScreen({ navigation }: Props) {
         ) : rows.length === 0 ? (
           <>
             <ScreenHero
-              tone="teal"
-              eyebrow="Error log"
+              eyebrow="Past 90 days"
               title="All clear"
-              meta="Nothing has gone wrong in the app or on the server in the last 90 days."
+              meta="Nothing has gone wrong."
               right={<IconShield size={22} color="rgba(255,255,255,0.9)" />}
               chips={[
                 { label: 'App', value: 0 },
@@ -217,10 +208,9 @@ export function ErrorLogScreen({ navigation }: Props) {
         ) : (
           <>
             <ScreenHero
-              tone="danger"
-              eyebrow="Error log"
+              eyebrow="Past 90 days"
               title={`${rows.length} error${rows.length === 1 ? '' : 's'}`}
-              meta={`Last one ${ago(rows[0]!.createdAt)} · past 90 days`}
+              meta={`Last one ${ago(rows[0]!.createdAt)}`}
               right={<IconAlert size={22} color="rgba(255,255,255,0.9)" />}
               chips={[
                 { label: 'App', value: counts.app },
@@ -257,30 +247,14 @@ export function ErrorLogScreen({ navigation }: Props) {
               <Text style={styles.weekNote}>
                 {weekTotal === 0 ? 'None in the last 7 days 🎉' : 'Daily errors, oldest to newest'}
               </Text>
-              <View style={styles.segment}>
-                {(['all', 'app', 'api'] as Filter[]).map((f) => {
-                  const on = filter === f;
-                  return (
-                    <Pressable
-                      key={f}
-                      onPress={() => {
-                        setFilter(f);
-                        setOpen(null);
-                      }}
-                      style={[styles.segmentBtn, on && styles.segmentOn]}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: on }}
-                    >
-                      <Text style={[styles.segmentText, on && styles.segmentTextOn]}>
-                        {f === 'all' ? 'All' : SOURCE[f].label}
-                      </Text>
-                      <View style={[styles.segmentCount, on && styles.segmentCountOn]}>
-                        <Text style={[styles.segmentCountText, on && styles.segmentCountTextOn]}>{counts[f]}</Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <Tabs
+                items={(['all', 'app', 'api'] as Filter[]).map((f) => ({ key: f, label: f === 'all' ? 'All' : SOURCE[f].label, count: counts[f] }))}
+                value={filter}
+                onChange={(f) => {
+                  setFilter(f);
+                  setOpen(null);
+                }}
+              />
             </Band>
 
             {visible.length === 0 ? (
@@ -379,8 +353,7 @@ export function ErrorLogScreen({ navigation }: Props) {
               ))
             )}
             <Text style={styles.footnote}>
-              Tap an entry for details. App errors are saved on the phone and sent when it’s back online.
-              Entries older than 90 days are removed automatically.
+              Tap an entry for details.
             </Text>
           </>
         )}
@@ -390,23 +363,6 @@ export function ErrorLogScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm },
-  group: { gap: spacing.sm },
-  pressed: { opacity: 0.7 },
-  loader: { marginTop: spacing.xxl },
-  headerBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.water,
-  },
-  headerBtnText: { ...typography.label, fontSize: 13.5, color: colors.white },
-
-  stateBox: { alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.xl, gap: spacing.sm },
   stateIcon: {
     width: 64,
     height: 64,
@@ -416,6 +372,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: spacing.xs,
   },
+  stateBox: { alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.xl, gap: spacing.sm },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm },
+  group: { gap: spacing.sm },
+  pressed: { opacity: 0.7 },
+  loader: { marginTop: spacing.xxl },
   stateText: { ...typography.body, fontSize: 14.5, color: colors.slateDeep, textAlign: 'center', lineHeight: 21 },
 
   summary: {
@@ -442,37 +403,6 @@ const styles = StyleSheet.create({
   chartDay: { ...typography.caption, fontSize: 10, color: colors.slate, fontWeight: '700', letterSpacing: 0 },
   chartToday: { color: colors.water },
   weekNote: { ...typography.label, fontSize: 13, color: colors.slateDeep },
-  segment: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    padding: 3,
-    marginTop: spacing.xs,
-  },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 36,
-    borderRadius: radius.pill,
-  },
-  segmentOn: { backgroundColor: colors.waterInk },
-  segmentText: { ...typography.label, fontSize: 13.5, color: colors.slateDeep },
-  segmentTextOn: { color: colors.white },
-  segmentCount: {
-    minWidth: 20,
-    height: 18,
-    paddingHorizontal: 5,
-    borderRadius: 9,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentCountOn: { backgroundColor: 'rgba(255,255,255,0.22)' },
-  segmentCountText: { ...typography.caption, fontSize: 11, fontWeight: '800', color: colors.slateDeep, letterSpacing: 0 },
-  segmentCountTextOn: { color: colors.white },
   emptyFilter: {
     ...typography.body,
     fontSize: 14,
@@ -482,10 +412,10 @@ const styles = StyleSheet.create({
   },
 
   row: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 6, gap: spacing.sm + 4 },
-  rowOpen: { backgroundColor: '#FAFCFF' },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  rowOpen: { backgroundColor: colors.surface },
+  divider: look.divider,
   rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm + 4 },
-  rowIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  rowIcon: look.icon,
   rowCopy: { flex: 1, gap: 4 },
   message: { ...typography.bodyStrong, fontSize: 15, color: colors.waterInk, lineHeight: 20 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
@@ -500,7 +430,7 @@ const styles = StyleSheet.create({
   contextRow: { gap: 2 },
   detailLabel: { ...typography.caption, fontSize: 11.5, color: colors.slate, fontWeight: '700', letterSpacing: 0.3 },
   contextText: { ...typography.body, fontSize: 13.5, color: colors.slateDeep },
-  codeBlock: { backgroundColor: '#0B1F33', borderRadius: radius.md, padding: spacing.sm + 4, gap: 6 },
+  codeBlock: { backgroundColor: colors.indigoDeep, borderRadius: radius.md, padding: spacing.sm + 4, gap: 6 },
   codeLabel: { ...typography.caption, fontSize: 11, color: '#7DD3FC', fontWeight: '800', letterSpacing: 0.4 },
   code: { fontFamily: 'monospace', fontSize: 11, lineHeight: 16, color: '#E2E8F0' },
   shareRowBtn: {
@@ -510,8 +440,8 @@ const styles = StyleSheet.create({
     gap: 6,
     height: 34,
     paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.waterPale,
+    borderRadius: 13,
+    backgroundColor: colors.white, borderWidth: 1, borderColor: '#D3DBF5',
   },
   shareRowText: { ...typography.label, fontSize: 13, color: colors.waterDeep },
 

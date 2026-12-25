@@ -503,6 +503,7 @@ export const rewardRepo = {
       where: {
         vehicleId: job.vehicleId,
         ...LIVE_JOB,
+        planSaleId: null, // a card sold for the car isn't a wash
         id: { not: job.id },
         OR: [{ createdAt: { lt: job.createdAt } }, { createdAt: job.createdAt, id: { lt: job.id } }],
       },

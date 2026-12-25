@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  moneyFieldFilled: { borderColor: colors.indigo, backgroundColor: colors.white },
+  moneyFieldFilled: { borderColor: colors.indigoTile, backgroundColor: colors.white },
   moneyRupee: { ...typography.heading, fontSize: 24, color: colors.slate },
   moneyRupeeFilled: { color: colors.ink },
   moneyInput: { ...typography.heading, flex: 1, fontSize: 26, color: colors.ink, paddingVertical: 0 },

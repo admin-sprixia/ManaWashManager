@@ -3,12 +3,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors } from '../theme';
 
 const TINTS = [
-  { bg: '#E0F2FE', fg: '#0369A1' },
-  { bg: '#CCFBF1', fg: '#115E59' },
-  { bg: '#EDE9FE', fg: '#5B21B6' },
-  { bg: '#FEF3C7', fg: '#B45309' },
-  { bg: '#FCE7F3', fg: '#9D174D' },
-  { bg: '#DCFCE7', fg: '#166534' },
+  { bg: '#E3E8FF', fg: '#2E3FA8' },
+  { bg: '#CFD8FF', fg: '#1B2878' },
+  { bg: '#3446B4', fg: '#FFFFFF' },
+  { bg: '#8FA3F5', fg: '#0C1442' },
 ] as const;
 
 export function initials(name: string): string {

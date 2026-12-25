@@ -275,7 +275,7 @@ export function SlotEditor({
         placeholder="Pick the days"
         sheetTitle={`${title} · days`}
         accent={TEAL}
-        accentPale="#CCFBF1"
+        accentPale={colors.tealPale}
       />
       <TimeField value={slot.time} onChange={(time) => onChange({ ...slot, time })} />
     </View>

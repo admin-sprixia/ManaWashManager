@@ -8,7 +8,6 @@ import {
   IconStore,
   IconUsers,
   ScreenContainer,
-  ScreenHeader,
   colors,
   radius,
   shadow,
@@ -16,11 +15,13 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../../components/page/look';
+import { PageHeader } from '../../components/page/PageHeader';
 import { MAX_SERVICE_PRICE_PAISE, communityPrice, listPrice, visitCharge } from '@mana/domain';
 import { api } from '../../api/client';
 import { formatRupees, parseRupees } from '../../utils/format';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
-import { CARD_SHADOW, CatalogHero, paiseToText, plural, useCatalog } from './shared';
+import { CatalogHero, paiseToText, plural, useCatalog } from './shared';
 import { CommunityPricing, describeCommunityRule } from './prices/CommunityPricing';
 import { HomeVisitPricing } from './prices/HomeVisitPricing';
 import { FlowStrip, ModeCard, Pill, TONE, type FlowStep, type Tone } from './prices/parts';
@@ -88,10 +89,8 @@ export function PriceListScreen({ navigation }: Props) {
 
   if (!catalog || !bookId || !classId) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="Base prices" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Base prices" onBack={() => navigation.goBack()} />
         {error ? (
           <View style={styles.centerPad}>
             <Text style={styles.error}>{error}</Text>
@@ -256,7 +255,7 @@ export function PriceListScreen({ navigation }: Props) {
           <View style={styles.flex}>
             <Text style={styles.gridTitle}>{tab === 'hub' ? 'Hub prices' : 'Community prices'}</Text>
             <Text style={styles.gridSub}>
-              {cls.name} · {book.name} · {tab === 'hub' ? 'tap a price to change it' : 'worked out by the rule above'}
+              {cls.name} · {book.name} · {tab === 'hub' ? 'tap to change' : 'worked out by the rule above'}
             </Text>
           </View>
         </View>
@@ -360,10 +359,8 @@ export function PriceListScreen({ navigation }: Props) {
     );
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Base prices" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Base prices" onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <CatalogHero
           eyebrow="Mana Wash HQ"
@@ -371,9 +368,8 @@ export function PriceListScreen({ navigation }: Props) {
           meta={
             draft.size > 0
               ? `${plural(draft.size, 'unsaved change')} · save to update every branch`
-              : 'What every wash costs: at the shop, at communities and at homes.'
+              : 'For every branch.'
           }
-          alert={draft.size > 0}
         />
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.vehicleRow}>
@@ -572,11 +568,10 @@ function CellSheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  headerPad: { paddingHorizontal: spacing.md },
   loading: { marginTop: spacing.xl },
   scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
-  help: { ...typography.body, color: colors.slateDeep, fontSize: 13, lineHeight: 18, paddingHorizontal: spacing.md },
+  help: look.help,
   pressed: { opacity: 0.7 },
   bottomPad: { height: 120 },
   error: { ...typography.label, color: colors.danger, paddingHorizontal: spacing.md },
@@ -589,27 +584,17 @@ const styles = StyleSheet.create({
   sizeBadge: { minWidth: 30, height: 26, paddingHorizontal: 6, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   sizeBadgeText: { ...typography.label, fontWeight: '800', fontSize: 12.5 },
 
-  empty: {
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    ...CARD_SHADOW,
-  },
-  emptyTitle: { ...typography.bodyStrong, fontSize: 16, color: colors.waterInk, fontWeight: '800' },
-  emptyBody: { ...typography.body, fontSize: 14, color: colors.slateDeep, lineHeight: 20 },
+  empty: look.emptyCard,
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
 
   gridCard: {
     marginHorizontal: spacing.md,
     borderRadius: radius.xl,
     backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     overflow: 'hidden',
-    ...CARD_SHADOW,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   gridTitleRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, paddingBottom: spacing.sm },
   gridTitle: { ...typography.heading, fontSize: 17, color: colors.waterInk, letterSpacing: -0.2 },
@@ -623,12 +608,12 @@ const styles = StyleSheet.create({
     minHeight: 60,
   },
   gridHead: { minHeight: 36, paddingVertical: 4 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   headText: { ...typography.caption, color: colors.slateDeep, fontWeight: '800', letterSpacing: 0.4 },
   nameCell: { flex: 1, minWidth: 0, gap: 2 },
-  serviceName: { ...typography.bodyStrong, fontSize: 14.5, color: colors.waterInk, fontWeight: '800' },
+  serviceName: { ...typography.bodyStrong, fontSize: 14, color: colors.waterInk, fontWeight: '800' },
   serviceTag: { ...typography.caption, fontSize: 11, color: colors.amberDeep, fontWeight: '800', letterSpacing: 0.2 },
-  cell: { width: 66, alignItems: 'center' },
+  cell: { width: 57, alignItems: 'center' },
   cellBox: {
     height: 42,
     borderRadius: radius.md,

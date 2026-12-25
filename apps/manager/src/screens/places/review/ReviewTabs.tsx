@@ -8,7 +8,7 @@ const STATE: Record<TabState, { label: string; fg: string; bg: string }> = {
   done: { label: 'Done', fg: TEAL, bg: '#ECFDF5' },
   attention: { label: 'Check', fg: colors.amberDeep, bg: '#FFFBEB' },
   needed: { label: 'Needed', fg: colors.danger, bg: '#FEF2F2' },
-  optional: { label: 'Recommended', fg: colors.slateDeep, bg: '#F1F5F9' },
+  optional: { label: 'Recommended', fg: colors.slateDeep, bg: colors.surface },
 };
 
 const DOT: Record<TabState, string> = { done: colors.teal, attention: colors.amber, needed: colors.danger, optional: '#CBD5E1' };

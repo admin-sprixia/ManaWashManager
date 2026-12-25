@@ -2,6 +2,9 @@ import {
   buildPlan,
   builtPlanTitle,
   istDay,
+  isBiggerCar,
+  parseCardTerms,
+  parseCardTier,
   PLAN_GRACE_DAYS,
   PLAN_WASHES_A_MONTH,
   planLastDay,
@@ -11,6 +14,9 @@ import {
   shopPlanProblem,
   shortWashName,
   upgradeWashes,
+  washCredit,
+  type CardSize,
+  type CardTier,
   type PaymentMethod,
   type PlanLength,
   type PlanWashKind,
@@ -19,6 +25,7 @@ import { createPlatformDb, createShopDb, type D1Database, type DbClient } from '
 import { isUniqueClash } from '../retryOnClash';
 import { newId } from '../ids';
 import { runStatements, SQL_NOW } from '../sql';
+import { cardOrderIdsOfVehicle, cardSizesOfTypes, cardsOfOrders, hubPrices } from './cardShared';
 import { customPlanId, planRepo } from './planRepo';
 
 /** The hidden line a plan sale goes on: one per branch, never on the menu. */
@@ -58,6 +65,13 @@ export interface ShopPlanOption {
   name: string;
   service: { id: string; name: string } | null;
   left: number;
+  /**
+   * On a membership card, when a bigger car than the card's comes: the most the card pays for
+   * this wash (its counter price for the card's own size). Null = the whole wash.
+   */
+  cover: number | null;
+  /** On a membership card, when a smaller car comes: credit this wash saves for the next card. */
+  credit: number;
 }
 
 /** A vehicle's running shop plan, as New Wash sees it. */
@@ -79,7 +93,14 @@ export interface VehicleShopPlan {
   service: { id: string; name: string } | null;
   /** Why it can't pay for a wash today; null when it can. */
   problem: string | null;
+  /** Sold on a membership card: which one, and whose. Null for every other plan. */
+  card: { id: string; label: string; tier: CardTier; holder: { name: string; phone: string | null }; size: CardSize; carSize: CardSize | null } | null;
 }
+
+/** Messages about a plan, said about a card. */
+const aboutCard = (message: string) =>
+  message === USED_TODAY ? 'This car already had a wash on this card today.' : message.replace(/This plan/g, 'This card').replace(/this plan/g, 'this card');
+const USED_TODAY = 'This plan was already used today: one wash a day.';
 
 /** One wash of an order's pack. */
 export interface PackWash {
@@ -127,7 +148,7 @@ export const shopPlanRepo = {
     const pdb = createPlatformDb(d1);
     const shop = await pdb.shop.findUnique({ where: { id: shopId }, select: { businessId: true } });
     if (!shop?.businessId) return [];
-    return (await planRepo.menu(pdb, shopId, shop.businessId, 'hub', undefined, 'shop')).plans;
+    return (await planRepo.menu(pdb, shopId, shop.businessId, 'hub', undefined, 'shop')).plans.filter((p) => !p.cardTier);
   },
 
   /**
@@ -139,7 +160,8 @@ export const shopPlanRepo = {
     const shop = await pdb.shop.findUnique({ where: { id: shopId }, select: { businessId: true } });
     if (!shop?.businessId) return [];
     const menu = await planRepo.menu(pdb, shopId, shop.businessId, 'hub', undefined, 'shop');
-    return menu.plans.flatMap((p) => {
+    // Membership cards are sold only with a card in hand (memberCardRepo).
+    return menu.plans.filter((p) => !p.cardTier).flatMap((p) => {
       const price = p.prices.find((x) => x.vehicleTypeId === vehicleTypeId);
       if (!price) return [];
       return [
@@ -202,7 +224,7 @@ export const shopPlanRepo = {
    */
   async settleCarryOver(d1: D1Database, shopId: string, vehicleId: string, today: string) {
     const db = createShopDb(d1, shopId);
-    const orders = await db.shopPlanOrder.findMany({ where: { vehicleId, status: 'active' }, orderBy: { createdAt: 'asc' } });
+    const orders = await db.shopPlanOrder.findMany({ where: { vehicleId, status: 'active', cardTier: null }, orderBy: { createdAt: 'asc' } });
     for (const old of orders) {
       if (old.carriedTo || today <= planUseBy(old.endsOn) || old.washesUsed >= old.washesTotal) continue;
       const renewal = orders.filter((o) => o.id !== old.id && o.createdAt > old.createdAt && today <= planUseBy(o.endsOn)).at(-1);
@@ -238,15 +260,23 @@ export const shopPlanRepo = {
     const today = istDay(now);
     await shopPlanRepo.settleCarryOver(d1, shopId, vehicle.id, today);
     const type = await db.vehicleType.findUnique({ where: { id: vehicle.vehicleTypeId }, select: { name: true } });
+    const onCards = await cardOrderIdsOfVehicle(d1, shopId, vehicle.id);
     const orders = await db.shopPlanOrder.findMany({
-      where: { vehicleId: vehicle.id, status: 'active' },
+      where: { status: 'active', OR: [{ vehicleId: vehicle.id, cardTier: null }, ...(onCards.length ? [{ id: { in: onCards } }] : [])] },
       orderBy: { createdAt: 'asc' },
     });
     if (!orders.length) return [];
     const packs = new Map(await Promise.all(orders.map(async (o) => [o.id, await shopPlanRepo.pack(d1, shopId, o)] as const)));
     const catalogIds = [...new Set([...packs.values()].flat().map((w) => w.catalogServiceId))];
+    const cardOrders = orders.filter((o) => o.cardTier);
+    const [cards, sizes, cardPrices] = await Promise.all([
+      cardsOfOrders(d1, shopId, cardOrders.map((o) => o.id)),
+      cardOrders.length ? cardSizesOfTypes(d1, shopId, [vehicle.vehicleTypeId]) : new Map<string, CardSize | null>(),
+      Promise.all(cardOrders.map(async (o) => [o.id, o.cardTypeId ? await hubPrices(d1, shopId, o.cardTypeId) : new Map<string, number>()] as const)).then((x) => new Map(x)),
+    ]);
+    const carSize = sizes.get(vehicle.vehicleTypeId) ?? null;
     const [uses, services, catalog] = await Promise.all([
-      db.shopPlanUse.findMany({ where: { orderId: { in: orders.map((o) => o.id) }, day: today }, select: { orderId: true } }),
+      db.shopPlanUse.findMany({ where: { orderId: { in: orders.map((o) => o.id) }, vehicleId: vehicle.id, day: today }, select: { orderId: true } }),
       db.service.findMany({ where: { catalogServiceId: { in: catalogIds }, active: true }, select: { id: true, name: true, catalogServiceId: true } }),
       createPlatformDb(d1).catalogService.findMany({ where: { id: { in: catalogIds } }, select: { id: true, name: true } }),
     ]);
@@ -256,6 +286,10 @@ export const shopPlanRepo = {
     };
     const nameOf = (catalogId: string) => catalog.find((c) => c.id === catalogId)?.name ?? branchService(catalogId)?.name ?? 'Wash';
     return orders.map((o) => {
+      const tier = parseCardTier(o.cardTier);
+      const card = tier ? cards.get(o.id) : undefined;
+      const cardSize = tier ? (o.cardSize as CardSize) : null;
+      const terms = tier ? parseCardTerms(o.cardTerms) : null;
       const options: ShopPlanOption[] = packs
         .get(o.id)!
         .filter((w) => w.washesTotal > 0)
@@ -265,11 +299,14 @@ export const shopPlanRepo = {
           name: nameOf(w.catalogServiceId),
           service: branchService(w.catalogServiceId),
           left: Math.max(0, w.washesTotal - w.washesUsed),
+          cover: cardSize && carSize && isBiggerCar(carSize, cardSize) ? (cardPrices.get(o.id)?.get(branchService(w.catalogServiceId)?.id ?? '') ?? 0) : null,
+          credit: terms && cardSize && carSize ? washCredit(terms, cardSize, carSize, w.catalogServiceId) : 0,
         }));
       const usable = options.filter((x) => x.left > 0 && x.service);
       const problem =
         shopPlanProblem(o, today, uses.some((u) => u.orderId === o.id)) ??
-        (usable.length ? null : 'This branch’s menu doesn’t have the washes this plan covers.');
+        (usable.length ? null : 'This branch’s menu doesn’t have the washes this plan covers.') ??
+        (tier && !carSize ? 'This card is for cars only.' : null);
       return {
         orderId: o.id,
         title: o.title,
@@ -281,7 +318,8 @@ export const shopPlanRepo = {
         vehicle: { typeId: vehicle.vehicleTypeId, typeName: type?.name ?? 'Vehicle', registrationNumber },
         options,
         service: usable[0]?.service ?? null,
-        problem,
+        problem: problem && tier ? aboutCard(problem) : problem,
+        card: tier && card && cardSize ? { id: card.id, label: card.label, tier, holder: card.holder, size: cardSize, carSize } : null,
       };
     });
   },
@@ -464,26 +502,46 @@ export const shopPlanRepo = {
     input: { orderId: string; jobId: string; registrationNumber: string; wash?: string; kind?: PlanWashKind; now: Date },
   ): Promise<ShopPlanResult<null>> {
     const db = createShopDb(d1, shopId);
-    const mine = await db.shopPlanUse.findFirst({ where: { jobId: input.jobId }, select: { id: true } });
+    // Everything it depends on is read side by side: the counter is waiting. The write checks it all again.
+    const [mine, order, vehicle] = await Promise.all([
+      db.shopPlanUse.findFirst({ where: { jobId: input.jobId }, select: { id: true } }),
+      db.shopPlanOrder.findUnique({ where: { id: input.orderId } }),
+      db.vehicle.findFirst({ where: { registrationNumber: input.registrationNumber }, select: { id: true, vehicleTypeId: true } }),
+    ]);
     if (mine) return { ok: true, value: null };
-    const order = await db.shopPlanOrder.findUnique({ where: { id: input.orderId } });
-    const vehicle = await db.vehicle.findFirst({ where: { registrationNumber: input.registrationNumber }, select: { id: true } });
-    if (!order || !vehicle || order.vehicleId !== vehicle.id) return { ok: false, message: 'This plan is for another vehicle.' };
+    const about = (message: string) => (order?.cardTier ? aboutCard(message) : message);
+    if (!order || !vehicle) return { ok: false, message: 'This plan is for another vehicle.' };
     const today = istDay(input.now);
-    const usedToday = (await db.shopPlanUse.count({ where: { orderId: order.id, day: today } })) > 0;
-    const problem = shopPlanProblem(order, today, usedToday);
-    if (problem) return { ok: false, message: problem };
+    const [onCard, usesToday, wholePack, cardSizes] = await Promise.all([
+      order.cardTier ? db.cardVehicle.count({ where: { orderId: order.id, vehicleId: vehicle.id, removedAt: null } }) : 0,
+      db.shopPlanUse.count({ where: { orderId: order.id, vehicleId: vehicle.id, day: today } }),
+      shopPlanRepo.pack(d1, shopId, order),
+      order.cardTier ? cardSizesOfTypes(d1, shopId, [vehicle.vehicleTypeId]) : null,
+    ]);
+    // A card's washes are for every car registered on it; any other plan's, for its one vehicle.
+    const onIt = order.cardTier ? onCard > 0 : order.vehicleId === vehicle.id;
+    if (!onIt) return { ok: false, message: order.cardTier ? 'This car isn’t registered on this card.' : 'This plan is for another vehicle.' };
+    const problem = shopPlanProblem(order, today, usesToday > 0);
+    if (problem) return { ok: false, message: about(problem) };
 
-    const pack = (await shopPlanRepo.pack(d1, shopId, order)).filter((w) => w.washesTotal > 0);
-    const catalog = await createPlatformDb(d1).catalogService.findMany({ where: { id: { in: pack.map((w) => w.catalogServiceId) } }, select: { id: true, name: true } });
-    const nameOf = (id: string) => shortWashName(catalog.find((c) => c.id === id)?.name ?? 'wash');
+    const pack = wholePack.filter((w) => w.washesTotal > 0);
+    /** Only a refusal needs the washes' names. */
+    const names = async () => {
+      const catalog = await createPlatformDb(d1).catalogService.findMany({ where: { id: { in: pack.map((w) => w.catalogServiceId) } }, select: { id: true, name: true } });
+      return (id: string) => shortWashName(catalog.find((c) => c.id === id)?.name ?? 'wash');
+    };
     const wanted = input.wash ?? (input.kind === 'upgrade' ? pack[1]?.catalogServiceId : pack[0]?.catalogServiceId);
     const row = pack.find((w) => w.catalogServiceId === wanted);
     if (!row) return { ok: false, message: input.kind === 'upgrade' && !input.wash ? 'This plan has no better wash.' : 'This plan doesn’t cover that wash.' };
     if (row.washesUsed >= row.washesTotal) {
+      const nameOf = await names();
       const others = pack.filter((w) => w.washesUsed < w.washesTotal).map((w) => nameOf(w.catalogServiceId));
-      return { ok: false, message: `No ${nameOf(row.catalogServiceId)} left on this plan${others.length ? `: use its ${others.join(' or ')}` : ''}.` };
+      return { ok: false, message: `No ${nameOf(row.catalogServiceId)} left on this ${order.cardTier ? 'card' : 'plan'}${others.length ? `: use its ${others.join(' or ')}` : ''}.` };
     }
+    // A smaller car than the card's: this wash saves credit for the next card.
+    const carSize = cardSizes?.get(vehicle.vehicleTypeId) ?? null;
+    if (order.cardTier && !carSize) return { ok: false, message: 'This card is for cars only.' };
+    const credit = carSize && order.cardSize ? washCredit(parseCardTerms(order.cardTerms), order.cardSize as CardSize, carSize, row.catalogServiceId) : 0;
     const better = row.catalogServiceId === order.upgradeServiceId && row.sortOrder > 0;
     try {
       await runStatements(d1, [
@@ -491,17 +549,19 @@ export const shopPlanRepo = {
         ...pack.map((w) => ({ sql: packRowSql, params: [shopId, order.id, w.catalogServiceId, w.washesTotal, w.washesUsed, w.sortOrder] })),
         {
           // One of that wash still left, checked in the same write.
-          sql: `INSERT INTO shop_plan_uses (id, shop_id, order_id, job_id, day, kind, catalog_service_id)
-                SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (
+          sql: `INSERT INTO shop_plan_uses (id, shop_id, order_id, job_id, vehicle_id, day, kind, catalog_service_id)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (
                   SELECT 1 FROM shop_plan_orders WHERE shop_id = ? AND id = ? AND status = 'active' AND washes_used < washes_total
                     AND date(ends_on, '+' || ? || ' days') >= ?)
                 AND EXISTS (
-                  SELECT 1 FROM shop_plan_order_washes WHERE shop_id = ? AND order_id = ? AND catalog_service_id = ? AND washes_used < washes_total)`,
+                  SELECT 1 FROM shop_plan_order_washes WHERE shop_id = ? AND order_id = ? AND catalog_service_id = ? AND washes_used < washes_total)
+                ${order.cardTier ? 'AND EXISTS (SELECT 1 FROM card_vehicles WHERE shop_id = ? AND order_id = ? AND vehicle_id = ? AND removed_at IS NULL)' : ''}`,
           params: [
             newId(),
             shopId,
             order.id,
             input.jobId,
+            vehicle.id,
             today,
             better ? 'upgrade' : 'base',
             row.catalogServiceId,
@@ -512,6 +572,7 @@ export const shopPlanRepo = {
             shopId,
             order.id,
             row.catalogServiceId,
+            ...(order.cardTier ? [shopId, order.id, vehicle.id] : []),
           ],
         },
         {
@@ -528,16 +589,26 @@ export const shopPlanRepo = {
                   AND EXISTS (SELECT 1 FROM shop_plan_uses WHERE shop_id = ? AND job_id = ?)`,
           params: [better ? 1 : 0, shopId, order.id, shopId, input.jobId],
         },
+        ...(credit
+          ? [
+              {
+                sql: `INSERT INTO card_credits (id, shop_id, order_id, job_id, amount)
+                      SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM shop_plan_uses WHERE shop_id = ? AND job_id = ?)`,
+                params: [newId(), shopId, order.id, input.jobId, credit, shopId, input.jobId],
+              },
+            ]
+          : []),
       ]);
     } catch (e) {
-      if (isUniqueClash(e)) return { ok: false, message: 'This plan was already used today: one wash a day.' };
+      if (isUniqueClash(e)) return { ok: false, message: about(USED_TODAY) };
       throw e;
     }
     const used = await db.shopPlanUse.findFirst({ where: { jobId: input.jobId }, select: { id: true } });
-    return used ? { ok: true, value: null } : { ok: false, message: `No ${nameOf(row.catalogServiceId)} left on this plan.` };
+    if (used) return { ok: true, value: null };
+    return { ok: false, message: about(`No ${(await names())(row.catalogServiceId)} left on this plan.`) };
   },
 
-  /** Gives back the plan wash a voided wash used. Safe to repeat. */
+  /** Gives back the plan wash a voided wash used, and takes back the credit it saved. Safe to repeat. */
   async release(d1: D1Database, shopId: string, jobId: string) {
     const db = createShopDb(d1, shopId);
     const use = await db.shopPlanUse.findFirst({ where: { jobId }, select: { id: true, orderId: true, kind: true, catalogServiceId: true } });
@@ -561,14 +632,17 @@ export const shopPlanRepo = {
         params: [shopId, use.orderId, shopId, use.id],
       },
       { sql: 'DELETE FROM shop_plan_uses WHERE shop_id = ? AND id = ?', params: [shopId, use.id] },
+      // …and the credit it saved, except what a card already bought took from it.
+      { sql: 'UPDATE card_credits SET amount = spent WHERE shop_id = ? AND job_id = ?', params: [shopId, jobId] },
+      { sql: 'DELETE FROM card_credits WHERE shop_id = ? AND job_id = ? AND amount = 0', params: [shopId, jobId] },
     ]);
   },
 
   /** Why a plan's sale bill can't be voided (a wash on it is used), or null. */
   async saleInUse(db: DbClient, saleJobId: string): Promise<string | null> {
-    const order = await db.shopPlanOrder.findFirst({ where: { saleJobId }, select: { washesUsed: true } });
+    const order = await db.shopPlanOrder.findFirst({ where: { saleJobId }, select: { washesUsed: true, cardTier: true } });
     if (!order || order.washesUsed === 0) return null;
-    return `${order.washesUsed} wash${order.washesUsed === 1 ? ' is' : 'es are'} used on this plan, so its sale can’t be voided.`;
+    return `${order.washesUsed} wash${order.washesUsed === 1 ? ' is' : 'es are'} used on this ${order.cardTier ? 'card' : 'plan'}, so its sale can’t be voided.`;
   },
 
   /** The plan a voided sale bill sold is cancelled (only while none of its washes is used). Safe to repeat. */

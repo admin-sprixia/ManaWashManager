@@ -11,6 +11,7 @@ import { customerRoutes } from './routes/customer';
 import { serviceRoutes } from './routes/service';
 import { jobRoutes } from './routes/job';
 import { shopPlanRoutes } from './routes/shopPlan';
+import { cardPageRoutes, memberCardRoutes } from './routes/memberCard';
 import { teamRoutes } from './routes/team';
 import { expenseRoutes } from './routes/expense';
 import { reportRoutes } from './routes/report';
@@ -47,6 +48,8 @@ app.use('/auth/code/*', rateLimit('code', 20, TEN_MIN));
 app.use('/auth/me/phone', rateLimit('phone', 10, TEN_MIN));
 app.use('/auth/me/phone/code', rateLimit('phone-code', 10, TEN_MIN));
 app.use('/places/:id/members/code', rateLimit('place-code', 30, TEN_MIN));
+// A card's public page: plenty for a customer looking again, far too few to guess codes.
+app.use('/c/*', rateLimit('card-page', 60, TEN_MIN));
 app.use('/pay/test/*', rateLimit('pay-test', 60, TEN_MIN));
 
 // Requests are read into memory, so cap their size before anything parses them. Uploads carry
@@ -100,6 +103,8 @@ const routes = app
   .route('/services', serviceRoutes)
   .route('/jobs', jobRoutes)
   .route('/shop-plans', shopPlanRoutes)
+  .route('/member-cards', memberCardRoutes)
+  .route('/c', cardPageRoutes)
   .route('/team', teamRoutes)
   .route('/expenses', expenseRoutes)
   .route('/reports', reportRoutes)

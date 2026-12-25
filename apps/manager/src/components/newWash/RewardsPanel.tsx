@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { IconGift, showToast, colors, radius, spacing, typography } from '@mana/ui';
+import { showToast, colors, spacing, typography } from '@mana/ui';
 import { StampCardView } from '../rewards/StampCardView';
 import { api, apiErrorMessage } from '../../api/client';
 import { NetworkError } from '../../api/network';
@@ -83,9 +83,6 @@ export function RewardsPanel({
       {giftsOwed.length > 0 ? (
         <View style={[styles.box, styles.owedBox]}>
           <View style={styles.boxHead}>
-            <View style={[styles.icon, styles.iconOwed]}>
-              <IconGift size={17} color={colors.white} />
-            </View>
             <View style={styles.flex}>
               <Text style={styles.boxTitle}>Welcome gift still owed</Text>
               <Text style={styles.boxMeta}>It was out of stock on the first visit. Hand it over now.</Text>
@@ -117,9 +114,6 @@ export function RewardsPanel({
       ) : owedOffline ? (
         <View style={[styles.box, styles.owedBox]}>
           <View style={styles.boxHead}>
-            <View style={[styles.icon, styles.iconOwed]}>
-              <IconGift size={17} color={colors.white} />
-            </View>
             <View style={styles.flex}>
               <Text style={styles.boxTitle}>
                 {giftsOwedCount === 1 ? 'A welcome gift item is owed' : `${giftsOwedCount} welcome gift items owed`}
@@ -133,9 +127,6 @@ export function RewardsPanel({
       {welcome && welcome.length > 0 ? (
         <View style={[styles.box, styles.welcomeBox]}>
           <View style={styles.boxHead}>
-            <View style={[styles.icon, styles.iconWelcome]}>
-              <IconGift size={17} color={colors.tealDeep} />
-            </View>
             <View style={styles.flex}>
               <Text style={styles.boxTitle}>First visit · welcome gift</Text>
               <Text style={styles.boxMeta}>{welcome.map((g) => giftLine(g)).join(', ')}</Text>
@@ -161,22 +152,13 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
     padding: spacing.md,
-    borderRadius: radius.lg,
+    borderRadius: 20,
     borderWidth: 1,
     gap: spacing.sm,
   },
   owedBox: { backgroundColor: '#FFF7ED', borderColor: '#FDBA74' },
   welcomeBox: { backgroundColor: '#F0FDFA', borderColor: '#99F6E4' },
   boxHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  icon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconOwed: { backgroundColor: '#EA580C' },
-  iconWelcome: { backgroundColor: '#CCFBF1' },
   boxTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
   boxMeta: { ...typography.caption, color: colors.slateDeep, fontSize: 13, letterSpacing: 0 },
   boxHint: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
@@ -184,7 +166,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingLeft: 48,
+    paddingLeft: 0,
   },
   giftName: { ...typography.body, color: colors.waterInk, fontSize: 15, flex: 1 },
   giveBtn: {
@@ -192,7 +174,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     backgroundColor: '#EA580C',
   },
   giveBtnOff: { backgroundColor: '#CBD5E1' },

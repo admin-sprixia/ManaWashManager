@@ -21,7 +21,7 @@ export function useAfterPhotoGate() {
 
       const photo = await offerPhoto(
         'Take the after photo?',
-        'It goes in the customer’s bill and protects the shop if anything is questioned later. Skip it if the camera isn’t working; you can add it from the wash page.',
+        'It goes in the customer’s bill.',
       );
       if (photo === null) return false;
       if (photo === 'skip') return true;
@@ -29,7 +29,7 @@ export function useAfterPhotoGate() {
         const result = await submit({
           kind: 'photo.upload',
           payload: { id: photo.id, jobId, kind: 'after', uri: photo.uri, contentType: photo.contentType, occurredAt: new Date().toISOString() },
-        });
+        }, { instant: true });
         if (result.status === 'rejected') {
           showToast(result.message, 'error');
           return false;

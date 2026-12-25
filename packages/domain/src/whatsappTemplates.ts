@@ -232,7 +232,7 @@ const BASE_TEMPLATES: WaTemplateDefinition[] = [
       '',
       'See you soon!',
     ].join('\n'),
-    example: ['Ravi', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '7 am – 8 pm, every day'],
+    example: ['Ravi', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '8 am – 7 pm, every day'],
     buttons: ['Get Directions'],
   },
   {
@@ -244,7 +244,7 @@ const BASE_TEMPLATES: WaTemplateDefinition[] = [
       '',
       'అవి వృథా కాకుండా ఆలోపు రండి. మేము {{6}} తెరిచి ఉంటాం.',
     ].join('\n'),
-    example: ['Ravi గారు', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '7 am – 8 pm, every day'],
+    example: ['Ravi గారు', 'Basic Plan', 'Maruti Suzuki Swift (AP39AB1234)', '8 Nov 2026', '2', '8 am – 7 pm, every day'],
     buttons: ['దారి చూపించు'],
   },
   {
@@ -275,6 +275,97 @@ const BASE_TEMPLATES: WaTemplateDefinition[] = [
     ].join('\n'),
     example: ['Ravi గారు', 'Hyundai Creta (AP39AB1234)', 'Express Wash', 'Express + Premium Plan', '2 Express, 1 Premium', '28 Nov 2026', 'Sri Mana Wash, Kovur'],
     buttons: ['దారి చూపించు'],
+  },
+  // ─── Membership cards ───
+  {
+    name: 'card_welcome',
+    language: 'en',
+    category: 'UTILITY',
+    body: [
+      'Hi {{1}}, your {{2}} card is ready at {{3}}. 💳',
+      '',
+      'Card number: *{{4}}*',
+      'Washes: *{{5}}*',
+      'Cars: {{6}}',
+      'Use before: *{{7}}*',
+      '',
+      'See your washes left any time: {{8}}',
+      '',
+      'Show the card, or just tell us your number, at every visit.',
+    ].join('\n'),
+    example: ['Ravi', 'Smart 12', 'Sri Mana Wash, Kovur', 'MW 2001', '6 Express, 6 Basic', 'AP39AB1234, AP39CD5678', '22 Dec 2027', 'https://manawashmanager.com/c/ABC234'],
+    buttons: ['Get Directions'],
+  },
+  {
+    name: 'card_welcome',
+    language: 'te',
+    category: 'UTILITY',
+    body: [
+      'నమస్కారం {{1}}, మీ {{2}} కార్డ్ సిద్ధంగా ఉంది. {{3}} ని ఎంచుకున్నందుకు ధన్యవాదాలు. 💳',
+      '',
+      'కార్డ్ నంబర్: *{{4}}*',
+      'వాష్‌లు: *{{5}}*',
+      'కార్లు: {{6}}',
+      '*{{7}}* లోపు వాడుకోండి',
+      '',
+      'ఎన్ని వాష్‌లు మిగిలాయో ఎప్పుడైనా చూడండి: {{8}}',
+      '',
+      'ప్రతిసారి కార్డ్ చూపించండి, లేదా మీ నంబర్ చెప్పండి.',
+    ].join('\n'),
+    example: ['Ravi గారు', 'Smart 12', 'Sri Mana Wash, Kovur', 'MW 2001', '6 Express, 6 Basic', 'AP39AB1234, AP39CD5678', '22 Dec 2027', 'https://manawashmanager.com/c/ABC234'],
+    buttons: ['దారి చూపించు'],
+  },
+  {
+    name: 'card_wash_credit',
+    language: 'en',
+    category: 'UTILITY',
+    body: [
+      'Hi {{1}}, your card wash for {{2}} is done: {{3}}. 🚿',
+      '',
+      'Left on card {{4}}: {{5}}, to use before {{6}}.',
+      '',
+      '💰 This was a smaller car, so you saved *{{7}}* credit. Your credit is now *{{8}}*. It comes off your next card.',
+    ].join('\n'),
+    example: ['Ravi', 'Maruti Suzuki Swift (AP39AB1234)', 'Basic Wash', 'MW 2001', '6 Express, 5 Basic', '22 Dec 2027', '₹260', '₹360'],
+    buttons: ['Get Directions'],
+  },
+  {
+    name: 'card_wash_credit',
+    language: 'te',
+    category: 'UTILITY',
+    body: [
+      'నమస్కారం {{1}}, {{2}} కి మీ కార్డ్ వాష్ పూర్తయింది: {{3}}. 🚿',
+      '',
+      'కార్డ్ {{4}} లో మిగిలినవి: {{5}}, {{6}} లోపు వాడుకోండి.',
+      '',
+      '💰 ఇది చిన్న కారు కాబట్టి మీకు *{{7}}* క్రెడిట్ వచ్చింది. ఇప్పుడు మీ క్రెడిట్ *{{8}}*. ఇది మీ తదుపరి కార్డ్ ధరలో తగ్గుతుంది.',
+    ].join('\n'),
+    example: ['Ravi గారు', 'Maruti Suzuki Swift (AP39AB1234)', 'Basic Wash', 'MW 2001', '6 Express, 5 Basic', '22 Dec 2027', '₹260', '₹360'],
+    buttons: ['దారి చూపించు'],
+  },
+  {
+    name: 'card_credit_ending',
+    language: 'en',
+    category: 'MARKETING',
+    body: [
+      'Hi {{1}}, you have *{{2}}* card credit at {{3}}, and it ends on *{{4}}*. 💰',
+      '',
+      'Take your next card before then and we take it off the price.',
+    ].join('\n'),
+    example: ['Ravi', '₹360', 'Sri Mana Wash, Kovur', '22 Mar 2028'],
+    buttons: ['Get Directions', 'Stop offers'],
+  },
+  {
+    name: 'card_credit_ending',
+    language: 'te',
+    category: 'MARKETING',
+    body: [
+      'నమస్కారం {{1}}, మీకు *{{2}}* కార్డ్ క్రెడిట్ ఉంది ({{3}}). అది *{{4}}* న ముగుస్తుంది. 💰',
+      '',
+      'ఆలోపు తదుపరి కార్డ్ తీసుకోండి, ధరలో ఆ మొత్తం తగ్గిస్తాం.',
+    ].join('\n'),
+    example: ['Ravi గారు', '₹360', 'Sri Mana Wash, Kovur', '22 Mar 2028'],
+    buttons: ['దారి చూపించు', 'ఆఫర్లు ఆపండి'],
   },
 ];
 
@@ -400,7 +491,7 @@ function name(input: WashMessageInput, lang: ChatLang): string {
 
 /** "Maruti Suzuki Swift (AP39AB1234)"; a walk-in's stand-in plate (WALK-IN-…) is never shown. */
 const vehicleLine = (input: WashMessageInput) =>
-  input.registrationNumber.startsWith('WALK-IN') ? input.vehicle : `${input.vehicle} (${input.registrationNumber})`;
+  !input.registrationNumber || input.registrationNumber.startsWith('WALK-IN') ? input.vehicle : `${input.vehicle} (${input.registrationNumber})`;
 
 const PAYMENT_LABEL: Record<PaymentMethod, Record<ChatLang, string>> = {
   cash: { en: 'cash', te: 'నగదు' },
@@ -454,13 +545,14 @@ export function washTemplateMessage(
   return { name: templateName, language: lang, params, buttonPayload: input.buttonPayload, hasButton: def.buttons.length > 0, preview: fill(def, params) };
 }
 
-export type FollowUpKind = 'reminder' | 'comeback' | 'referral' | 'plan_ending';
+export type FollowUpKind = 'reminder' | 'comeback' | 'referral' | 'plan_ending' | 'credit_ending';
 
 export const FOLLOW_UP_TEMPLATE: Record<FollowUpKind, string> = {
   reminder: 'wash_reminder',
   comeback: 'comeback_offer',
   referral: 'referral_reward',
   plan_ending: 'plan_ending',
+  credit_ending: 'card_credit_ending',
 };
 
 /** What one follow-up needs; the dates are already written out ("19 Nov 2026"). */
@@ -469,6 +561,8 @@ export type FollowUpInput = { customerName: string | null; place: string; branch
   | { kind: 'comeback'; vehicle: string; registrationNumber: string; percent: number; code: string; validTill: string }
   | { kind: 'referral'; friend: string | null; percent: number; code: string; validTill: string }
   | { kind: 'plan_ending'; plan: string; vehicle: string; registrationNumber: string; endsOn: string; washesLeft: number; hours: string }
+  /** Membership card credit (paise) running out. */
+  | { kind: 'credit_ending'; credit: number; endsOn: string }
 );
 
 /** A follow-up template filled in, with what each quick-reply button sends back. */
@@ -500,9 +594,13 @@ export function followUpMessage(input: FollowUpInput, lang: ChatLang): FollowUpM
     case 'plan_ending':
       params = [who, input.plan, car(input.vehicle, input.registrationNumber), input.endsOn, String(input.washesLeft), input.hours];
       break;
+    case 'credit_ending':
+      params = [who, rupees(input.credit), input.place, input.endsOn];
+      break;
   }
   params = params.map(clean);
-  const buttonPayloads = input.kind === 'plan_ending' ? [`loc|${input.branchId}`] : [`svc|${input.branchId}`, 'STOP'];
+  const buttonPayloads =
+    input.kind === 'plan_ending' ? [`loc|${input.branchId}`] : input.kind === 'credit_ending' ? [`loc|${input.branchId}`, 'STOP'] : [`svc|${input.branchId}`, 'STOP'];
   return { name: templateName, language: lang, params, buttonPayloads, preview: fill(def, params) };
 }
 
@@ -536,4 +634,41 @@ export function planWashMessage(input: PlanWashInput, lang: ChatLang): FollowUpM
       : 'no washes (renew at the counter)';
   const params = [who, vehicleLine({ vehicle: input.vehicle, registrationNumber: input.registrationNumber } as WashMessageInput), input.wash, input.plan, left, input.useBy, input.place].map(clean);
   return { name: 'plan_wash', language: lang, params, buttonPayloads: [`loc|${input.branchId}`], preview: fill(def, params) };
+}
+
+/** "6 Express, 5 Basic". */
+const packLine = (washes: readonly { wash: string; count: number }[]) => washes.map((l) => `${l.count} ${shortWash(l.wash)}`).join(', ');
+
+/** A membership card just sold; `useBy` is written out ("22 Dec 2027"), `link` its balance page. */
+export interface CardWelcomeInput {
+  customerName: string | null;
+  card: string;
+  number: string;
+  washes: { wash: string; count: number }[];
+  cars: string[];
+  useBy: string;
+  link: string;
+  place: string;
+  branchId: string;
+}
+
+export function cardWelcomeMessage(input: CardWelcomeInput, lang: ChatLang): FollowUpMessage {
+  const def = WA_TEMPLATES.find((t) => t.name === 'card_welcome' && t.language === lang)!;
+  const params = [
+    name({ customerName: input.customerName } as WashMessageInput, lang),
+    input.card, input.place, input.number, packLine(input.washes), input.cars.join(', '), input.useBy, input.link,
+  ].map(clean);
+  return { name: def.name, language: lang, params, buttonPayloads: [`loc|${input.branchId}`], preview: fill(def, params) };
+}
+
+/** After a smaller car's card wash: what's left, and the credit it saved (paise). */
+export function cardWashCreditMessage(input: PlanWashInput & { credit: number; creditTotal: number }, lang: ChatLang): FollowUpMessage {
+  const def = WA_TEMPLATES.find((t) => t.name === 'card_wash_credit' && t.language === lang)!;
+  const params = [
+    name({ customerName: input.customerName } as WashMessageInput, lang),
+    vehicleLine({ vehicle: input.vehicle, registrationNumber: input.registrationNumber } as WashMessageInput),
+    input.wash, input.plan, packLine(input.left.filter((l) => l.count > 0)) || (lang === 'te' ? 'వాష్‌లు ఏమీ లేవు' : 'no washes'),
+    input.useBy, rupees(input.credit), rupees(input.creditTotal),
+  ].map(clean);
+  return { name: def.name, language: lang, params, buttonPayloads: [`loc|${input.branchId}`], preview: fill(def, params) };
 }

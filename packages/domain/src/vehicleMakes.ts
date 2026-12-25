@@ -1797,7 +1797,7 @@ export function vehicleGuideRows(edits: readonly VehicleModelEdit[] = []): Vehic
       byKey.set(key, { make: e.make.trim(), model: e.model.trim(), category: e.category, bodyKey: e.bodyKey, luxury: false, change: 'added' });
     }
   }
-  return [...byKey.values()].sort((a, b) => sortByName(a.make, b.make) || sortByName(a.model, b.model));
+  return inOrder([...byKey.values()]);
 }
 
 /** The model as it ships with the app (before head office's changes), or null if it isn't listed. */
@@ -1805,6 +1805,25 @@ export function listedModel(make: string, model: string): VehicleGuideRow | null
   builtIn ??= listedModels();
   const key = vehicleModelKey(make, model);
   return builtIn.find((r) => vehicleModelKey(r.make, r.model) === key) ?? null;
+}
+
+/**
+ * By company, then model. Comparing words by locale is slow on a phone (seconds for the whole list),
+ * so plain names are compared as they are, and only the rest by locale.
+ */
+function inOrder(rows: VehicleGuideRow[]): VehicleGuideRow[] {
+  const makes = [...new Set(rows.map((r) => r.make))].sort(sortByName);
+  const place = new Map(makes.map((m, i) => [m, i]));
+  const keyed = rows.map((row) => {
+    const name = row.model.toLowerCase();
+    return { row, at: place.get(row.make)!, name, plain: /^[a-z0-9 ]+$/.test(name) };
+  });
+  keyed.sort(
+    (a, b) =>
+      a.at - b.at ||
+      (a.plain && b.plain && a.name !== b.name ? (a.name < b.name ? -1 : 1) : sortByName(a.row.model, b.row.model)),
+  );
+  return keyed.map((k) => k.row);
 }
 
 function listedModels(): VehicleGuideRow[] {
@@ -1816,5 +1835,5 @@ function listedModels(): VehicleGuideRow[] {
       }
     }
   }
-  return rows.sort((a, b) => sortByName(a.make, b.make) || sortByName(a.model, b.model));
+  return inOrder(rows);
 }

@@ -19,7 +19,6 @@ import {
 } from '@mana/domain';
 import {
   ScreenContainer,
-  ScreenHeader,
   Avatar,
   Button,
   IconAlert,
@@ -34,10 +33,12 @@ import {
   IconUsers,
   colors,
   radius,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
+import { PageHeader } from '../components/page/PageHeader';
+import { Tabs } from '../components/page/Tabs';
 import { Band, BandRow, ScreenHero, SectionTitle } from '../components/ScreenChrome';
 import { PeriodSelect, type PeriodKey } from '../components/PeriodSelect';
 import { api, apiErrorMessage } from '../api/client';
@@ -105,7 +106,7 @@ const KIND_META = {
     short: 'Payment fixes',
     Icon: IconEdit,
     fg: colors.amberDeep,
-    bg: '#FEF3C7',
+    bg: colors.amberPale,
   },
   expense_void: {
     label: 'Expense deleted',
@@ -126,14 +127,14 @@ const KIND_META = {
     short: 'Handovers undone',
     Icon: IconCash,
     fg: '#B45309',
-    bg: '#FEF3C7',
+    bg: colors.amberPale,
   },
   drawer_reopen: {
     label: 'Cash day reopened',
     short: 'Reopens',
     Icon: IconDrawer,
-    fg: '#5B21B6',
-    bg: '#EDE9FE',
+    fg: colors.indigoTile,
+    bg: colors.indigoPale,
   },
 } as const;
 
@@ -212,41 +213,18 @@ export function StaffReportScreen({ navigation }: Props) {
   } as Record<AuditItem['kind'], number>);
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Staff report" onBack={() => navigation.goBack()} />
-      </View>
-
-      <View style={styles.segmentBand}>
-        <View style={styles.segment} accessibilityRole="tablist">
-          {(
-            [
-              { key: 'performance', label: 'Performance', count: 0 },
-              { key: 'audit', label: 'Corrections', count: audit.length },
-            ] as const
-          ).map((t) => {
-            const on = tab === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                onPress={() => setTab(t.key)}
-                style={[styles.segmentBtn, on && styles.segmentBtnOn]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-              >
-                <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{t.label}</Text>
-                {t.count > 0 ? (
-                  <View style={[styles.segmentBadge, on && styles.segmentBadgeOn]}>
-                    <Text style={[styles.segmentBadgeText, on && styles.segmentBadgeTextOn]}>
-                      {t.count}
-                    </Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Staff report" onBack={() => navigation.goBack()} foot={tab === 'audit'}>
+        <Tabs
+          night
+          items={[
+            { key: 'performance', label: 'Team' },
+            { key: 'audit', label: 'Fixes', count: audit.length },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </PageHeader>
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -262,8 +240,6 @@ export function StaffReportScreen({ navigation }: Props) {
           />
         }
       >
-        <PeriodSelect value={period} onChange={setPeriod} />
-
         {loading ? (
           <ActivityIndicator style={styles.loader} color={colors.water} />
         ) : error ? (
@@ -305,7 +281,8 @@ export function StaffReportScreen({ navigation }: Props) {
               }
             />
 
-            <SectionTitle meta="Sorted by money collected">By person</SectionTitle>
+            <PeriodSelect value={period} onChange={setPeriod} />
+            <SectionTitle>By person</SectionTitle>
 
             {rows.length === 0 ? (
               <View style={styles.stateBox}>
@@ -360,7 +337,7 @@ export function StaffReportScreen({ navigation }: Props) {
                                 <View style={{ flex: r.cash, backgroundColor: colors.teal }} />
                               ) : null}
                               {r.upi > 0 ? (
-                                <View style={{ flex: r.upi, backgroundColor: colors.water }} />
+                                <View style={{ flex: r.upi, backgroundColor: colors.indigoTile }} />
                               ) : null}
                               {r.other > 0 ? (
                                 <View style={{ flex: r.other, backgroundColor: colors.slate }} />
@@ -375,7 +352,7 @@ export function StaffReportScreen({ navigation }: Props) {
                               </View>
                               <View style={styles.legendItem}>
                                 <View
-                                  style={[styles.legendDot, { backgroundColor: colors.water }]}
+                                  style={[styles.legendDot, { backgroundColor: colors.indigoTile }]}
                                 />
                                 <Text style={styles.legendText}>UPI {formatRupees(r.upi)}</Text>
                               </View>
@@ -469,18 +446,9 @@ export function StaffReportScreen({ navigation }: Props) {
               </Band>
             )}
 
-            <View style={styles.howTo}>
-              <Text style={styles.howToTitle}>How these are counted</Text>
-              <Text style={styles.howToText}>
-                • Started — washes each person created in this period.{'\n'}• Collected — money they
-                marked paid in this period (same days as Reports and the cash drawer).{'\n'}• Commission — only on services that have
-                one (like rust coating), for whoever got the customer to take it, once paid. Split
-                equally when several people helped.{'\n'}• Days worked — a half day counts as 0.5.
-                {'\n'}• Communities — plan cars each person marked washed on a community wash day.
-                {'\n'}• Plans sold — wash plans sold at the counter: in Paid and Collected, not in Started.
-                {'\n'}• Doorstep cash — what they hold now, and any amount handed in short.
-              </Text>
-            </View>
+            <Text style={styles.howToText}>
+              A half day counts as 0.5. Commission is counted once the bill is paid.
+            </Text>
           </>
         ) : audit.length === 0 ? (
           <>
@@ -489,6 +457,7 @@ export function StaffReportScreen({ navigation }: Props) {
               title="Clean books"
               meta="No voids or corrections in this period."
             />
+            <PeriodSelect value={period} onChange={setPeriod} />
             <View style={styles.stateBox}>
               <View style={[styles.stateIcon, styles.cleanIcon]}>
                 <IconShield size={30} color={colors.teal} />
@@ -500,15 +469,15 @@ export function StaffReportScreen({ navigation }: Props) {
         ) : (
           <>
             <ScreenHero
-              tone="alert"
               eyebrow="Voids & corrections"
               title={`${audit.length} ${audit.length === 1 ? 'change' : 'changes'} to review`}
-              meta="Every void, payment fix, expense change, undone handover and reopened cash day, with who did it and why."
+              meta="With who did it and why."
               chips={(Object.keys(KIND_META) as AuditItem['kind'][]).map((k) => ({
                 label: KIND_META[k].short,
                 value: kindCounts[k],
               }))}
             />
+            <PeriodSelect value={period} onChange={setPeriod} />
 
             <SectionTitle meta="Newest first">Every void and correction</SectionTitle>
             <Band>
@@ -586,56 +555,10 @@ export function StaffReportScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, paddingTop: spacing.xs, gap: spacing.sm + 2 },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
   pressed: { backgroundColor: colors.surface },
   pressedFade: { opacity: 0.7 },
   loader: { marginTop: spacing.xxl },
-  segmentBand: {
-    marginTop: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  segment: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-  },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: radius.pill,
-  },
-  segmentBtnOn: { backgroundColor: colors.waterInk, ...shadow('sm') },
-  segmentText: { ...typography.bodyStrong, fontSize: 14, color: colors.slateDeep },
-  segmentTextOn: { color: colors.white, fontWeight: '700' },
-  segmentBadge: {
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
-    backgroundColor: '#FEF3C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentBadgeOn: { backgroundColor: colors.amber },
-  segmentBadgeText: {
-    ...typography.caption,
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.amberDeep,
-    letterSpacing: 0,
-  },
-  segmentBadgeTextOn: { color: colors.white },
   heroLink: {
     paddingHorizontal: 10,
     height: 24,
@@ -650,7 +573,7 @@ const styles = StyleSheet.create({
     color: colors.white,
     letterSpacing: 0,
   },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   person: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
@@ -729,21 +652,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0,
   },
-  howTo: { paddingHorizontal: spacing.md, gap: 6 },
-  howToTitle: {
-    ...typography.caption,
-    fontSize: 12,
-    color: colors.slateDeep,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  howToText: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.slate,
-    letterSpacing: 0,
-    lineHeight: 19,
-  },
+  howToText: look.help,
   stateBox: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
@@ -758,7 +667,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: spacing.xs,
   },
-  cleanIcon: { backgroundColor: '#CCFBF1' },
+  cleanIcon: { backgroundColor: colors.tealPale },
   stateTitle: { ...typography.heading, fontSize: 19, color: colors.waterInk },
   stateBody: {
     ...typography.body,
@@ -787,7 +696,6 @@ const styles = StyleSheet.create({
   auditKind: {
     ...typography.caption,
     fontWeight: '800',
-    textTransform: 'uppercase',
     fontSize: 11,
     letterSpacing: 0.6,
   },

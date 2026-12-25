@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
 import { isValidPhone, LOGIN_CODE_LENGTH, normalizePhone } from '@mana/domain';
 import {
   BottomSheet,
@@ -17,12 +16,12 @@ import {
   IconStore,
   showToast,
   colors,
-  gradients,
   radius,
   spacing,
   typography,
 } from '@mana/ui';
 import { PinPad } from './PinPad';
+import { NightArt } from './art/NightArt';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useAuth } from '../api/auth';
@@ -345,13 +344,8 @@ export function EditProfileSheet({ visible, onClose }: { visible: boolean; onClo
         />
       }
     >
-      <LinearGradient
-        colors={gradients.hero as unknown as string[]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.card}
-      >
-        <View pointerEvents="none" style={styles.orb} />
+      <View style={styles.card}>
+        <NightArt lotus={{ x: -58, foot: -14, h: 92 }} starsFrom={0.6} />
         <View style={styles.cardAvatar}>
           <Avatar name={trimmedName || user.name} id={user.id} size={60} />
         </View>
@@ -379,7 +373,7 @@ export function EditProfileSheet({ visible, onClose }: { visible: boolean; onClo
             ) : null}
           </View>
         </View>
-      </LinearGradient>
+      </View>
 
       <View style={styles.field}>
         <View style={styles.labelRow}>
@@ -491,6 +485,16 @@ export function EditProfileSheet({ visible, onClose }: { visible: boolean; onClo
 }
 
 const styles = StyleSheet.create({
+  roleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 4,
+    padding: spacing.sm + 4,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
   pressed: { opacity: 0.7 },
   card: {
     flexDirection: 'row',
@@ -499,15 +503,6 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.xl,
     overflow: 'hidden',
-  },
-  orb: {
-    position: 'absolute',
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    top: -70,
-    right: -40,
   },
   cardAvatar: { borderRadius: 33, borderWidth: 3, borderColor: 'rgba(255,255,255,0.9)' },
   cardCopy: { flex: 1, gap: 2 },
@@ -553,7 +548,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     letterSpacing: 0.2,
   },
-  editedAmber: { color: colors.amberDeep, backgroundColor: '#FEF3C7' },
+  editedAmber: { color: colors.amberDeep, backgroundColor: colors.amberPale },
   iconField: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -565,7 +560,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: spacing.md,
   },
-  fieldFocus: { borderColor: colors.water, backgroundColor: colors.white },
+  fieldFocus: { borderColor: colors.indigoTile, backgroundColor: colors.white },
   inputError: { borderColor: '#FCA5A5' },
   iconInput: {
     flex: 1,
@@ -583,35 +578,6 @@ const styles = StyleSheet.create({
     color: colors.slate,
     letterSpacing: 0,
     lineHeight: 17,
-  },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    backgroundColor: '#FFFBEB',
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.sm,
-  },
-  noticeText: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.amberDeep,
-    letterSpacing: 0,
-    lineHeight: 17,
-    flex: 1,
-  },
-  noticeStrong: { fontWeight: '800' },
-
-  roleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    padding: spacing.sm + 4,
-    borderWidth: 1,
-    borderRadius: radius.lg,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
   },
   roleIcon: {
     width: 34,
@@ -670,7 +636,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pinHeadText: { ...typography.bodyStrong, fontSize: 15, color: colors.waterInk },
-  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   error: {
     ...typography.label,
     color: colors.danger,
@@ -678,7 +643,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     flexShrink: 1,
   },
-  center: { justifyContent: 'center' },
   backLink: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 2 },
   link: { ...typography.label, color: colors.water, fontSize: 14 },
   linkMuted: { color: colors.slate },

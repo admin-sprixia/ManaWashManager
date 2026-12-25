@@ -6,6 +6,7 @@ import type { ServiceKind } from './serviceNetwork';
 import { bodyTypeDef, bodyTypeForName } from './vehicleCatalog';
 import { VEHICLE_MAKES, vehicleGuideRows, vehicleTypeKeysFor, type VehicleGuideRow, type VehicleModelEdit } from './vehicleMakes';
 import { istDay } from './places';
+import { CARD_MAX_CARS } from './memberCards';
 
 /**
  * The WhatsApp assistant on the business number. "Hi" gets the welcome: the banner, a greeting by
@@ -73,6 +74,15 @@ export interface ChatBranch {
     upgrade?: { every: number; name: string } | null;
     prices: { vehicleTypeId: string; total: number; listTotal: number }[];
   }[];
+  /** Membership cards sold here, prices in paise. Where a vehicle has cards, they're offered instead of plans. */
+  cards?: {
+    name: string;
+    /** "Gold", as printed. */
+    colour: string;
+    months: number;
+    washes: { name: string; count: number }[];
+    prices: { vehicleTypeId: string; total: number; listTotal: number }[];
+  }[];
 }
 
 export type ChatLang = 'en' | 'te';
@@ -105,6 +115,8 @@ export interface ChatAccount {
   washes: ChatAccountWash[];
   /** They've had a paid wash, so they can refer friends. */
   canRefer: boolean;
+  /** Membership card credit (paise) waiting for their next card, and the first day some of it ends. */
+  credit?: { amount: number; useBy: string } | null;
 }
 
 export interface ChatAccountVehicle {
@@ -116,6 +128,8 @@ export interface ChatAccountVehicle {
   /** Running wash plans: what's left of each wash in the pack, and the days washes were used. */
   plans: {
     title: string;
+    /** On a membership card: its number ("MW 2001") and the page its QR opens. */
+    card?: { label: string; link: string } | null;
     /** Last day to use it (the plan's end plus its grace week). */
     useBy: string;
     washesLeft: number;
@@ -219,11 +233,12 @@ const GREETING =
   /^(h+i+|hai|hey+|hello+|helo|hlo|hola|namaste|namaskaram|namaskar|good (morning|afternoon|evening)|gm|menu|price|prices|rate|rates|cost|services?|start over|నమస్కారం|నమస్తే|హాయ్|హలో)$/iu;
 const TELUGU_WORDS = new Set(['telugu', 'తెలుగు']);
 /** Asks for the wash plans of the last price list. */
-const PLAN_WORDS = new Set(['plan', 'plans', 'monthly plan', 'monthly plans', 'wash plan', 'wash plans', 'ప్లాన్', 'ప్లాన్లు', 'ప్లాన్‌లు']);
+const PLAN_WORDS = new Set(['plan', 'plans', 'monthly plan', 'monthly plans', 'wash plan', 'wash plans', 'ప్లాన్', 'ప్లాన్లు', 'ప్లాన్‌లు',
+  'card', 'cards', 'wash card', 'wash cards', 'membership', 'membership card', 'membership cards', 'కార్డ్', 'కార్డులు', 'మెంబర్‌షిప్']);
 const ENGLISH_WORDS = new Set(['english', 'ఇంగ్లీష్']);
 /** Typed shortcuts to a customer's own details. Matched on the message with punctuation dropped. */
 const MY_PLAN_WORDS = new Set([
-  'my plan', 'my plans', 'balance', 'plan balance', 'my balance', 'washes left', 'how many washes left', 'how many washes',
+  'my plan', 'my plans', 'my card', 'my credit', 'credit', 'balance', 'plan balance', 'my balance', 'washes left', 'how many washes left', 'how many washes',
   'remaining washes', 'remaining', 'pending washes', 'నా ప్లాన్', 'బ్యాలెన్స్', 'ఎన్ని వాష్‌లు ఉన్నాయి', 'మిగిలిన వాష్‌లు',
 ]);
 const BILL_WORDS = new Set([
@@ -545,6 +560,8 @@ function planNudge(t: Turn, p: ChatAccountVehicle['plans'][number]): string | nu
   if (days <= CHAT_PLAN_ENDING_DAYS) {
     const when =
       days <= 0 ? say(t, 'today', 'ఈరోజే') : days === 1 ? say(t, 'tomorrow', 'రేపు') : say(t, `in ${days} days`, `${days} రోజుల్లో`);
+    // A card's unused washes end with it.
+    if (p.card) return say(t, `⏳ Ends ${when} — use your ${washesText(t, p.washesLeft)} before then.`, `⏳ ${when} ముగుస్తుంది — ఆలోపు మీ ${washesText(t, p.washesLeft)} వాడుకోండి.`);
     return say(
       t,
       `⏳ Ends ${when} — use your ${washesText(t, p.washesLeft)}, or renew at the counter and 1 unused wash carries over.`,
@@ -560,11 +577,13 @@ function planNudge(t: Turn, p: ChatAccountVehicle['plans'][number]): string | nu
 /** A plan in two or three lines: what's left, until when, and any nudge. */
 function planLines(t: Turn, p: ChatAccountVehicle['plans'][number]): string[] {
   const nudge = planNudge(t, p);
+  const icon = p.card ? '💳' : '📦';
+  const title = p.card ? `${p.title} · ${p.card.label}` : p.title;
   return [
     say(
       t,
-      `📦 *${p.title}*: *${washesText(t, p.washesLeft)} left*${planLeftItems(t, p)}`,
-      `📦 *${p.title}*: *${washesText(t, p.washesLeft)} మిగిలాయి*${planLeftItems(t, p)}`,
+      `${icon} *${title}*: *${washesText(t, p.washesLeft)} left*${planLeftItems(t, p)}`,
+      `${icon} *${title}*: *${washesText(t, p.washesLeft)} మిగిలాయి*${planLeftItems(t, p)}`,
     ),
     say(t, `      Valid till ${dayText(t, p.useBy)}`, `      ${dayText(t, p.useBy)} వరకు`),
     ...(nudge ? [nudge] : []),
@@ -693,10 +712,35 @@ function accountWelcome(t: Turn, b: ChatBranch, account: ChatAccount): ChatMessa
   };
 }
 
+/** "💰 Card credit: ₹260 · off your next card, use by 22 Mar 2028". */
+function creditLine(t: Turn, account: ChatAccount | null | undefined): string | null {
+  const c = account?.credit;
+  if (!c || c.amount <= 0) return null;
+  return say(
+    t,
+    `💰 Card credit: *${rupees(c.amount)}* · comes off your next card, use by ${dayText(t, c.useBy)}`,
+    `💰 కార్డ్ క్రెడిట్: *${rupees(c.amount)}* · తదుపరి కార్డ్ ధరలో తగ్గుతుంది, ${dayText(t, c.useBy)} లోపు`,
+  );
+}
+
 /** My plan: every plan on their vehicles, what's left of each wash, and the days they were used. */
 function myPlanReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undefined): ChatMessage[] {
   const withPlans = (account ? vehicleOrder(account) : []).filter((v) => v.plans.length);
+  const credit = creditLine(t, account);
   if (!withPlans.length) {
+    if (credit || b.cards?.length) {
+      const text = [
+        say(t, "You don't have a wash card right now. 💳", 'ఇప్పుడు మీకు వాష్ కార్డ్ లేదు. 💳'),
+        ...(credit ? ['', credit] : []),
+        '',
+        say(
+          t,
+          'A card is 6 or 12 washes you pay for once, at a lower price, to use on any days you like. Pick your car to see the cards 👇',
+          'కార్డ్ అంటే ఒకేసారి చెల్లించి, తక్కువ ధరకు, నచ్చిన రోజుల్లో వాడుకునే 6 లేదా 12 వాష్‌లు. కార్డ్‌లు చూడటానికి మీ కారు ఎంచుకోండి 👇',
+        ),
+      ].join('\n');
+      return [{ type: 'buttons', text, buttons: mainButtons(t, b) }];
+    }
     return [
       {
         type: 'buttons',
@@ -713,6 +757,7 @@ function myPlanReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undef
     `${vehicleEmoji(v)} *${v.registrationNumber}*`,
     ...v.plans.flatMap((p) => [
       ...planLines(t, p),
+      ...(p.card ? [say(t, `      Your card's page: ${p.card.link}`, `      మీ కార్డ్ పేజీ: ${p.card.link}`)] : []),
       ...(p.usedOn.length
         ? [
             say(
@@ -727,6 +772,7 @@ function myPlanReply(t: Turn, b: ChatBranch, account: ChatAccount | null | undef
   const text = [
     say(t, '📦 *Your wash plan*', '📦 *మీ వాష్ ప్లాన్*'),
     ...blocks.flatMap((x) => ['', ...x]),
+    ...(credit ? ['', credit] : []),
     '',
     say(t, 'Just tell us at the counter to use a plan wash (one a day).', 'ప్లాన్ వాష్ వాడాలంటే కౌంటర్‌లో చెప్పండి (రోజుకు ఒకటి).'),
   ].join('\n');
@@ -810,7 +856,7 @@ function myRewardsReply(t: Turn, b: ChatBranch, account: ChatAccount | null | un
     })
     .filter((x) => x.length);
   const text = blocks.length
-    ? [say(t, '⭐ *Your rewards*', '⭐ *మీ రివార్డ్స్*'), ...blocks.flatMap((x) => ['', ...x]), '', say(t, 'Free washes and gifts are given at the counter — just ask. 😊', 'ఉచిత వాష్‌లు, గిఫ్ట్‌లు కౌంటర్‌లో ఇస్తాం — అడగండి చాలు. 😊')].join('\n')
+    ? [say(t, '⭐ *Your rewards*', '⭐ *మీ రివార్డ్స్*'), ...blocks.flatMap((x) => ['', ...x]), ...(creditLine(t, account) ? ['', creditLine(t, account)!] : []), '', say(t, 'Free washes and gifts are given at the counter — just ask. 😊', 'ఉచిత వాష్‌లు, గిఫ్ట్‌లు కౌంటర్‌లో ఇస్తాం — అడగండి చాలు. 😊')].join('\n')
     : say(
         t,
         '⭐ No rewards on your vehicles yet.\n\nEvery paid wash adds a stamp to your card — a full card is a free wash. 🎉',
@@ -1069,6 +1115,7 @@ const keycap = (n: number) => [...String(n)].map((d) => `${d}️⃣`).join('');
 const star = (item: { popular: boolean }) => (item.popular ? ' ⭐' : '');
 
 type ServiceItem = { name: string; popular: boolean; price: number; service: Service };
+type CardItem = { price: number; listPrice: number; card: NonNullable<ChatBranch['cards']>[number] };
 type PlanItem = { name: string; popular: boolean; price: number; listPrice: number; plan: Plan };
 
 /**
@@ -1092,12 +1139,16 @@ function priceItems(b: ChatBranch, type: VehicleType) {
   const addons = offered.filter((s) => s.service.kind === 'addon');
   const monthly = plans.filter((p) => p.plan.months <= 1);
   const longer = plans.filter((p) => p.plan.months > 1);
+  const cards: CardItem[] = (b.cards ?? []).flatMap((c) => {
+    const price = c.prices.find((x) => x.vehicleTypeId === type.id && x.total > 0);
+    return price ? [{ price: price.total, listPrice: price.listTotal, card: c }] : [];
+  });
   const listed: ServiceItem[] = [...services, ...addons];
-  return { washes, care, services, addons, monthly, longer, plans, listed };
+  return { washes, care, services, addons, monthly, longer, plans, listed, cards };
 }
 
 
-const saveNote = (t: Turn, p: PlanItem) => {
+const saveNote = (t: Turn, p: Pick<PlanItem, 'price' | 'listPrice'>) => {
   const saving = p.listPrice - p.price;
   return saving > 0 ? say(t, ` (save ${rupees(saving)})`, ` (${rupees(saving)} ఆదా)`) : '';
 };
@@ -1126,6 +1177,7 @@ function priceHead(t: Turn, b: ChatBranch, x: Target): string[] {
 }
 
 const plansButton = (t: Turn, b: ChatBranch, x: Target): ChatButton => ({ id: plansId(b, x), title: say(t, '📅 Monthly plans', '📅 నెల ప్లాన్‌లు') });
+const cardsButton = (t: Turn, b: ChatBranch, x: Target): ChatButton => ({ id: plansId(b, x), title: say(t, '💳 Wash cards', '💳 వాష్ కార్డ్‌లు') });
 
 /**
  * Another size, Get Directions, Talk to us. With only one size (bikes), the other vehicle's
@@ -1200,10 +1252,41 @@ function plansTeaser(t: Turn, monthly: PlanItem[]): string[] {
   ];
 }
 
+/** "💳 Wash cards from ₹2,099 · 6 or 12 washes". */
+function cardsTeaser(t: Turn, cards: CardItem[]): string[] {
+  const from = rupees(Math.min(...cards.map((c) => c.price)));
+  return [
+    say(t, `💳 *Wash cards* from *${from}* · pay once, each wash costs less`, `💳 *వాష్ కార్డ్‌లు* *${from}* నుండి · ఒకేసారి చెల్లించండి, ప్రతి వాష్ తక్కువ ధరకు`),
+    say(t, 'One card for all the cars at home: tap *💳 Wash cards*', 'ఇంట్లోని అన్ని కార్లకు ఒకే కార్డ్: *💳 వాష్ కార్డ్‌లు* నొక్కండి'),
+  ];
+}
+
+/** The membership cards for a car, with this size's prices. */
+function cardsReply(t: Turn, b: ChatBranch, x: Target, cards: CardItem[]): ChatMessage[] {
+  const text = [
+    say(t, `💳 *Wash cards* · ${emojiOf(x)} ${labelOf(t, x)}`, `💳 *వాష్ కార్డ్‌లు* · ${emojiOf(x)} ${labelOf(t, x)}`),
+    ...cards.flatMap((c) => [
+      '',
+      `*${c.card.name}* (${c.card.colour}): *${rupees(c.price)}*${saveNote(t, c)}`,
+      `${c.card.washes.map((w) => `${w.count} ${shortWash(w.name)}`).join(' + ')} · ${
+        c.card.months === 12 ? say(t, 'valid 1 year', '1 సంవత్సరం చెల్లుతుంది') : say(t, `valid ${c.card.months} months`, `${c.card.months} నెలలు చెల్లుతుంది`)
+      }`,
+    ]),
+    '',
+    say(
+      t,
+      `🚗 Up to ${CARD_MAX_CARS} cars at home can use one card. The biggest car sets the price, and smaller cars earn credit for your next card.`,
+      `🚗 ఇంట్లోని ${CARD_MAX_CARS} కార్ల వరకు ఒకే కార్డ్ వాడవచ్చు. పెద్ద కారును బట్టి ధర, చిన్న కార్లకు తదుపరి కార్డ్ కోసం క్రెడిట్ వస్తుంది.`,
+    ),
+    say(t, 'Buy it at our counter, by UPI or cash.', 'మా కౌంటర్‌లో UPI లేదా నగదుతో తీసుకోండి.'),
+  ].join('\n');
+  return withButtons(t, text, [backButton(t, b, x), directionsButton(t, b), talkButton(t, b)]);
+}
+
 /** The price list: washes and the add-on, numbered; plans on their button; what's coming. */
 function prices(t: Turn, b: ChatBranch, x: Target): ChatMessage[] {
-  const { washes, care, services, addons, monthly } = priceItems(b, x.type);
-  const buttons = afterPrices(t, b, categoryOf(x), monthly.length ? plansButton(t, b, x) : null);
+  const { washes, care, services, addons, monthly, cards } = priceItems(b, x.type);
+  const buttons = afterPrices(t, b, categoryOf(x), cards.length ? cardsButton(t, b, x) : monthly.length ? plansButton(t, b, x) : null);
   if (!services.some((s) => !s.service.comingSoon)) return noPrices(t, b, labelOf(t, x), categoryOf(x));
   let n = 0;
   const lines = [...priceHead(t, b, x), '', say(t, '🧽 *Washes*', '🧽 *వాష్‌లు*'), `_${washLine(t)}_`];
@@ -1224,7 +1307,8 @@ function prices(t: Turn, b: ChatBranch, x: Target): ChatMessage[] {
       if (a.service.description) lines.push(`_${a.service.description.replace(/\.$/, '')}_`);
     }
   }
-  if (monthly.length) lines.push('', ...plansTeaser(t, monthly));
+  if (cards.length) lines.push('', ...cardsTeaser(t, cards));
+  else if (monthly.length) lines.push('', ...plansTeaser(t, monthly));
   lines.push('', say(t, "👉 Reply a number to see what's included", '👉 ఏమేమి ఉంటాయో చూడటానికి నంబర్ పంపండి'));
   return withButtons(t, lines.join('\n'), buttons);
 }
@@ -1355,6 +1439,8 @@ function noPlans(t: Turn, b: ChatBranch, x: Target): ChatMessage[] {
 
 /** Monthly plans: the ready-made ones by name (what's in each underneath), and Build your own. */
 function planStart(t: Turn, b: ChatBranch, x: Target): ChatMessage[] {
+  const { cards } = priceItems(b, x.type);
+  if (cards.length) return cardsReply(t, b, x, cards);
   const families = planFamilies(b, x).filter((f) => f.monthly);
   // Build your own is offered alongside the ready plans, where the shop sells plans for the size.
   const canBuild = families.length > 0 && buildWashes(b, x).length > 0;
@@ -1733,7 +1819,7 @@ function flowPrices(t: Turn, b: ChatBranch, make: string, model: string): string
   if (!x || !found?.services.some((s) => !s.service.comingSoon)) {
     return say(t, `# ${make} ${model}\nSorry, we don't have prices for this one at ${placeName(t, b)} yet.`, `# ${make} ${model}\nక్షమించండి, దీనికి ఇంకా ధరలు లేవు.`);
   }
-  const { washes, care, services, addons, monthly } = found;
+  const { washes, care, services, addons, monthly, cards } = found;
   const where = `${placeName(t, b)}${b.city ? `, ${b.city}` : ''}`;
   let n = 0;
   const lines = [
@@ -1752,7 +1838,8 @@ function flowPrices(t: Turn, b: ChatBranch, make: string, model: string): string
     lines.push('', withWash ? say(t, `## ✨ Add-on (with wash ${withWash.numbers})`, `## ✨ అదనంగా (${withWash.numbers} వాష్‌తో)`) : say(t, '## ✨ Add-on (with any wash)', '## ✨ అదనంగా (ఏ వాష్‌తోనైనా)'));
     for (const a of addons) lines.push(`${++n}. **${a.name}** — +${rupees(a.price)}${soonTag(t, a.service)}${a.service.description ? ` · ${a.service.description.replace(/\.$/, '')}` : ''}`);
   }
-  if (monthly.length) lines.push('', ...plansTeaser(t, monthly).map((l) => l.replace(/\*/g, '**')));
+  const teaser = cards.length ? cardsTeaser(t, cards) : monthly.length ? plansTeaser(t, monthly) : [];
+  if (teaser.length) lines.push('', ...teaser.map((l) => l.replace(/\*/g, '**')));
   lines.push('', say(t, "Tap below to get this in chat, then reply with a number to see what's included.", 'దీన్ని చాట్‌లో పొందండి, తర్వాత వివరాల కోసం నంబర్ పంపండి.'));
   return lines.join('\n');
 }

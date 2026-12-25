@@ -270,6 +270,8 @@ CREATE TABLE vehicles (
   -- (the vehicle, its owner's name/phone, or a job for that owner). Phones sync their offline
   -- customer directory by pulling rows changed since their last cursor.
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  -- Deleted from the profile while its old washes stay (0010). Washing it again clears this.
+  removed_at TEXT,
   UNIQUE (shop_id, registration_number),
   UNIQUE (shop_id, id),
   FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id),
@@ -390,7 +392,7 @@ CREATE TABLE coupons (
   redeemed_by_user_id TEXT,
   redeemed_at TEXT,
   cancelled_at TEXT,
-  cancel_reason TEXT, -- replaced | owner_changed | referral_voided
+  cancel_reason TEXT, -- replaced | owner_changed | referral_voided | vehicle_removed
   notified_at TEXT,   -- when someone sent it to the customer on WhatsApp
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
   UNIQUE (shop_id, code),
@@ -1295,9 +1297,12 @@ CREATE TABLE wash_plans (
   upgrade_every INTEGER CHECK (upgrade_every IS NULL OR upgrade_every BETWEEN 2 AND 12),
   sold_at TEXT NOT NULL DEFAULT 'community' CHECK (sold_at IN ('community', 'shop', 'both')), -- where it's sold
   shop_use INTEGER NOT NULL DEFAULT 1 CHECK (shop_use IN (0, 1)), -- a community plan can pay for a wash at the shop
+  -- The membership card colour this plan is sold on; null for every other plan.
+  card_tier TEXT CHECK (card_tier IS NULL OR card_tier IN ('blue', 'gold', 'black', 'platinum')),
   UNIQUE (business_id, id),
   FOREIGN KEY (business_id, catalog_service_id) REFERENCES catalog_services(business_id, id)
 );
+CREATE UNIQUE INDEX idx_wash_plans_card_tier ON wash_plans(business_id, card_tier) WHERE card_tier IS NOT NULL AND active = 1;
 
 -- What one vehicle of a size pays for a plan, at the hub or at a community. No row: the plan is
 -- priced from its wash's price.
@@ -1659,6 +1664,14 @@ CREATE TABLE shop_plan_orders (
   upgrades_used INTEGER NOT NULL DEFAULT 0 CHECK (upgrades_used >= 0),
   carried_in INTEGER NOT NULL DEFAULT 0 CHECK (carried_in >= 0), -- washes carried over from the plan before
   carried_to TEXT, -- the plan this one's unused wash carried over to
+  -- Sold on a membership card: its colour, the car size it's priced for (and the vehicle type whose
+  -- counter prices that is), the rules it was sold with (JSON), and the credit taken off its price.
+  card_tier TEXT CHECK (card_tier IS NULL OR card_tier IN ('blue', 'gold', 'black', 'platinum')),
+  card_size TEXT CHECK (card_size IS NULL OR card_size IN ('S', 'M', 'L')),
+  card_type_id TEXT,
+  card_terms TEXT,
+  credit_used INTEGER NOT NULL DEFAULT 0 CHECK (credit_used >= 0),
+  transferred_at TEXT, -- given to a family member (once)
   UNIQUE (shop_id, id),
   UNIQUE (shop_id, sale_job_id),
   FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id),
@@ -1666,6 +1679,7 @@ CREATE TABLE shop_plan_orders (
 );
 CREATE INDEX idx_shop_plan_orders_vehicle ON shop_plan_orders(shop_id, vehicle_id, status);
 CREATE INDEX idx_shop_plan_orders_carried_to ON shop_plan_orders(shop_id, carried_to) WHERE carried_to IS NOT NULL;
+CREATE INDEX idx_shop_plan_orders_customer ON shop_plan_orders(shop_id, customer_id) WHERE card_tier IS NOT NULL;
 
 -- A plan's pack, wash by wash: how many of each wash it holds and how many are used (a ready plan
 -- holds its everyday wash and maybe a better one; a plan the customer builds, any of the washes).
@@ -1680,17 +1694,118 @@ CREATE TABLE shop_plan_order_washes (
   FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id)
 );
 
--- Each wash a shop plan paid for: one a day per plan, one plan per wash.
+-- Each wash a shop plan paid for: one a day per vehicle, one plan per wash.
 CREATE TABLE shop_plan_uses (
   id TEXT PRIMARY KEY,
   shop_id TEXT NOT NULL REFERENCES shops(id),
   order_id TEXT NOT NULL,
   job_id TEXT NOT NULL,
+  vehicle_id TEXT NOT NULL,
   day TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
   kind TEXT NOT NULL DEFAULT 'base' CHECK (kind IN ('base', 'upgrade')), -- legacy: see catalog_service_id
   catalog_service_id TEXT, -- which wash of the pack it took
-  UNIQUE (shop_id, order_id, day),
+  UNIQUE (shop_id, order_id, vehicle_id, day),
   UNIQUE (shop_id, job_id),
   FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id)
 );
+
+-- ─── Membership cards ───────────────────────────────────────────────────────
+
+-- The plastic cards. order_id is the plan on the card now (a finished card can be sold again).
+CREATE TABLE member_cards (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  number INTEGER NOT NULL CHECK (number BETWEEN 1 AND 999999), -- "MW 2001"
+  code TEXT NOT NULL UNIQUE, -- the secret part of its QR code's address
+  tier TEXT NOT NULL CHECK (tier IN ('blue', 'gold', 'black', 'platinum')),
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'active', 'blocked')),
+  order_id TEXT,
+  blocked_at TEXT,
+  blocked_reason TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  CHECK (status != 'active' OR order_id IS NOT NULL),
+  CHECK (status != 'new' OR order_id IS NULL),
+  UNIQUE (shop_id, id),
+  UNIQUE (shop_id, number),
+  FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id)
+);
+CREATE UNIQUE INDEX idx_member_cards_order ON member_cards(shop_id, order_id) WHERE status = 'active';
+
+-- The cars registered on a card. A car taken off keeps its row, so changes can be counted.
+CREATE TABLE card_vehicles (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  order_id TEXT NOT NULL,
+  vehicle_id TEXT NOT NULL,
+  added_by_user_id TEXT NOT NULL,
+  added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  removed_at TEXT,
+  removed_by_user_id TEXT,
+  -- changed: it had used the card (counts as a change); mistake: it never had; new_owner: sold on.
+  removed_reason TEXT CHECK (removed_reason IS NULL OR removed_reason IN ('changed', 'mistake', 'new_owner', 'sale_void')),
+  FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id),
+  FOREIGN KEY (shop_id, vehicle_id) REFERENCES vehicles(shop_id, id)
+);
+CREATE UNIQUE INDEX idx_card_vehicles_on ON card_vehicles(shop_id, order_id, vehicle_id) WHERE removed_at IS NULL;
+CREATE INDEX idx_card_vehicles_vehicle ON card_vehicles(shop_id, vehicle_id) WHERE removed_at IS NULL;
+
+-- Credit a smaller car's wash saved. It belongs to whoever holds the card (the order's customer)
+-- and runs out some months after the card's last day, so neither is copied here.
+CREATE TABLE card_credits (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  order_id TEXT NOT NULL,
+  job_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  spent INTEGER NOT NULL DEFAULT 0 CHECK (spent >= 0 AND spent <= amount),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  UNIQUE (shop_id, id),
+  UNIQUE (shop_id, job_id),
+  FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id)
+);
+CREATE INDEX idx_card_credits_order ON card_credits(shop_id, order_id);
+
+-- Which credits a new card's price took, so cancelling its sale gives them back.
+CREATE TABLE card_credit_spends (
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  order_id TEXT NOT NULL, -- the card bought with it
+  credit_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  PRIMARY KEY (shop_id, order_id, credit_id),
+  FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id),
+  FOREIGN KEY (shop_id, credit_id) REFERENCES card_credits(shop_id, id)
+);
+
+-- Money taken on a card after it was sold, each on its own bill: a bigger car, a lost card.
+CREATE TABLE card_fees (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  order_id TEXT NOT NULL,
+  job_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('upgrade', 'replacement')),
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  from_size TEXT, -- upgrade: what the card goes back to if the bill is cancelled
+  from_type_id TEXT,
+  created_by_user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  voided_at TEXT,
+  UNIQUE (shop_id, job_id),
+  FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id)
+);
+CREATE INDEX idx_card_fees_order ON card_fees(shop_id, order_id);
+
+-- Everything done to a card, by whom.
+CREATE TABLE card_events (
+  id TEXT PRIMARY KEY,
+  shop_id TEXT NOT NULL REFERENCES shops(id),
+  card_id TEXT NOT NULL,
+  order_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('sold', 'sale_void', 'car_added', 'car_removed', 'upgraded', 'upgrade_void', 'blocked', 'unblocked', 'replaced', 'transferred', 'extended')),
+  note TEXT,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  FOREIGN KEY (shop_id, card_id) REFERENCES member_cards(shop_id, id)
+);
+CREATE INDEX idx_card_events_card ON card_events(shop_id, card_id, created_at);

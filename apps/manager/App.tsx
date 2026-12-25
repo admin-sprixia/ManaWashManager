@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { CreatePinScreen } from './src/screens/CreatePinScreen';
@@ -9,8 +9,13 @@ import { SyncProvider } from './src/offline/SyncProvider';
 import { DirectoryProvider } from './src/offline/DirectoryProvider';
 import { ShopProvider } from './src/offline/ShopProvider';
 import { ToastHost, AlertHost, SplashIntro, colors } from '@mana/ui';
+import { NightArt } from './src/components/art/NightArt';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { showNavigationBar } from './src/utils/systemBars';
 import { installGlobalErrorHandler } from './src/utils/errorReporter';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const DROP = require('./src/assets/drop.png') as ImageSourcePropType;
 
 installGlobalErrorHandler();
 
@@ -24,7 +29,7 @@ function AppBody() {
   if (checking) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={colors.water} size="large" />
+        <ActivityIndicator color={colors.indigoSoft} size="large" />
       </View>
     );
   }
@@ -42,13 +47,15 @@ function ShopScope({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  // The opening animation plays once per launch. The app mounts underneath once its lines are drawn
-  // (see SplashIntro), and the splash then fades away over it.
+  // The opening animation plays once per launch. The app mounts underneath once its big moves are
+  // over (see SplashIntro), and the splash then fades away over it.
   const [splash, setSplash] = useState(true);
   const [revealed, setRevealed] = useState(false);
   return (
     // initialMetrics lets the first frame render at once, so nothing blank shows before the splash.
     <SafeAreaProvider style={styles.root} initialMetrics={initialWindowMetrics}>
+      {/* The whole app draws behind the status bar: white icons, unless a light screen asks for dark ones. */}
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
       {revealed ? (
         <AuthProvider>
           <ShopScope>
@@ -63,11 +70,18 @@ export default function App() {
             </SyncProvider>
           </ShopScope>
           <ToastHost />
-          <AlertHost />
+          <AlertHost sky={<NightArt lotus={{ x: 0.5, foot: 138, h: 150 }} soft wave={{ color: colors.white, depth: 0.42 }} />} />
         </AuthProvider>
       ) : null}
       {splash ? (
-        <SplashIntro product="WASH" onReveal={() => setRevealed(true)} onDone={() => setSplash(false)} />
+        <SplashIntro
+          mark={DROP}
+          onReveal={() => setRevealed(true)}
+          onDone={() => {
+            setSplash(false);
+            showNavigationBar();
+          }}
+        />
       ) : null}
     </SafeAreaProvider>
   );
@@ -76,10 +90,11 @@ export default function App() {
 const styles = StyleSheet.create({
   // The launch window is the splash's indigo gradient; screens sit on white.
   root: { backgroundColor: colors.white },
+  // Dark like the splash that fades into it.
   loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.white,
+    backgroundColor: colors.nightMid,
   },
 });

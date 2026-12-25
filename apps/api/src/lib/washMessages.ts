@@ -1,5 +1,5 @@
-import { createPlatformDb, createShopDb, jobRepo, settingsRepo, shopPlanRepo } from '@mana/db';
-import { planUseBy, planWashMessage, rateChoiceId, washTemplateMessage, type ChatLang, type PaymentMethod, type WashTemplateKind } from '@mana/domain';
+import { createPlatformDb, createShopDb, customerCredits, jobRepo, settingsRepo, shopPlanRepo } from '@mana/db';
+import { CARD_PAGE_URL, cardLabel, cardWashCreditMessage, cardWelcomeMessage, istDay, planUseBy, planWashMessage, rateChoiceId, washTemplateMessage, type ChatLang, type FollowUpMessage, type PaymentMethod, type WashTemplateKind } from '@mana/domain';
 import type { Env } from '../types';
 import { billStampCard } from './rewards';
 import { billPdf } from './washBill';
@@ -171,7 +171,9 @@ export async function sendPlanWashMessage(env: Env, shopId: string, jobId: strin
     if (!use) return;
     const [order, job] = await Promise.all([db.shopPlanOrder.findUnique({ where: { id: use.orderId } }), jobRepo.findBoardRow(db, jobId)]);
     if (!order || !job) return;
-    const phone = job.customer.phone;
+    // A card's washes are told to whoever holds the card, whichever family car came.
+    const holder = order.cardTier ? await db.customer.findUnique({ where: { id: order.customerId }, select: { name: true, phone: true } }) : null;
+    const phone = holder?.phone ?? job.customer.phone;
     if (!phone || !/^\d{10}$/.test(phone)) return;
     const sentBefore = await d1(env)
       .prepare(`SELECT 1 AS sent FROM whatsapp_messages WHERE job_id = ?1 AND purpose = 'plan_wash' AND direction = 'out' AND status != 'failed' LIMIT 1`)
@@ -189,20 +191,49 @@ export async function sendPlanWashMessage(env: Env, shopId: string, jobId: strin
     const business = shop.businessId ? await pdb.business.findUnique({ where: { id: shop.businessId }, select: { name: true } }) : null;
     const washName = (id: string | null) => catalog.find((c) => c.id === id)?.name ?? 'Wash';
     const model = [job.vehicle.make, job.vehicle.model].filter(Boolean).join(' ');
+    const [card, saved, credits] = order.cardTier
+      ? await Promise.all([
+          db.memberCard.findFirst({ where: { orderId: order.id, status: 'active' }, select: { number: true } }),
+          db.cardCredit.findFirst({ where: { jobId }, select: { amount: true } }),
+          customerCredits(env.DB, shopId, order.customerId, istDay(at)),
+        ])
+      : [null, null, []];
     const input = {
-      customerName: job.customer.name,
+      customerName: holder?.phone ? holder.name : job.customer.name,
       vehicle: model || job.vehicle.vehicleType.name,
       registrationNumber: job.vehicle.registrationNumber,
       wash: washName(use.catalogServiceId ?? (use.kind === 'upgrade' ? order.upgradeServiceId : order.catalogServiceId)),
-      plan: order.title,
+      plan: order.cardTier ? `${order.title} card${card ? ` (${cardLabel(card.number)})` : ''}` : order.title,
       left: pack.map((w) => ({ wash: washName(w.catalogServiceId), count: w.washesTotal - w.washesUsed })),
-      useBy: dayLabel(planUseBy(order.endsOn)),
+      // The quiet week after a card's last day isn't told: the date printed for them is its end.
+      useBy: dayLabel(order.cardTier ? order.endsOn : planUseBy(order.endsOn)),
       place: [business?.name ?? shop.name, shop.city].filter(Boolean).join(', '),
       branchId: shopId,
     };
-    const languages = (await languageOf(env, phone)) === 'te' ? (['te', 'en'] as const) : (['en'] as const);
+    // Credit saved: said with it; until Meta approves those words, the usual message.
+    const creditFirst = saved?.amount
+      ? [(lang: ChatLang) => cardWashCreditMessage({ ...input, plan: card ? cardLabel(card.number) : order.title, credit: saved.amount, creditTotal: credits.reduce((n, c) => n + c.left, 0) }, lang)]
+      : [];
+    await sendInOrder(env, phone, [...creditFirst, (lang: ChatLang) => planWashMessage(input, lang)], { purpose: 'plan_wash', shopId, jobId });
+  } catch (err) {
+    console.error(`WhatsApp plan wash message for job ${jobId} failed`, err);
+  }
+}
+
+/**
+ * Sends the first of these templates that goes through, each in the customer's language and then in
+ * English. A template Meta hasn't approved yet isn't logged while there's another one to try.
+ */
+async function sendInOrder(
+  env: Env,
+  phone: string,
+  messages: readonly ((lang: ChatLang) => FollowUpMessage)[],
+  log: { purpose: string; shopId: string; jobId?: string },
+): Promise<boolean> {
+  const languages = (await languageOf(env, phone)) === 'te' ? (['te', 'en'] as const) : (['en'] as const);
+  for (const [i, message] of messages.entries()) {
     for (const lang of languages) {
-      const m = planWashMessage(input, lang);
+      const m = message(lang);
       const sent = await graphSend(env, {
         recipient_type: 'individual',
         to: waId(phone),
@@ -212,16 +243,65 @@ export async function sendPlanWashMessage(env: Env, shopId: string, jobId: strin
           language: { code: m.language },
           components: [
             { type: 'body', parameters: m.params.map((text) => ({ type: 'text', text })) },
-            ...m.buttonPayloads.map((payload, i) => ({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload }] })),
+            ...m.buttonPayloads.map((payload, index) => ({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload }] })),
           ],
         },
       });
-      await logOutgoing(env, { phone, kind: 'template', body: m.preview, purpose: 'plan_wash', sent, shopId, jobId });
-      if (sent.ok) return;
+      if (sent.ok || i === messages.length - 1) await logOutgoing(env, { phone, kind: 'template', body: m.preview, sent, ...log });
+      if (sent.ok) return true;
     }
-  } catch (err) {
-    console.error(`WhatsApp plan wash message for job ${jobId} failed`, err);
   }
+  return false;
+}
+
+/** A membership card just sold: its number, washes, cars, last day and balance page. Once per card. */
+export async function sendCardWelcome(env: Env, shopId: string, orderId: string, at: Date): Promise<void> {
+  try {
+    if (!whatsappConfigured(env) || Date.now() - at.getTime() > BILL_STALE_MS) return;
+    const db = createShopDb(env.DB, shopId);
+    const purpose = `card_welcome:${orderId}`;
+    const [order, card, cars, before] = await Promise.all([
+      db.shopPlanOrder.findUnique({ where: { id: orderId } }),
+      db.memberCard.findFirst({ where: { orderId, status: 'active' }, select: { number: true, code: true } }),
+      db.cardVehicle.findMany({ where: { orderId, removedAt: null }, select: { vehicleId: true } }),
+      d1(env).prepare(`SELECT 1 AS sent FROM whatsapp_messages WHERE purpose = ?1 AND status != 'failed' LIMIT 1`).bind(purpose).first<{ sent: number }>(),
+    ]);
+    if (!order || !card || before) return;
+    const pdb = createPlatformDb(env.DB);
+    const [customer, vehicles, pack, shop] = await Promise.all([
+      db.customer.findUnique({ where: { id: order.customerId }, select: { name: true, phone: true } }),
+      db.vehicle.findMany({ where: { id: { in: cars.map((c) => c.vehicleId) } }, select: { registrationNumber: true } }),
+      shopPlanRepo.pack(env.DB, shopId, order),
+      pdb.shop.findUnique({ where: { id: shopId }, select: { name: true, city: true, businessId: true } }),
+    ]);
+    if (!customer?.phone || !/^\d{10}$/.test(customer.phone) || !shop) return;
+    const [catalog, business] = await Promise.all([
+      pdb.catalogService.findMany({ where: { id: { in: pack.map((w) => w.catalogServiceId) } }, select: { id: true, name: true } }),
+      shop.businessId ? pdb.business.findUnique({ where: { id: shop.businessId }, select: { name: true } }) : null,
+    ]);
+    const input = {
+      customerName: customer.name,
+      card: order.title,
+      number: cardLabel(card.number),
+      washes: pack.map((w) => ({ wash: catalog.find((c) => c.id === w.catalogServiceId)?.name ?? 'Wash', count: w.washesTotal })),
+      cars: vehicles.map((v) => v.registrationNumber),
+      useBy: dayLabel(order.endsOn),
+      link: `${CARD_PAGE_URL}${card.code}`,
+      place: [business?.name ?? shop.name, shop.city].filter(Boolean).join(', '),
+      branchId: shopId,
+    };
+    await sendInOrder(env, customer.phone, [(lang) => cardWelcomeMessage(input, lang)], { purpose, shopId });
+  } catch (err) {
+    console.error(`WhatsApp card message for order ${orderId} failed`, err);
+  }
+}
+
+/** Runs `sendCardWelcome` after the response, like `queueWashMessage`. */
+export function queueCardWelcome(ctx: { waitUntil(p: Promise<unknown>): void } | undefined, env: Env, shopId: string, orderId: string, at: Date): Promise<void> {
+  const work = sendCardWelcome(env, shopId, orderId, at);
+  if (env.DEV_MODE === 'true' || !ctx) return work;
+  ctx.waitUntil(work);
+  return Promise.resolve();
 }
 
 /** Runs `sendPlanWashMessage` after the response, like `queueWashMessage`. */

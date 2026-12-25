@@ -1,9 +1,18 @@
-import { paymentLabel } from '@mana/domain';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
-import { Image } from 'react-native';
+import { BRAND_SRI, paymentLabel } from '@mana/domain';
+import { BRAND_NAME_LETTERS, LOTUS_PETALS, STARS, lotusPetal } from '@mana/ui';
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { DROP_PNG_BASE64 } from '../assets/dropPng';
 import { APP_VERSION } from '../config/app';
 import { SHOP } from '../config/shop';
 import { formatRupees } from './format';
+import {
+  bestBar,
+  hourName,
+  trendBars,
+  trendUnit,
+  type TrendPoint,
+  type TrendUnit,
+} from './reportTrend';
 
 export interface ReportExportJob {
   id: string;
@@ -119,34 +128,57 @@ export interface ReportShopMeta {
   code?: string | null;
   generatedBy?: { name: string; phone?: string | null; role?: string | null } | null;
   rewards?: ReportRewardsExtra | null;
+  cards?: ReportCardsExtra | null;
+}
+
+/** Membership cards: sold in the period, and what's still to come out of the ones running. */
+export interface ReportCardsExtra {
+  sold: { name: string; count: number; paid: number }[];
+  running: number;
+  washesOwed: { name: string; left: number }[];
+  moneyForWashesOwed: number;
+  creditOwed: number;
 }
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
-const MARGIN = 48;
+const MARGIN = 36;
 const CONTENT_W = PAGE_W - MARGIN * 2;
-const FOOTER_H = 36;
-const TOP_CONTINUED = 44;
+/** Nothing but the footer goes below this. */
+const BOTTOM = 52;
 
-const INK = rgb(0.07, 0.09, 0.2);
-const MUTED = rgb(0.42, 0.46, 0.55);
-const FAINT = rgb(0.62, 0.66, 0.74);
-const LINE = rgb(0.9, 0.92, 0.95);
-const SURFACE = rgb(0.97, 0.975, 0.985);
+const INK = rgb(0.05, 0.08, 0.26);
+const BODY = rgb(0.27, 0.31, 0.47);
+const MUTED = rgb(0.44, 0.48, 0.62);
+const FAINT = rgb(0.64, 0.68, 0.78);
+const LINE = rgb(0.89, 0.91, 0.97);
+const TINT = rgb(0.955, 0.963, 1);
+const PALE = rgb(0.91, 0.93, 1);
+const GREY = rgb(0.79, 0.81, 0.9);
 const WHITE = rgb(1, 1, 1);
-const NIGHT = rgb(0.06, 0.09, 0.28);
-const INDIGO = rgb(0.27, 0.35, 0.8);
-const INDIGO_DEEP = rgb(0.11, 0.16, 0.47);
-const TEAL = rgb(0.05, 0.55, 0.5);
-const TEAL_DEEP = rgb(0.04, 0.4, 0.37);
-const WATER = rgb(0.05, 0.62, 0.88);
-const AMBER = rgb(0.78, 0.45, 0.05);
-const DANGER = rgb(0.72, 0.14, 0.18);
-const SKY = rgb(0.35, 0.75, 0.92);
+const INDIGO = rgb(0.204, 0.275, 0.706);
+const INDIGO_SOFT = rgb(0.61, 0.68, 0.96);
+const GREEN = rgb(0.04, 0.45, 0.33);
+const AMBER = rgb(0.68, 0.39, 0.02);
+const DANGER = rgb(0.75, 0.14, 0.18);
+/** On the night cover: quiet text, the logo's gold, and the sky from top to bottom. */
+const SOFT = rgb(0.71, 0.76, 1);
+const GOLD = rgb(0.973, 0.886, 0.69);
+const NIGHT_TOP = [0.106, 0.157, 0.471] as const;
+const NIGHT_MID = [0.047, 0.078, 0.259] as const;
+const NIGHT_DEEP = [0.024, 0.039, 0.133] as const;
+
+/** drop@2x.png's width ÷ height. */
+const DROP_RATIO = 184 / 240;
+
+/** The rupee sign as strokes, for a 100-unit font size, sitting on the baseline; and its width in ems. */
+const RUPEE = 'M7 -67H52M7 -49H52M7 -67H20C45 -67 45 -31 20 -31H8L40 0';
+const RUPEE_W = 0.58;
 
 const PDF_REPLACEMENTS: Record<string, string> = {
   '→': '->',
-  '₹': 'Rs ',
+  '₹': '₹',
+  '−': '-',
   '—': '-',
   '–': '-',
   '…': '...',
@@ -212,24 +244,6 @@ function deltaPct(cur: number, prev: number): string {
   return pct > 0 ? `+${pct}%` : `${pct}%`;
 }
 
-function hourLabel(h: number): string {
-  const fmt = (n: number) => `${String(n).padStart(2, '0')}:00`;
-  return `${fmt(h)}-${fmt((h + 1) % 24)}`;
-}
-
-async function loadLogoBytes(): Promise<Uint8Array | null> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires, @typescript-eslint/no-unsafe-argument
-    const asset = Image.resolveAssetSource(require('../assets/mana-mark-dark.png'));
-    if (!asset?.uri) return null;
-    const res = await fetch(asset.uri);
-    if (!res.ok) return null;
-    return new Uint8Array(await res.arrayBuffer());
-  } catch {
-    return null;
-  }
-}
-
 /** "2026-10-18" for an instant, in India time. */
 function istDay(iso: string): string {
   return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -249,7 +263,10 @@ function buildInsights(jobs: ReportExportJob[], from: string, to: string) {
   const vehicleCount = new Map<string, number>();
   const dayCount = new Map<string, { key: string; label: string; n: number; revenue: number }>();
   const hourCount = new Map<number, { n: number; revenue: number }>();
-  const customerCount = new Map<string, { name: string; phone: string | null; n: number; revenue: number }>();
+  const customerCount = new Map<
+    string,
+    { name: string; phone: string | null; n: number; revenue: number }
+  >();
   const collectorCount = new Map<string, { n: number; revenue: number }>();
 
   for (const j of live) {
@@ -305,15 +322,10 @@ function buildInsights(jobs: ReportExportJob[], from: string, to: string) {
 
   return {
     liveCount: live.length,
-    topServices: topN(
-      new Map([...serviceCount].map(([k, n]) => [k, { n }])),
-      5,
-    ),
-    topVehicles: topN(
-      new Map([...vehicleCount].map(([k, n]) => [k, { n }])),
-      4,
-    ),
-    busiestDay: [...dayCount.values()].sort((a, b) => b.n - a.n || b.revenue - a.revenue)[0] ?? null,
+    topServices: topN(new Map([...serviceCount].map(([k, n]) => [k, { n }])), 5),
+    topVehicles: topN(new Map([...vehicleCount].map(([k, n]) => [k, { n }])), 4),
+    busiestDay:
+      [...dayCount.values()].sort((a, b) => b.n - a.n || b.revenue - a.revenue)[0] ?? null,
     topCollectors: [...collectorCount.entries()]
       .map(([name, v]) => ({ name, ...v }))
       .sort((a, b) => b.revenue - a.revenue)
@@ -335,21 +347,58 @@ function plate(reg: string): string {
 }
 
 function shortDay(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  return new Date(iso).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  });
 }
 
 function shortTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  return new Date(iso).toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  });
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 type Color = ReturnType<typeof rgb>;
 
+/** The chart's points from the report's own bills: all money paid in the period, as Earned counts it. */
+function jobTrend(
+  jobs: ReportExportJob[],
+  unit: TrendUnit,
+  from: string,
+  to: string,
+): TrendPoint[] {
+  const points = new Map<string, TrendPoint>();
+  for (const j of jobs) {
+    if (j.status !== 'paid' || !j.completedAt) continue;
+    const ist = new Date(new Date(j.completedAt).getTime() + 330 * 60_000).toISOString();
+    const day = ist.slice(0, 10);
+    if (day < from || day > to) continue;
+    const key = unit === 'hour' ? ist.slice(11, 13) : unit === 'day' ? day : ist.slice(0, 7);
+    const p = points.get(key) ?? { key, revenue: 0, washes: 0 };
+    p.revenue += j.total;
+    if (!j.planSale) p.washes += 1;
+    points.set(key, p);
+  }
+  return [...points.values()];
+}
+
+/** A round step (1, 2 or 5 × 10ⁿ rupees) that puts about four lines behind the chart. */
+function niceStep(maxPaise: number): number {
+  const raw = Math.max(100, maxPaise / 4);
+  const ten = 10 ** Math.floor(Math.log10(raw));
+  return ([1, 2, 5, 10].find((m) => m * ten >= raw) ?? 10) * ten;
+}
+
 /**
- * Branded A4 business report. Every block takes its own height from the top down (its stripe
- * and text inside it), so nothing can be drawn over anything else; small sections move to the
- * next page whole instead of splitting.
+ * The owner's A4 report. A night cover like the app's, then white pages that are cheap to print. Every
+ * block takes its own height from the top down, so nothing is drawn over anything else; a card that
+ * doesn't fit moves to the next page whole, and only the long tables run on.
  */
 export async function buildReportPdf(
   data: ReportExportPayload,
@@ -358,6 +407,7 @@ export async function buildReportPdf(
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const drop = await doc.embedPng(DROP_PNG_BASE64);
 
   const apiShop = data.shop;
   const shopName = (shopMeta?.name ?? apiShop?.name ?? SHOP.name)?.trim() || 'Mana Wash';
@@ -365,6 +415,7 @@ export async function buildReportPdf(
   const shopCode = (shopMeta?.code ?? apiShop?.code)?.trim() || null;
   const generatedBy = shopMeta?.generatedBy ?? null;
   const rewards = data.rewards ?? shopMeta?.rewards ?? null;
+  const cards = shopMeta?.cards ?? null;
   const insights = buildInsights(data.jobs, data.from, data.to);
   const gst = data.gst ?? null;
   const previous = data.previous ?? null;
@@ -373,154 +424,628 @@ export async function buildReportPdf(
   const stock = data.stock ?? [];
   const { stats } = data;
   const planSales = stats.shopPlanRevenue ?? 0;
+  const planIncome = stats.planIncome ?? 0;
+  const washes = stats.carsWashed + (stats.communityWashes ?? 0);
   // Whole rupees: an average in paise reads like noise.
-  const avg = stats.carsWashed > 0 ? Math.round((stats.revenue - planSales) / stats.carsWashed / 100) * 100 : 0;
+  const avg =
+    stats.carsWashed > 0
+      ? Math.round((stats.revenue - planSales) / stats.carsWashed / 100) * 100
+      : 0;
+  const dates =
+    data.from === data.to
+      ? prettyDay(data.from)
+      : `${prettyDay(data.from)} to ${prettyDay(data.to)}`;
 
-  let logo: PDFImage | null = null;
-  const logoBytes = await loadLogoBytes();
-  if (logoBytes) {
-    try {
-      logo = await doc.embedPng(logoBytes);
-    } catch {
-      logo = null;
-    }
-  }
-
-  const BOTTOM = FOOTER_H + 24;
   const pages: PDFPage[] = [];
   let page = doc.addPage([PAGE_W, PAGE_H]);
   pages.push(page);
   /** The top of the next block. */
-  let y = PAGE_H - MARGIN;
+  let y = PAGE_H;
 
-  const width = (t: string, size: number, font: PDFFont = regular) => font.widthOfTextAtSize(pdfSafe(t), size);
+  // ── Text ───────────────────────────────────────────────────────────────────
+  // The built-in fonts have no rupee sign, so it is drawn (see RUPEE) and measured here.
+  const measure = (s: string, size: number, font: PDFFont) =>
+    s
+      .split('₹')
+      .reduce(
+        (w, part, i) =>
+          w + (i > 0 ? RUPEE_W * size : 0) + (part ? font.widthOfTextAtSize(part, size) : 0),
+        0,
+      );
+  const width = (t: string, size: number, font: PDFFont = regular) =>
+    measure(pdfSafe(t), size, font);
 
   /** Shortens to fit `maxWidth`, ending in "...". */
   const fit = (t: string, size: number, font: PDFFont, maxWidth: number) => {
     let s = pdfSafe(t);
-    if (font.widthOfTextAtSize(s, size) <= maxWidth) return s;
-    while (s.length > 1 && font.widthOfTextAtSize(`${s}...`, size) > maxWidth) s = s.slice(0, -1);
+    if (measure(s, size, font) <= maxWidth) return s;
+    while (s.length > 1 && measure(`${s}...`, size, font) > maxWidth) s = s.slice(0, -1);
     return `${s.trimEnd()}...`;
   };
 
   /** Breaks text into lines that fit `maxWidth`. */
   const wrap = (t: string, size: number, font: PDFFont, maxWidth: number): string[] => {
-    const words = pdfSafe(t).split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let line = '';
-    for (const w of words) {
+    for (const w of pdfSafe(t).split(/\s+/).filter(Boolean)) {
       const next = line ? `${line} ${w}` : w;
-      if (font.widthOfTextAtSize(next, size) <= maxWidth) line = next;
+      if (measure(next, size, font) <= maxWidth) line = next;
       else {
         if (line) lines.push(line);
-        line = font.widthOfTextAtSize(w, size) <= maxWidth ? w : fit(w, size, font, maxWidth);
+        line = measure(w, size, font) <= maxWidth ? w : fit(w, size, font, maxWidth);
       }
     }
     if (line) lines.push(line);
     return lines;
   };
 
-  /** Text with its baseline at `baseline`. */
-  const text = (
-    t: string,
-    x: number,
-    baseline: number,
-    o: { size?: number; font?: PDFFont; color?: Color; maxWidth?: number; align?: 'left' | 'right' } = {},
-  ) => {
+  interface TextOptions {
+    size?: number;
+    font?: PDFFont;
+    color?: Color;
+    maxWidth?: number;
+    align?: 'left' | 'right' | 'center';
+  }
+  /** Text with its baseline at `baseline`; `x` is its left edge, right edge or middle. */
+  const text = (t: string, x: number, baseline: number, o: TextOptions = {}) => {
     const size = o.size ?? 9.5;
     const font = o.font ?? regular;
+    const color = o.color ?? INK;
     const s = o.maxWidth ? fit(t, size, font, o.maxWidth) : pdfSafe(t);
-    const w = font.widthOfTextAtSize(s, size);
-    page.drawText(s, { x: o.align === 'right' ? x - w : x, y: baseline, size, font, color: o.color ?? INK });
+    const w = measure(s, size, font);
+    let at = o.align === 'right' ? x - w : o.align === 'center' ? x - w / 2 : x;
+    s.split('₹').forEach((part, i) => {
+      if (i > 0) {
+        page.drawSvgPath(RUPEE, {
+          x: at,
+          y: baseline,
+          scale: size / 100,
+          borderColor: color,
+          borderWidth: font === bold ? 12 : 8,
+        });
+        at += RUPEE_W * size;
+      }
+      if (part) {
+        page.drawText(part, { x: at, y: baseline, size, font, color });
+        at += font.widthOfTextAtSize(part, size);
+      }
+    });
   };
 
+  // ── Shapes ─────────────────────────────────────────────────────────────────
+  /** A rounded box from its top left corner. */
+  const box = (
+    x: number,
+    top: number,
+    w: number,
+    h: number,
+    r: number,
+    o: { color?: Color; border?: Color; opacity?: number },
+  ) => {
+    const k = Math.min(r, w / 2, h / 2);
+    page.drawSvgPath(
+      `M${k} 0H${w - k}Q${w} 0 ${w} ${k}V${h - k}Q${w} ${h} ${w - k} ${h}H${k}Q0 ${h} 0 ${h - k}V${k}Q0 0 ${k} 0Z`,
+      {
+        x,
+        y: top,
+        color: o.color,
+        opacity: o.opacity,
+        borderColor: o.border,
+        borderWidth: o.border ? 0.8 : 0,
+      },
+    );
+  };
+  const line = (x1: number, x2: number, at: number) =>
+    page.drawLine({ start: { x: x1, y: at }, end: { x: x2, y: at }, thickness: 0.6, color: LINE });
+  const image = (x: number, top: number, h: number, opacity = 1) =>
+    page.drawImage(drop, { x, y: top - h, width: h * DROP_RATIO, height: h, opacity });
+
+  // ── Pages ──────────────────────────────────────────────────────────────────
   const newPage = () => {
     page = doc.addPage([PAGE_W, PAGE_H]);
     pages.push(page);
-    page.drawRectangle({ x: 0, y: PAGE_H - TOP_CONTINUED, width: PAGE_W, height: TOP_CONTINUED, color: NIGHT });
-    // Starts inside the band and runs off the top edge, so none of it reaches the page below.
-    if (logo) page.drawImage(logo, { x: PAGE_W - 230, y: PAGE_H - TOP_CONTINUED + 2, width: 90, height: 90, opacity: 0.09 });
-    text(shopName, MARGIN, PAGE_H - 27, { size: 9.5, font: bold, color: WHITE, maxWidth: CONTENT_W * 0.6 });
-    text(`${data.label}  ·  continued`, PAGE_W - MARGIN, PAGE_H - 27, { size: 8, color: rgb(0.72, 0.78, 0.92), align: 'right' });
-    y = PAGE_H - TOP_CONTINUED - 26;
+    image(MARGIN, PAGE_H - 22, 24);
+    text(shopName, MARGIN + 28, PAGE_H - 38, {
+      size: 10.5,
+      font: bold,
+      maxWidth: CONTENT_W * 0.55,
+    });
+    text(dates, PAGE_W - MARGIN, PAGE_H - 38, { size: 9, color: MUTED, align: 'right' });
+    line(MARGIN, PAGE_W - MARGIN, PAGE_H - 54);
+    y = PAGE_H - 72;
   };
-
   /** Starts a new page unless `need` points fit above the footer. */
   const ensure = (need: number) => {
     if (y - need < BOTTOM) newPage();
   };
 
-  const space = (n: number) => {
-    y -= n;
+  // ── Cards ──────────────────────────────────────────────────────────────────
+  interface Card {
+    title: string;
+    /** Height of what's under the title. */
+    h: number;
+    draw: (x: number, top: number, w: number) => void;
+  }
+  const GAP = 12;
+  const PAD = 14;
+  const HEAD = 36;
+  const HALF = (CONTENT_W - GAP) / 2;
+  const cardH = (c: Card) => HEAD + c.h + PAD;
+
+  const drawCard = (c: Card, x: number, w: number, h: number) => {
+    box(x, y, w, h, 11, { color: WHITE, border: LINE });
+    text(c.title, x + PAD, y - 22, { size: 11.5, font: bold, maxWidth: w - PAD * 2 });
+    c.draw(x + PAD, y - HEAD, w - PAD * 2);
   };
-
-  const ROW_H = 20;
-  const SECTION_H = 30;
-
-  /** A section title; `keep` is the height that must follow on the same page (its first rows). */
-  const section = (title: string, keep = ROW_H * 2) => {
-    ensure(SECTION_H + keep);
-    space(8);
-    text(title.toUpperCase(), MARGIN, y - 9, { size: 8.5, font: bold, color: INDIGO_DEEP });
-    page.drawRectangle({ x: MARGIN, y: y - 15, width: 26, height: 2, color: INDIGO });
-    space(SECTION_H - 8);
+  const wide = (c: Card | null) => {
+    if (!c) return;
+    ensure(cardH(c));
+    drawCard(c, MARGIN, CONTENT_W, cardH(c));
+    y -= cardH(c) + GAP;
   };
-
-  /** A small grey heading inside a section, kept with the row after it. */
-  const subhead = (t: string, color: Color = MUTED) => {
-    ensure(22 + ROW_H);
-    space(8);
-    text(t, MARGIN, y - 10, { size: 8, font: bold, color });
-    space(16);
-  };
-
-  /** A note line (wraps). */
-  const note = (t: string, o: { size?: number; color?: Color; font?: PDFFont } = {}) => {
-    const size = o.size ?? 8;
-    const lines = wrap(t, size, o.font ?? regular, CONTENT_W);
-    const lh = size + 4;
-    ensure(lines.length * lh + 4);
-    for (const l of lines) {
-      text(l, MARGIN, y - size - 1, { size, color: o.color ?? FAINT, font: o.font });
-      space(lh);
+  /** Cards two by two; an odd one out takes the full width. */
+  const pairs = (cards: (Card | null)[]) => {
+    const list = cards.filter((c): c is Card => c != null);
+    for (let i = 0; i < list.length; i += 2) {
+      const a = list[i]!;
+      const b = list[i + 1];
+      if (!b) {
+        wide(a);
+        continue;
+      }
+      const h = Math.max(cardH(a), cardH(b));
+      ensure(h);
+      drawCard(a, MARGIN, HALF, h);
+      drawCard(b, MARGIN + HALF + GAP, HALF, h);
+      y -= h + GAP;
     }
-    space(4);
   };
 
-  const stripe = (i: number, h: number, x = MARGIN, w = CONTENT_W) => {
-    if (i % 2 === 0) page.drawRectangle({ x, y: y - h, width: w, height: h, color: SURFACE });
+  interface Row {
+    label: string;
+    value: string;
+    /** Under the label, in grey. */
+    note?: string;
+    color?: Color;
+    strong?: boolean;
+  }
+  const ROW = 21;
+  const rowH = (r: Row) => (r.note ? 31 : ROW);
+  /** Names on the left, figures on the right, a hairline between. */
+  const rowsCard = (title: string, rows: Row[]): Card | null =>
+    rows.length
+      ? {
+          title,
+          h: rows.reduce((h, r) => h + rowH(r), 0),
+          draw: (x, top, w) => {
+            let at = top;
+            rows.forEach((r, i) => {
+              if (i > 0) line(x, x + w, at);
+              const size = r.strong ? 12 : 9.5;
+              const vw = Math.min(width(r.value, size, bold), w * 0.62);
+              text(r.label, x, at - 14, {
+                size: 9.5,
+                font: r.strong ? bold : regular,
+                color: r.strong ? INK : BODY,
+                maxWidth: w - vw - 10,
+              });
+              text(r.value, x + w, at - 14, {
+                size,
+                font: bold,
+                color: r.color ?? INK,
+                align: 'right',
+                maxWidth: w * 0.62,
+              });
+              if (r.note) text(r.note, x, at - 25, { size: 8, color: MUTED, maxWidth: w });
+              at -= rowH(r);
+            });
+          },
+        }
+      : null;
+
+  interface Bar {
+    label: string;
+    value: string;
+    n: number;
+  }
+  const BAR = 24;
+  /** Names with a bar each, the longest first. */
+  const barsCard = (title: string, rows: Bar[]): Card | null => {
+    const top1 = Math.max(1, ...rows.map((r) => r.n));
+    return rows.length
+      ? {
+          title,
+          h: rows.length * BAR,
+          draw: (x, top, w) =>
+            rows.forEach((r, i) => {
+              const at = top - i * BAR;
+              const vw = width(r.value, 9, bold);
+              text(r.label, x, at - 11, { size: 9.5, color: BODY, maxWidth: w - vw - 10 });
+              text(r.value, x + w, at - 11, { size: 9, font: bold, align: 'right' });
+              box(x, at - 16, w, 5, 2.5, { color: PALE });
+              if (r.n > 0)
+                box(x, at - 16, Math.max(5, (r.n / top1) * w), 5, 2.5, {
+                  color: i === 0 ? INDIGO : INDIGO_SOFT,
+                });
+            }),
+        }
+      : null;
   };
 
-  /** Label on the left, value on the right, in its own 20pt band. */
-  const row = (label: string, value: string, i: number, o: { valueColor?: Color; labelColor?: Color } = {}) => {
-    ensure(ROW_H);
-    stripe(i, ROW_H);
-    const valueW = Math.min(width(value, 9.5, bold), CONTENT_W * 0.55);
-    text(label, MARGIN + 8, y - 13.5, { size: 9, color: o.labelColor ?? MUTED, maxWidth: CONTENT_W - valueW - 32 });
-    text(value, PAGE_W - MARGIN - 8, y - 13.5, { size: 9.5, font: bold, color: o.valueColor ?? INK, align: 'right', maxWidth: CONTENT_W * 0.55 });
-    space(ROW_H);
+  // ── Cover ──────────────────────────────────────────────────────────────────
+  const COVER = 318;
+  const STRIPS = 106;
+  const shade = (f: number) => {
+    const [a, b, t] = f < 0.5 ? [NIGHT_TOP, NIGHT_MID, f * 2] : [NIGHT_MID, NIGHT_DEEP, f * 2 - 1];
+    return rgb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
   };
-
-  /** Two label/value columns side by side. */
-  const twoCol = (left: [string, string][], right: [string, string][]) => {
-    const n = Math.max(left.length, right.length);
-    const gutter = 20;
-    const colW = (CONTENT_W - gutter) / 2;
-    ensure(Math.min(n, 3) * ROW_H);
-    for (let i = 0; i < n; i++) {
-      ensure(ROW_H);
-      ([left[i], right[i]] as const).forEach((cell, c) => {
-        if (!cell) return;
-        const x = MARGIN + c * (colW + gutter);
-        stripe(i, ROW_H, x, colW);
-        const vw = Math.min(width(cell[1], 9.5, bold), colW * 0.6);
-        text(cell[0], x + 8, y - 13.5, { size: 9, color: MUTED, maxWidth: colW - vw - 24 });
-        text(cell[1], x + colW - 8, y - 13.5, { size: 9.5, font: bold, align: 'right', maxWidth: colW * 0.6 });
+  for (let i = 0; i < STRIPS; i++) {
+    // Each strip runs a little under the next, so no white line shows between them.
+    const h = COVER / STRIPS;
+    page.drawRectangle({
+      x: 0,
+      y: PAGE_H - (i + 1) * h - 1,
+      width: PAGE_W,
+      height: h + 1,
+      color: shade(i / (STRIPS - 1)),
+    });
+  }
+  for (const [sx, sy, size] of STARS) {
+    if (sy < 0.72)
+      page.drawCircle({
+        x: sx * PAGE_W,
+        y: PAGE_H - sy * COVER,
+        size: size / 2.4,
+        color: WHITE,
+        opacity: 0.55,
       });
-      space(ROW_H);
-    }
-  };
+  }
+  const foot = { x: PAGE_W - 132, y: PAGE_H - 252 };
+  for (const [angle, l, w] of LOTUS_PETALS) {
+    page.drawSvgPath(lotusPetal(206 * l, 206 * w), {
+      ...foot,
+      rotate: degrees(-angle),
+      color: rgb(0.69, 0.75, 1),
+      opacity: 0.08,
+      borderColor: rgb(0.78, 0.82, 1),
+      borderOpacity: 0.32,
+      borderWidth: 0.9,
+    });
+  }
+  image(foot.x - 47, PAGE_H - 96, 122);
+  // The way home: a wave onto the white page, like the app's.
+  const waveAt = (d: number, o: { color: Color; opacity?: number }) =>
+    page.drawSvgPath(
+      `M0 ${-20 * d}C${PAGE_W * 0.2} ${-58 * d} ${PAGE_W * 0.42} ${-46 * d} ${PAGE_W * 0.6} ${-20 * d}S${PAGE_W * 0.88} 0 ${PAGE_W} ${-34 * d}V3H0Z`,
+      { x: 0, y: PAGE_H - COVER, ...o },
+    );
+  waveAt(1.35, { color: INDIGO_SOFT, opacity: 0.25 });
+  waveAt(0.85, { color: WHITE });
 
+  // The logo's lettering, 150 wide.
+  const nameScale = 150 / 929.2;
+  page.drawSvgPath(BRAND_SRI.d, {
+    x: MARGIN + 38.35 * nameScale - 4,
+    y: PAGE_H - 34 - 121.62 * nameScale,
+    scale: nameScale * 0.76,
+    color: GOLD,
+  });
+  page.drawSvgPath(BRAND_NAME_LETTERS, {
+    x: MARGIN + 120.85 * nameScale - 4,
+    y: PAGE_H - 34 - 129.61 * nameScale,
+    scale: nameScale,
+    color: WHITE,
+  });
+
+  const LEFT_W = PAGE_W - MARGIN * 2 - 200;
+  const place = [shopName, shopCity && shopCity !== shopName ? shopCity : null, shopCode]
+    .filter(Boolean)
+    .join('  ·  ');
+  text(place, MARGIN, PAGE_H - 92, { size: 13, font: bold, color: WHITE, maxWidth: LEFT_W });
+  text(
+    dates === data.label
+      ? dates
+      : `${data.label.includes('→') ? 'Report' : data.label}  ·  ${dates}`,
+    MARGIN,
+    PAGE_H - 109,
+    { size: 10, color: SOFT, maxWidth: LEFT_W },
+  );
+  text('Earned', MARGIN, PAGE_H - 150, { size: 11, color: SOFT });
+  let bigSize = 46;
+  while (bigSize > 24 && width(money(stats.revenue), bigSize, bold) > LEFT_W) bigSize -= 1;
+  text(money(stats.revenue), MARGIN, PAGE_H - 192, { size: bigSize, font: bold, color: WHITE });
+  if (previous && previous.revenue > 0) {
+    const madeOn = new Date(new Date(data.generatedAt).getTime() + 330 * 60_000)
+      .toISOString()
+      .slice(0, 10);
+    // Today isn't over, so it only names the day before's total.
+    const against =
+      data.from === data.to && data.to === madeOn
+        ? `Yesterday: ${money(previous.revenue)}`
+        : `${deltaPct(stats.revenue, previous.revenue)} against ${money(previous.revenue)} before`;
+    text(against, MARGIN, PAGE_H - 213, { size: 10, color: WHITE, maxWidth: LEFT_W });
+  }
+  const by = generatedBy?.name
+    ? ` by ${[generatedBy.name.trim(), roleLabel(generatedBy.role)].filter(Boolean).join(', ')}`
+    : '';
+  text(`Made ${formatWhen(data.generatedAt)}${by}`, MARGIN, PAGE_H - 240, {
+    size: 8.5,
+    color: SOFT,
+    maxWidth: LEFT_W,
+  });
+  y = PAGE_H - COVER - 8;
+
+  // Four figures.
+  const tiles: [string, string, string, Color][] = [
+    [
+      'Expenses',
+      money(stats.expenses),
+      stats.expenses > 0
+        ? plural(
+            expensesByCategory.reduce((n, e) => n + e.count, 0),
+            'bill',
+          )
+        : 'None',
+      INK,
+    ],
+    [
+      stats.net < 0 ? 'Loss' : 'Profit',
+      money(Math.abs(stats.net)),
+      planIncome ? 'With community plans' : 'Earned less expenses',
+      stats.net < 0 ? DANGER : GREEN,
+    ],
+    ['Washes', String(washes), stats.carsWashed > 0 ? `${money(avg)} each` : ' ', INK],
+    [
+      'Customers',
+      String(stats.newCustomers + stats.repeatCustomers),
+      `${stats.newCustomers} new, ${stats.repeatCustomers} came back`,
+      INK,
+    ],
+  ];
+  const TILE_W = (CONTENT_W - GAP * 3) / 4;
+  tiles.forEach(([label, value, hint, color], i) => {
+    const x = MARGIN + i * (TILE_W + GAP);
+    box(x, y, TILE_W, 70, 11, { color: TINT });
+    text(label, x + 12, y - 18, { size: 9, color: BODY });
+    let size = 18;
+    while (size > 9 && width(value, size, bold) > TILE_W - 24) size -= 0.5;
+    text(value, x + 12, y - 41, { size, font: bold, color });
+    text(hint, x + 12, y - 57, { size: 7.5, color: MUTED, maxWidth: TILE_W - 20 });
+  });
+  y -= 70 + GAP;
+
+  // ── The chart ──────────────────────────────────────────────────────────────
+  const unit = trendUnit(data.from, data.to);
+  const bars = trendBars(unit, jobTrend(data.jobs, unit, data.from, data.to), data.from, data.to);
+  const best = bestBar(bars);
+  if (best) {
+    const CHART = 128;
+    wide({
+      title: unit === 'hour' ? 'Hour by hour' : unit === 'day' ? 'Day by day' : 'Month by month',
+      h: CHART + 18,
+      draw: (x, top, w) => {
+        text(`Best: ${best.long}, ${money(best.revenue)}`, x + w, top + 14, {
+          size: 9,
+          color: BODY,
+          align: 'right',
+        });
+        const step = niceStep(best.revenue);
+        const max = Math.ceil(best.revenue / step) * step;
+        const left = 44;
+        const ground = top - CHART;
+        const plot = CHART - 12;
+        for (let v = 0; v <= max; v += step) {
+          const at = ground + (v / max) * plot;
+          line(x + left, x + w, at);
+          text(money(v), x + left - 7, at - 3, { size: 7.5, color: MUTED, align: 'right' });
+        }
+        const slot = (w - left) / bars.length;
+        const bw = Math.min(26, slot * 0.62);
+        const every = bars.length > 24 ? 2 : 1;
+        bars.forEach((b, i) => {
+          const mid = x + left + slot * (i + 0.5);
+          const h = (b.revenue / max) * plot;
+          if (h > 0) {
+            const r = Math.min(3.5, bw / 2, h);
+            page.drawSvgPath(
+              `M0 0V${-h + r}Q0 ${-h} ${r} ${-h}H${bw - r}Q${bw} ${-h} ${bw} ${-h + r}V0Z`,
+              { x: mid - bw / 2, y: ground, color: b === best ? INDIGO : INDIGO_SOFT },
+            );
+          }
+          if (i % every === 0)
+            text(b.short, mid, ground - 12, {
+              size: 7.5,
+              color: b === best ? INK : MUTED,
+              font: b === best ? bold : regular,
+              align: 'center',
+            });
+        });
+      },
+    });
+  }
+
+  // ── Cash and UPI, beside the period before ─────────────────────────────────
+  const pays: [string, number, Color][] = [
+    ['Cash', stats.cash, INDIGO],
+    ['UPI', stats.upi, INDIGO_SOFT],
+    ...(stats.other > 0 ? ([['Other', stats.other, GREY]] as [string, number, Color][]) : []),
+  ];
+  const payCard: Card = {
+    title: 'Cash and UPI',
+    h: 92,
+    draw: (x, top, w) => {
+      const R = 34;
+      const cx = x + R + 7;
+      const cy = top - 46;
+      page.drawCircle({ x: cx, y: cy, size: R, borderColor: PALE, borderWidth: 13 });
+      let from = 0;
+      const total = pays.reduce((s, p) => s + p[1], 0);
+      for (const [, amount, color] of pays) {
+        if (!amount || !total) continue;
+        const part = amount / total;
+        if (part > 0.999)
+          page.drawCircle({ x: cx, y: cy, size: R, borderColor: color, borderWidth: 13 });
+        else {
+          const cut = 0.006;
+          const a = (from + cut) * 2 * Math.PI;
+          const b = Math.max(from + cut + 0.002, from + part - cut) * 2 * Math.PI;
+          const p = (t: number) =>
+            `${(R * Math.sin(t)).toFixed(3)} ${(-R * Math.cos(t)).toFixed(3)}`;
+          page.drawSvgPath(`M${p(a)}A${R} ${R} 0 ${b - a > Math.PI ? 1 : 0} 1 ${p(b)}`, {
+            x: cx,
+            y: cy,
+            borderColor: color,
+            borderWidth: 13,
+          });
+        }
+        from += part;
+      }
+      const lx = cx + R + 24;
+      pays.forEach(([label, amount, color], i) => {
+        const at = top - (pays.length === 3 ? 12 : 24) - i * 30;
+        box(lx, at + 1, 8, 8, 2.5, { color });
+        text(label, lx + 14, at - 6, { size: 9.5, color: BODY });
+        text(total ? `${Math.round((amount / total) * 100)}%` : '0%', x + w, at - 6, {
+          size: 9,
+          color: MUTED,
+          align: 'right',
+        });
+        text(money(amount), lx + 14, at - 19, { size: 11, font: bold });
+      });
+    },
+  };
+  const compare: Card | null = previous
+    ? {
+        title: 'Against the period before',
+        h: 92,
+        draw: (x, top, w) => {
+          const cmp: [string, number, number, boolean, boolean][] = [
+            ['Earned', stats.revenue, previous.revenue, true, true],
+            ['Expenses', stats.expenses, previous.expenses, true, false],
+            ['Profit', stats.net, previous.net, true, true],
+            ['Washes', stats.carsWashed, previous.carsWashed, false, true],
+          ];
+          text(
+            previous.from === previous.to
+              ? prettyDay(previous.from)
+              : `${prettyDay(previous.from)} to ${prettyDay(previous.to)}`,
+            x,
+            top + 3,
+            { size: 8, color: MUTED, maxWidth: w },
+          );
+          cmp.forEach(([label, now, was, isMoney, upIsGood], i) => {
+            const at = top - 4 - i * 22;
+            const delta = deltaPct(now, was);
+            const color =
+              delta === '0%' || delta === 'new'
+                ? MUTED
+                : delta.startsWith('+') === upIsGood
+                  ? GREEN
+                  : DANGER;
+            if (i > 0) line(x, x + w, at);
+            text(label, x, at - 14, { size: 9.5, color: BODY });
+            text(isMoney ? money(was) : String(was), x + w - 58, at - 14, {
+              size: 9.5,
+              align: 'right',
+              color: BODY,
+            });
+            text(delta, x + w, at - 14, { size: 9.5, font: bold, color, align: 'right' });
+          });
+        },
+      }
+    : null;
+  pairs([payCard, compare]);
+
+  // ── The money, and the washes ──────────────────────────────────────────────
+  const elsewhere = (stats.doorstepWashes ?? 0) > 0 || (stats.communityWashes ?? 0) > 0;
+  pairs([
+    rowsCard('Money', [
+      { label: 'Washes', value: money(stats.revenue - planSales) },
+      ...(planSales
+        ? [{ label: `Cards and plans sold (${stats.shopPlansSold ?? 0})`, value: money(planSales) }]
+        : []),
+      ...(planIncome
+        ? [{ label: `Community plans (${stats.planPayments ?? 0})`, value: money(planIncome) }]
+        : []),
+      { label: 'Expenses', value: stats.expenses > 0 ? `- ${money(stats.expenses)}` : money(0) },
+      {
+        label: stats.net < 0 ? 'Loss' : 'Profit',
+        value: money(Math.abs(stats.net)),
+        strong: true,
+        color: stats.net < 0 ? DANGER : GREEN,
+      },
+      { label: 'Discounts given', value: money(stats.discounts) },
+    ]),
+    rowsCard('Washes and customers', [
+      ...(elsewhere
+        ? [
+            { label: 'At the shop', value: String(stats.carsWashed - (stats.doorstepWashes ?? 0)) },
+            {
+              label: 'At customers’ homes',
+              value: `${stats.doorstepWashes ?? 0}  ·  ${money(stats.doorstepRevenue ?? 0)}`,
+            },
+            { label: 'At communities', value: String(stats.communityWashes ?? 0) },
+          ]
+        : []),
+      { label: 'Average for one wash', value: stats.carsWashed > 0 ? money(avg) : '-' },
+      { label: 'New customers', value: String(stats.newCustomers) },
+      { label: 'Came back', value: String(stats.repeatCustomers) },
+      { label: 'In the shop now, not paid', value: String(stats.pendingNow) },
+      { label: 'Cancelled', value: String(stats.voided) },
+    ]),
+  ]);
+
+  const gstRate = gst ? (gst.rateBp / 100).toFixed(gst.rateBp % 100 === 0 ? 0 : 1) : '0';
+  pairs([
+    barsCard(
+      'Where money was spent',
+      expensesByCategory.map((e) => ({
+        label: `${e.label} (${plural(e.count, 'bill')})`,
+        value: money(e.amount),
+        n: e.amount,
+      })),
+    ),
+    gst && gst.rateBp > 0
+      ? rowsCard(`GST at ${gstRate}%`, [
+          { label: 'Before tax', value: money(gst.taxable) },
+          { label: 'CGST', value: money(gst.cgst) },
+          { label: 'SGST', value: money(gst.sgst) },
+          { label: 'Total with GST', value: money(stats.revenue + planIncome), strong: true },
+          ...(gst.legalName ? [{ label: 'Name', value: gst.legalName }] : []),
+          ...(gst.gstin ? [{ label: 'GSTIN', value: gst.gstin }] : []),
+        ])
+      : null,
+    barsCard(
+      'Most sold',
+      insights.topServices.map((s) => ({ label: s.name, value: String(s.n), n: s.n })),
+    ),
+    barsCard(
+      'Vehicles',
+      insights.topVehicles.map((v) => ({
+        label: v.name,
+        value: `${v.n}  ·  ${Math.round((v.n / insights.liveCount) * 100)}%`,
+        n: v.n,
+      })),
+    ),
+    barsCard(
+      'Busiest hours',
+      insights.peakHours.map((h) => ({
+        label: `${hourName(h.hour)} to ${hourName(h.hour + 1)}`,
+        value: `${h.n}  ·  ${money(h.revenue)}`,
+        n: h.n,
+      })),
+    ),
+    barsCard(
+      'Money collected by',
+      insights.topCollectors.map((c) => ({
+        label: c.name,
+        value: `${c.n}  ·  ${money(c.revenue)}`,
+        n: c.revenue,
+      })),
+    ),
+  ]);
+
+  // ── Tables: they run on over pages, with their heading again ───────────────
   interface Column {
     title: string;
     /** Left edge, from the margin. */
@@ -528,395 +1053,276 @@ export async function buildReportPdf(
     w: number;
     align?: 'left' | 'right';
   }
-  /** A table's header band. */
   const tableHead = (cols: Column[]) => {
-    ensure(22 + ROW_H);
-    page.drawRectangle({ x: MARGIN, y: y - 20, width: CONTENT_W, height: 20, color: rgb(0.93, 0.94, 0.98) });
+    box(MARGIN, y, CONTENT_W, 22, 7, { color: TINT });
     for (const c of cols) {
-      const x = c.align === 'right' ? MARGIN + c.x + c.w : MARGIN + c.x;
-      text(c.title.toUpperCase(), x, y - 13, { size: 7, font: bold, color: INDIGO_DEEP, align: c.align, maxWidth: c.w });
+      text(c.title, c.align === 'right' ? MARGIN + c.x + c.w : MARGIN + c.x, y - 14.5, {
+        size: 8.5,
+        font: bold,
+        color: INDIGO,
+        align: c.align,
+        maxWidth: c.w,
+      });
     }
-    space(20);
+    y -= 22;
   };
-
-  // ── Cover ──────────────────────────────────────────────────────────────────
-  const headerH = 124;
-  page.drawRectangle({ x: 0, y: PAGE_H - headerH, width: PAGE_W, height: headerH, color: NIGHT });
-  page.drawRectangle({ x: 0, y: PAGE_H - headerH, width: PAGE_W, height: 3, color: SKY });
-  if (logo) {
-    // A large, faint mark behind the header; the page edge trims what runs past the top.
-    const wm = 190;
-    page.drawImage(logo, { x: PAGE_W - wm + 30, y: PAGE_H - headerH + 8, width: wm, height: wm, opacity: 0.08 });
-  }
-  const mark = 52;
-  if (logo) page.drawImage(logo, { x: MARGIN, y: PAGE_H - 34 - mark, width: mark, height: mark });
-  const tx = logo ? MARGIN + mark + 16 : MARGIN;
-  const headW = PAGE_W - MARGIN - tx - 150;
-  text('MANA WASH', tx, PAGE_H - 36, { size: 8, font: bold, color: rgb(0.68, 0.74, 0.92) });
-  text(shopName, tx, PAGE_H - 58, { size: 19, font: bold, color: WHITE, maxWidth: headW });
-  const metaBits = [apiShop?.businessName?.trim(), shopCity, shopCode ? `Branch ${shopCode}` : null].filter(Boolean).join('  ·  ');
-  if (metaBits) text(metaBits, tx, PAGE_H - 76, { size: 9.5, color: rgb(0.78, 0.82, 0.94), maxWidth: headW });
-  text('BUSINESS REPORT', PAGE_W - MARGIN, PAGE_H - 36, { size: 8, font: bold, color: rgb(0.55, 0.88, 0.82), align: 'right' });
-  text(data.label, PAGE_W - MARGIN, PAGE_H - 56, { size: 13, font: bold, color: WHITE, align: 'right', maxWidth: 150 });
-  text(data.from === data.to ? prettyDay(data.from) : `${prettyDay(data.from)} - ${prettyDay(data.to)}`, PAGE_W - MARGIN, PAGE_H - 72, {
-    size: 8.5,
-    color: rgb(0.78, 0.82, 0.94),
-    align: 'right',
-  });
-  text(`Generated ${formatWhen(data.generatedAt)}`, tx, PAGE_H - headerH + 18, { size: 8, color: rgb(0.62, 0.68, 0.86) });
-  if (generatedBy?.name) {
-    const by = [generatedBy.name.trim(), roleLabel(generatedBy.role)].filter(Boolean).join(', ');
-    text(`by ${by}`, PAGE_W - MARGIN, PAGE_H - headerH + 18, { size: 8, color: rgb(0.62, 0.68, 0.86), align: 'right', maxWidth: 220 });
-  }
-  y = PAGE_H - headerH - 18;
-
-  // Shop details: wrapped, never cut.
-  const contactParts: string[] = [];
-  if (apiShop?.address?.trim()) contactParts.push(apiShop.address.trim());
-  if (apiShop?.phone?.trim()) contactParts.push(`Phone +91 ${formatPhone(apiShop.phone)}`);
-  if (gst?.legalName?.trim()) contactParts.push(gst.legalName.trim());
-  if (gst?.gstin?.trim()) contactParts.push(`GSTIN ${gst.gstin.trim()}`);
-  if (apiShop?.owners?.length) {
-    contactParts.push(`Owner${apiShop.owners.length > 1 ? 's' : ''}: ${apiShop.owners.map((o) => o.name).join(', ')}`);
-  }
-  if (contactParts.length) {
-    note(contactParts.join('   ·   '), { size: 8, color: MUTED });
-    space(6);
-  }
-
-  // Headline figures: four tiles.
-  const kpis: { label: string; value: string; accent: Color }[] = [
-    { label: 'Revenue', value: money(stats.revenue), accent: INDIGO },
-    { label: 'Expenses', value: money(stats.expenses), accent: AMBER },
-    { label: 'Net', value: money(stats.net), accent: stats.net < 0 ? DANGER : TEAL },
-    { label: 'Washes', value: String(stats.carsWashed + (stats.communityWashes ?? 0)), accent: WATER },
-  ];
-  const kpiGap = 10;
-  const kpiW = (CONTENT_W - kpiGap * 3) / 4;
-  const kpiH = 58;
-  ensure(kpiH + 10);
-  kpis.forEach((k, i) => {
-    const x = MARGIN + i * (kpiW + kpiGap);
-    page.drawRectangle({ x, y: y - kpiH, width: kpiW, height: kpiH, color: WHITE, borderColor: LINE, borderWidth: 0.8 });
-    page.drawRectangle({ x, y: y - 3, width: kpiW, height: 3, color: k.accent });
-    text(k.label.toUpperCase(), x + 11, y - 19, { size: 7, font: bold, color: FAINT });
-    let size = 15;
-    while (size > 9 && width(k.value, size, bold) > kpiW - 22) size -= 0.5;
-    text(k.value, x + 11, y - 42, { size, font: bold });
-  });
-  space(kpiH + 8);
-
-  // ── Summary ────────────────────────────────────────────────────────────────
-  section('Summary');
-  const totalCustomers = stats.newCustomers + stats.repeatCustomers;
-  const repeatPct = totalCustomers > 0 ? Math.round((stats.repeatCustomers / totalCustomers) * 100) : 0;
-  const summaryLeft: [string, string][] = [
-    ['Wash revenue', money(stats.revenue - planSales)],
-    ...(planSales ? ([[`Plans sold at the shop (${stats.shopPlansSold ?? 0})`, money(planSales)]] as [string, string][]) : []),
-    ...(stats.planIncome ? ([[`Community plans (${stats.planPayments ?? 0})`, money(stats.planIncome)]] as [string, string][]) : []),
-    ['Expenses', money(stats.expenses)],
-    ['Net', money(stats.net)],
-    ['Discounts', money(stats.discounts)],
-  ];
-  const summaryRight: [string, string][] = [
-    ...((stats.doorstepWashes ?? 0) > 0 || (stats.communityWashes ?? 0) > 0
-      ? ([
-          ['Washed at the shop', String(stats.carsWashed - (stats.doorstepWashes ?? 0))],
-          ['At customers’ homes', `${stats.doorstepWashes ?? 0} · ${money(stats.doorstepRevenue ?? 0)}`],
-          ['At communities', String(stats.communityWashes ?? 0)],
-        ] as [string, string][])
-      : []),
-    ['Avg per vehicle', stats.carsWashed > 0 ? money(avg) : '-'],
-    ['In the shop now', String(stats.pendingNow)],
-    ['New customers', String(stats.newCustomers)],
-    ['Repeat customers', totalCustomers > 0 ? `${stats.repeatCustomers} (${repeatPct}%)` : String(stats.repeatCustomers)],
-    ['Voided', String(stats.voided)],
-  ];
-  twoCol(summaryLeft, summaryRight);
-  space(6);
-
-  // ── Compared with the period before ────────────────────────────────────────
-  if (previous) {
-    section('Compared with the period before', 16 + ROW_H * 4);
-    note(`${prettyDay(previous.from)} - ${prettyDay(previous.to)}, the same number of days just before this report.`);
-    const cmp: [string, number, number, boolean, boolean][] = [
-      ['Revenue', stats.revenue, previous.revenue, true, true],
-      ['Expenses', stats.expenses, previous.expenses, true, false],
-      ['Net', stats.net, previous.net, true, true],
-      ['Washes', stats.carsWashed, previous.carsWashed, false, true],
-    ];
-    cmp.forEach(([label, cur, prev, isMoney, upIsGood], i) => {
-      const delta = deltaPct(cur, prev);
-      const up = delta.startsWith('+');
-      const down = delta.startsWith('-');
-      const good = (up && upIsGood) || (down && !upIsGood);
-      const bad = (down && upIsGood) || (up && !upIsGood);
-      row(
-        `${label}   ${delta}`,
-        isMoney ? `${money(cur)}  (was ${money(prev)})` : `${cur}  (was ${prev})`,
-        i,
-        { valueColor: good ? TEAL_DEEP : bad ? DANGER : INK },
-      );
-    });
-    space(6);
-  }
-
-  // ── How it was paid ────────────────────────────────────────────────────────
-  const pays: [string, number, Color][] = [
-    ['Cash', stats.cash, TEAL],
-    ['UPI', stats.upi, WATER],
-    ['Other', stats.other, MUTED],
-  ];
-  const shownPays = pays.filter(([label, amount]) => !(label === 'Other' && amount === 0));
-  section('How it was paid', shownPays.length * 30);
-  for (const [label, amount, color] of shownPays) {
-    ensure(30);
-    const pct = stats.revenue > 0 ? Math.round((amount / stats.revenue) * 100) : 0;
-    text(label, MARGIN, y - 11, { size: 9.5, font: bold, color });
-    text(`${money(amount)}   ${pct}%`, PAGE_W - MARGIN, y - 11, { size: 9.5, font: bold, align: 'right' });
-    page.drawRectangle({ x: MARGIN, y: y - 22, width: CONTENT_W, height: 5, color: SURFACE });
-    const fill = stats.revenue > 0 ? (amount / stats.revenue) * CONTENT_W : 0;
-    if (fill > 0) page.drawRectangle({ x: MARGIN, y: y - 22, width: Math.max(3, fill), height: 5, color });
-    space(30);
-  }
-  space(4);
-
-  // ── GST ────────────────────────────────────────────────────────────────────
-  if (gst && gst.rateBp > 0) {
-    const rate = (gst.rateBp / 100).toFixed(gst.rateBp % 100 === 0 ? 0 : 1);
-    const gstRows: [string, string][] = [
-      ['Rate', `${rate}%`],
-      ...(gst.legalName ? ([['Legal name', gst.legalName]] as [string, string][]) : []),
-      ...(gst.gstin ? ([['GSTIN', gst.gstin]] as [string, string][]) : []),
-      ['Taxable value', money(gst.taxable)],
-      ['CGST', money(gst.cgst)],
-      ['SGST', money(gst.sgst)],
-      ['Total (incl. GST)', money(stats.revenue + (stats.planIncome ?? 0))],
-    ];
-    section('GST', gstRows.length * ROW_H);
-    gstRows.forEach(([l, v], i) => row(l, v, i));
-    space(6);
-  }
-
-  // ── Expenses by category ───────────────────────────────────────────────────
-  if (expensesByCategory.length) {
-    section('Expenses by category', Math.min(expensesByCategory.length, 6) * ROW_H);
-    expensesByCategory.forEach((e, i) => row(`${e.label}  (${plural(e.count, 'bill')})`, money(e.amount), i));
-    space(6);
-  }
-
-  // ── Insights ───────────────────────────────────────────────────────────────
-  if (insights.liveCount > 0) {
-    section('Insights', ROW_H * 3);
-    if (insights.busiestDay) {
-      row('Busiest day', `${insights.busiestDay.label}  ·  ${plural(insights.busiestDay.n, 'wash', 'washes')}  ·  ${money(insights.busiestDay.revenue)}`, 0);
-    }
-    if (insights.topServices.length) {
-      subhead('Most sold services');
-      insights.topServices.forEach((x, i) => row(x.name, plural(x.n, 'time'), i));
-    }
-    if (insights.topVehicles.length) {
-      subhead('Vehicle mix');
-      insights.topVehicles.forEach((x, i) => row(x.name, `${x.n}  (${Math.round((x.n / insights.liveCount) * 100)}%)`, i));
-    }
-    if (insights.topCollectors.length) {
-      subhead('Collected by');
-      insights.topCollectors.forEach((x, i) => row(x.name, `${plural(x.n, 'wash', 'washes')}  ·  ${money(x.revenue)}`, i));
-    }
-    space(6);
-  }
-
-  // ── Day by day ─────────────────────────────────────────────────────────────
-  if (insights.days.length > 1) {
-    section('Day by day', ROW_H * 3);
-    insights.days.forEach((d, i) => row(d.label, `${plural(d.n, 'wash', 'washes')}  ·  ${money(d.revenue)}`, i));
-    space(6);
-  }
-
-  // ── Busiest hours ──────────────────────────────────────────────────────────
-  if (insights.peakHours.length) {
-    section('Busiest hours', insights.peakHours.length * ROW_H);
-    insights.peakHours.forEach((h, i) => row(hourLabel(h.hour), `${plural(h.n, 'visit')}  ·  ${money(h.revenue)}`, i));
-    space(6);
-  }
-
-  // ── Top customers ──────────────────────────────────────────────────────────
-  if (insights.topCustomers.length) {
-    section('Top customers', ROW_H * 3);
-    insights.topCustomers.forEach((c, i) =>
-      row(`${c.name}${c.phone && c.phone !== c.name ? `  ·  +91 ${formatPhone(c.phone)}` : ''}`, `${plural(c.n, 'visit')}  ·  ${money(c.revenue)}`, i),
-    );
-    space(6);
-  }
-
-  // ── Staff ──────────────────────────────────────────────────────────────────
-  if (staff.length) {
-    const cols: Column[] = [
-      { title: 'Name', x: 8, w: 170 },
-      { title: 'Washes', x: 190, w: 60, align: 'right' },
-      { title: 'Services sold', x: 258, w: 70, align: 'right' },
-      { title: 'Commission', x: 336, w: 70, align: 'right' },
-      { title: 'Collected', x: 414, w: CONTENT_W - 422, align: 'right' },
-    ];
-    section('Staff and commission', 22 + ROW_H * 2);
+  const table = (
+    title: string,
+    cols: Column[],
+    count: number,
+    h: number,
+    draw: (i: number, top: number) => void,
+  ) => {
+    // Its title, heading and first rows stay together.
+    ensure(34 + 22 + h * Math.min(count, 3));
+    y -= 8;
+    text(title, MARGIN, y - 12, { size: 14, font: bold });
+    y -= 26;
     tableHead(cols);
-    staff.forEach((m, i) => {
-      if (y - ROW_H < BOTTOM) {
+    for (let i = 0; i < count; i++) {
+      if (y - h < BOTTOM) {
         newPage();
         tableHead(cols);
-      }
-      stripe(i + 1, ROW_H);
-      const base = y - 13.5;
-      text(m.name, MARGIN + cols[0]!.x, base, { size: 9, font: bold, maxWidth: cols[0]!.w });
-      const cells = [
-        String(m.washesDone + m.communityWashes),
-        String(m.servicesSold),
-        m.commission > 0 ? money(m.commission) : '-',
-        money(m.collected),
-      ];
-      cells.forEach((v, c) => {
-        const col = cols[c + 1]!;
-        text(v, MARGIN + col.x + col.w, base, {
-          size: 9,
-          font: c === 3 ? bold : regular,
-          color: c === 3 ? TEAL_DEEP : MUTED,
-          align: 'right',
-          maxWidth: col.w,
-        });
-      });
-      space(ROW_H);
+      } else if (i > 0) line(MARGIN + 10, PAGE_W - MARGIN - 10, y);
+      draw(i, y);
+      y -= h;
+    }
+    y -= GAP;
+  };
+  const cell = (c: Column, t: string, baseline: number, o: TextOptions = {}) =>
+    text(t, c.align === 'right' ? MARGIN + c.x + c.w : MARGIN + c.x, baseline, {
+      size: 9.5,
+      align: c.align,
+      maxWidth: c.w,
+      ...o,
     });
-    space(6);
-  }
 
-  // ── Stock ──────────────────────────────────────────────────────────────────
-  if (stock.length || data.stock) {
-    section('Stock', ROW_H * 2);
-    if (!stock.length) {
-      note('No stock items yet.', { size: 9, color: MUTED });
+  if (insights.days.length > 1) {
+    const half = Math.ceil(insights.days.length / 2);
+    const toRow = (d: (typeof insights.days)[number]): Row => ({
+      label: `${d.label}  ·  ${plural(d.n, 'wash', 'washes')}`,
+      value: money(d.revenue),
+    });
+    // A page holds about 30 rows; a longer period is a table instead.
+    if (insights.days.length <= 31) {
+      pairs([
+        rowsCard('Washes, each day', insights.days.slice(0, half).map(toRow)),
+        rowsCard(' ', insights.days.slice(half).map(toRow)),
+      ]);
     } else {
-      const low = stock.filter((x) => x.low);
-      const ok = stock.filter((x) => !x.low);
-      if (low.length) {
-        subhead('Running low, buy soon', DANGER);
-        low.forEach((x, i) =>
-          row(x.name, `${x.balance} ${x.unit}${x.lowAt != null ? `  (low at ${x.lowAt})` : ''}`, i, { valueColor: DANGER }),
-        );
-      } else {
-        note('Everything is above its low mark.', { size: 9, color: MUTED });
-      }
-      const showOk = ok.slice(0, 12);
-      if (showOk.length) {
-        subhead(ok.length > showOk.length ? `In stock (${showOk.length} of ${ok.length})` : 'In stock');
-        showOk.forEach((x, i) => row(x.name, `${x.balance} ${x.unit}`, i));
-      }
+      const cols: [Column, Column, Column] = [
+        { title: 'Day', x: 10, w: 200 },
+        { title: 'Washes', x: 230, w: 90, align: 'right' },
+        { title: 'Money', x: 340, w: CONTENT_W - 350, align: 'right' },
+      ];
+      table('Washes, each day', cols, insights.days.length, ROW, (i, top) => {
+        const d = insights.days[i]!;
+        cell(cols[0], d.label, top - 14);
+        cell(cols[1], String(d.n), top - 14, { color: BODY });
+        cell(cols[2], money(d.revenue), top - 14, { font: bold });
+      });
     }
-    space(6);
   }
 
-  // ── Rewards ────────────────────────────────────────────────────────────────
-  if (rewards && (rewards.freeWashes > 0 || rewards.giftsGiven > 0 || rewards.giftsOwedNow > 0 || rewards.freeValue > 0)) {
-    section('Rewards', ROW_H * 4 + 30);
-    row('Free washes used', String(rewards.freeWashes), 0);
-    row('Value given free', money(rewards.freeValue), 1);
-    row('Gifts handed over', String(rewards.giftsGiven), 2);
-    row('Gifts owed now', String(rewards.giftsOwedNow), 3, { valueColor: rewards.giftsOwedNow > 0 ? AMBER : INK });
-    space(6);
-    if (rewards.gifts.length) {
-      note(
-        `Handed over: ${rewards.gifts.map((g) => (g.unit === 'pcs' ? `${g.name} x ${g.quantity}` : `${g.name} ${g.label}`)).join(', ')}`,
-        { size: 8, color: MUTED },
-      );
-    }
-    note('Free washes are already counted inside Discounts.');
-    space(4);
+  if (insights.topCustomers.length) {
+    const cols: [Column, Column, Column, Column] = [
+      { title: 'Customer', x: 10, w: 190 },
+      { title: 'Phone', x: 210, w: 110 },
+      { title: 'Visits', x: 330, w: 60, align: 'right' },
+      { title: 'Paid', x: 400, w: CONTENT_W - 410, align: 'right' },
+    ];
+    table('Top customers', cols, insights.topCustomers.length, 23, (i, top) => {
+      const c = insights.topCustomers[i]!;
+      cell(cols[0], c.name, top - 15, { font: bold });
+      cell(cols[1], c.phone ? formatPhone(c.phone) : '-', top - 15, { color: BODY });
+      cell(cols[2], String(c.n), top - 15, { color: BODY });
+      cell(cols[3], money(c.revenue), top - 15, { font: bold });
+    });
   }
+
+  if (staff.length) {
+    const cols: [Column, Column, Column, Column, Column] = [
+      { title: 'Name', x: 10, w: 160 },
+      { title: 'Washed', x: 180, w: 60, align: 'right' },
+      { title: 'Services sold', x: 250, w: 75, align: 'right' },
+      { title: 'Commission', x: 335, w: 75, align: 'right' },
+      { title: 'Collected', x: 420, w: CONTENT_W - 430, align: 'right' },
+    ];
+    table('Staff', cols, staff.length, 23, (i, top) => {
+      const m = staff[i]!;
+      cell(cols[0], m.name, top - 15, { font: bold });
+      cell(cols[1], String(m.washesDone + m.communityWashes), top - 15, { color: BODY });
+      cell(cols[2], String(m.servicesSold), top - 15, { color: BODY });
+      cell(cols[3], m.commission > 0 ? money(m.commission) : '-', top - 15, { color: BODY });
+      cell(cols[4], money(m.collected), top - 15, { font: bold });
+    });
+  }
+
+  // ── Rewards and stock ──────────────────────────────────────────────────────
+  const low = stock.filter((s) => s.low);
+  const fine = stock.filter((s) => !s.low);
+  const shownFine = fine.slice(0, 14);
+  const stockRow = (s: (typeof stock)[number]): Row => ({
+    label: s.name,
+    value: `${s.balance} ${s.unit}`,
+    color: s.low ? DANGER : INK,
+  });
+  const hasRewards =
+    rewards &&
+    (rewards.freeWashes > 0 ||
+      rewards.giftsGiven > 0 ||
+      rewards.giftsOwedNow > 0 ||
+      rewards.freeValue > 0);
+  pairs([
+    cards
+      ? rowsCard('Membership cards', [
+          ...cards.sold
+            .filter((c) => c.count > 0)
+            .map((c) => ({ label: `${c.name} (${c.count} sold)`, value: money(c.paid) })),
+          { label: 'Cards running now', value: String(cards.running) },
+          {
+            label: 'Washes still to give',
+            value: String(cards.washesOwed.reduce((n, w) => n + w.left, 0)),
+            note: cards.washesOwed.map((w) => `${w.left} ${w.name}`).join(', ') || undefined,
+          },
+          { label: 'Money taken for those washes', value: money(cards.moneyForWashesOwed), color: AMBER },
+          { label: 'Credit to give', value: money(cards.creditOwed) },
+        ])
+      : null,
+    hasRewards
+      ? rowsCard('Rewards', [
+          {
+            label: 'Free washes',
+            value: String(rewards.freeWashes),
+            note: 'Their value is inside Discounts',
+          },
+          { label: 'Given free', value: money(rewards.freeValue) },
+          {
+            label: 'Gifts given',
+            value: String(rewards.giftsGiven),
+            note: rewards.gifts.length
+              ? rewards.gifts
+                  .map((g) =>
+                    g.unit === 'pcs' ? `${g.name} x ${g.quantity}` : `${g.name} ${g.label}`,
+                  )
+                  .join(', ')
+              : undefined,
+          },
+          {
+            label: 'Gifts still owed',
+            value: String(rewards.giftsOwedNow),
+            color: rewards.giftsOwedNow > 0 ? AMBER : INK,
+          },
+        ])
+      : null,
+    rowsCard('Buy soon', low.slice(0, 25).map(stockRow)),
+    rowsCard(
+      fine.length > shownFine.length
+        ? `In stock (${shownFine.length} of ${fine.length})`
+        : 'In stock',
+      shownFine.map(stockRow),
+    ),
+  ]);
 
   // ── Every wash ─────────────────────────────────────────────────────────────
-  const LEDGER_H = 32;
-  const ledgerCols: Column[] = [
-    { title: 'When', x: 8, w: 66 },
-    { title: 'Customer and services', x: 82, w: 196 },
-    { title: 'Vehicle', x: 288, w: 104 },
-    { title: 'Amount', x: 398, w: CONTENT_W - 406, align: 'right' },
-  ];
-  section(`Every wash  (${data.jobs.length})`, 22 + LEDGER_H * 2);
-  if (data.jobs.length === 0) {
-    note('No washes in this period.', { size: 9.5, color: MUTED });
-  } else {
-    tableHead(ledgerCols);
-    data.jobs.forEach((job, i) => {
-      if (y - LEDGER_H < BOTTOM) {
-        newPage();
-        tableHead(ledgerCols);
-      }
+  if (data.jobs.length) {
+    const cols: [Column, Column, Column, Column] = [
+      { title: 'When', x: 10, w: 60 },
+      { title: 'Customer and wash', x: 78, w: 200 },
+      { title: 'Vehicle', x: 288, w: 108 },
+      { title: 'Amount', x: 402, w: CONTENT_W - 412, align: 'right' },
+    ];
+    table(`Every wash (${data.jobs.length})`, cols, data.jobs.length, 34, (i, top) => {
+      const job = data.jobs[i]!;
       const voided = /void|cancel/i.test(job.status);
-      stripe(i + 1, LEDGER_H);
-      const top = y - 13;
-      const sub = y - 25;
-      const [c0, c1, c2, c3] = ledgerCols as [Column, Column, Column, Column];
-      text(shortDay(job.createdAt), MARGIN + c0.x, top, { size: 8.5, font: bold, color: INK });
-      text(shortTime(job.createdAt), MARGIN + c0.x, sub, { size: 7.5, color: FAINT });
-
-      text(job.customerName?.trim() || job.customerPhone || 'Customer', MARGIN + c1.x, top, {
-        size: 9,
-        font: bold,
-        color: voided ? DANGER : INK,
-        maxWidth: c1.w,
-      });
-      const servicesLine = job.planSale ? 'Wash plan sold at the shop' : job.services.join(', ') || '-';
-      text(job.discount > 0 ? `${servicesLine}  ·  ${money(job.discount)} off` : servicesLine, MARGIN + c1.x, sub, {
-        size: 7.5,
-        color: MUTED,
-        maxWidth: c1.w,
-      });
-
-      text(plate(job.registrationNumber), MARGIN + c2.x, top, { size: 8.5, font: bold, color: INK, maxWidth: c2.w });
-      text(job.vehicleType || '-', MARGIN + c2.x, sub, { size: 7.5, color: MUTED, maxWidth: c2.w });
-
-      const right = MARGIN + c3.x + c3.w;
-      text(money(job.total), right, top, { size: 9.5, font: bold, color: voided ? DANGER : INK, align: 'right' });
+      const a = top - 14;
+      const b = top - 26;
+      const small = { size: 8, color: MUTED };
+      cell(cols[0], shortDay(job.createdAt), a, { font: bold });
+      cell(cols[0], shortTime(job.createdAt), b, small);
+      cell(
+        cols[1],
+        job.customerName?.trim() ||
+          (job.customerPhone ? formatPhone(job.customerPhone) : 'Customer'),
+        a,
+        { font: bold },
+      );
+      const services = job.planSale
+        ? 'Wash card or plan sold at the shop'
+        : job.services.join(', ') || '-';
+      cell(
+        cols[1],
+        job.discount > 0 ? `${money(job.discount)} off  ·  ${services}` : services,
+        b,
+        small,
+      );
+      cell(cols[2], plate(job.registrationNumber), a);
+      cell(cols[2], job.vehicleType || '-', b, small);
+      cell(cols[3], money(job.total), a, { size: 10.5, font: bold, color: voided ? FAINT : INK });
       const status = voided
-        ? 'Void'
+        ? 'Cancelled'
         : job.status === 'paid'
-          ? [job.paymentMethod ? paymentLabel(job) : 'Paid', job.paidBy ? job.paidBy.split(/\s+/)[0] : null]
+          ? [
+              job.paymentMethod ? paymentLabel(job) : 'Paid',
+              job.paidBy ? job.paidBy.split(/\s+/)[0] : null,
+            ]
               .filter(Boolean)
-              .join(' · ')
+              .join('  ·  ')
           : 'Not paid yet';
-      text(status, right, sub, {
-        size: 7.5,
-        color: voided ? DANGER : job.status === 'paid' ? TEAL_DEEP : AMBER,
-        align: 'right',
-        maxWidth: c3.w,
+      cell(cols[3], status, b, {
+        size: 8,
+        color: voided ? DANGER : job.status === 'paid' ? GREEN : AMBER,
       });
-      space(LEDGER_H);
     });
+  } else {
+    ensure(40);
+    text('No washes in this period.', PAGE_W / 2, y - 20, {
+      size: 11,
+      color: MUTED,
+      align: 'center',
+    });
+    y -= 30;
   }
 
-  // Closing
-  ensure(44);
-  space(18);
-  page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE_W - MARGIN, y }, thickness: 0.6, color: LINE });
-  space(8);
-  note('Amounts are in Indian Rupees (Rs), times in India time. This report is confidential: it is for the branch owner and Mana Wash HQ only.');
+  // ── The shop's details, to close ───────────────────────────────────────────
+  const contact = [
+    apiShop?.businessName?.trim(),
+    apiShop?.address?.trim(),
+    apiShop?.phone?.trim() ? `Phone ${formatPhone(apiShop.phone)}` : null,
+    gst?.gstin?.trim() ? `GSTIN ${gst.gstin.trim()}` : null,
+    apiShop?.owners?.length
+      ? `Owner${apiShop.owners.length > 1 ? 's' : ''}: ${apiShop.owners.map((o) => o.name).join(', ')}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+  if (contact) {
+    const lines = wrap(contact, 8.5, regular, CONTENT_W - 40);
+    const h = lines.length * 13 + 14;
+    // Not worth a page of its own.
+    if (y - h >= BOTTOM)
+      lines.forEach((l, i) =>
+        text(l, PAGE_W / 2, y - 16 - i * 13, { size: 8.5, color: MUTED, align: 'center' }),
+      );
+  }
 
-  // Footers: night band like the header, confidential on every page.
-  const totalPages = pages.length;
-  const footText = rgb(0.72, 0.77, 0.92);
   pages.forEach((p, i) => {
-    p.drawRectangle({ x: 0, y: 0, width: PAGE_W, height: FOOTER_H, color: NIGHT });
-    p.drawRectangle({ x: 0, y: FOOTER_H, width: PAGE_W, height: 2, color: SKY });
-    if (logo) p.drawImage(logo, { x: MARGIN, y: 9, width: 18, height: 18, opacity: 0.85 });
-    const lx = logo ? MARGIN + 26 : MARGIN;
-    p.drawText('CONFIDENTIAL', { x: lx, y: 20, size: 7, font: bold, color: rgb(0.99, 0.8, 0.45) });
-    const scope = fit(`For ${shopName} only. Not to be shared outside the business.`, 7, regular, CONTENT_W - 160);
-    p.drawText(scope, { x: lx, y: 10, size: 7, font: regular, color: footText });
-    const right = `Page ${i + 1} of ${totalPages}`;
-    p.drawText(right, { x: PAGE_W - MARGIN - bold.widthOfTextAtSize(right, 7.5), y: 20, size: 7.5, font: bold, color: WHITE });
-    const ver = `Mana Wash Manager v${APP_VERSION}`;
-    p.drawText(ver, { x: PAGE_W - MARGIN - regular.widthOfTextAtSize(ver, 6.5), y: 10, size: 6.5, font: regular, color: footText });
+    page = p;
+    line(MARGIN, PAGE_W - MARGIN, 40);
+    text(`Private: for ${shopName} only`, MARGIN, 25, {
+      size: 8,
+      color: MUTED,
+      maxWidth: CONTENT_W - 180,
+    });
+    text(
+      `Mana Wash Manager ${APP_VERSION}   ·   Page ${i + 1} of ${pages.length}`,
+      PAGE_W - MARGIN,
+      25,
+      { size: 8, color: MUTED, align: 'right' },
+    );
   });
 
+  doc.setTitle(pdfSafe(`${shopName} report, ${dates}`));
   return doc.save();
 }
 

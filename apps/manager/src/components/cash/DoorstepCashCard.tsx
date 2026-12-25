@@ -9,7 +9,6 @@ import {
   IconHome,
   colors,
   radius,
-  shadow,
   showToast,
   spacing,
   typography,
@@ -114,7 +113,7 @@ export function DoorstepCashCard({
           : 'Today is closed. The owner can reopen it to take this cash.';
 
   return (
-    <View style={[styles.panel, shadow('sm')]}>
+    <View style={styles.panel}>
       <View style={styles.head}>
         <View style={styles.headIcon}>
           <IconHome size={18} color={colors.amberDeep} />
@@ -466,7 +465,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: radius.md,
-    backgroundColor: colors.indigo,
+    backgroundColor: '#1F2C82',
   },
   takeLabel: { ...typography.caption, fontSize: 10.5, color: 'rgba(255,255,255,0.8)', letterSpacing: 0.3 },
   takeValue: { ...typography.bodyStrong, fontSize: 14, color: colors.white, fontWeight: '800' },
@@ -507,7 +506,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     gap: 2,
   },
-  choiceOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
+  choiceOn: { borderColor: colors.indigoTile, backgroundColor: colors.indigoPale },
   choiceOff: { opacity: 0.4 },
   choiceLabel: { ...typography.bodyStrong, fontSize: 14, color: colors.ink, fontWeight: '700' },
   choiceLabelOn: { color: colors.indigo },
@@ -525,7 +524,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  reasonOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  reasonOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   reasonText: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0 },
   reasonTextOn: { color: colors.white, fontWeight: '700' },
   noteInput: {

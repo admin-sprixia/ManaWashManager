@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { InferResponseType } from 'hono/client';
-import { IconBuilding, IconChevronRight, Pill, colors, radius, spacing, typography, type PillTone } from '@mana/ui';
+import { IconBuilding, IconChevronRight, Pill, colors, spacing, typography, type PillTone } from '@mana/ui';
 import type { api } from '../api/client';
 import { PHASE_STAFF_LABEL, PHASE_STAFF_TONE } from '../screens/places/shared';
 import { formatRupees } from '../utils/format';
@@ -11,9 +11,9 @@ export type CustomerCommunity = NonNullable<
 >['communities'][number];
 
 const MEMBER_STATUS: Record<string, { label: string; tone: PillTone } | undefined> = {
-  pending: { label: 'TO CONFIRM', tone: 'amber' },
-  left: { label: 'LEFT', tone: 'slate' },
-  removed: { label: 'REMOVED', tone: 'slate' },
+  pending: { label: 'To confirm', tone: 'amber' },
+  left: { label: 'Left', tone: 'slate' },
+  removed: { label: 'Removed', tone: 'slate' },
 };
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -42,7 +42,7 @@ export function CustomerCommunities({
               accessibilityLabel={`Open ${m.place.name}`}
             >
               <View style={styles.icon}>
-                <IconBuilding size={18} color={colors.waterDeep} />
+                <IconBuilding size={18} color="#3446B4" />
               </View>
               <View style={styles.flex}>
                 <Text style={styles.place} numberOfLines={1}>
@@ -65,7 +65,7 @@ export function CustomerCommunities({
                     <Text style={styles.orderTitle} numberOfLines={1}>
                       {o.title}
                     </Text>
-                    <Pill label={PHASE_STAFF_LABEL[o.phase].toUpperCase()} tone={PHASE_STAFF_TONE[o.phase]} />
+                    <Pill label={PHASE_STAFF_LABEL[o.phase]} tone={PHASE_STAFF_TONE[o.phase]} />
                   </View>
                   <Text style={styles.meta} numberOfLines={1}>
                     {[o.vehicle.registrationNumber ?? o.vehicle.typeName, `${o.washesUsed} of ${o.washesTotal} washes used`].join(' · ')}
@@ -82,7 +82,7 @@ export function CustomerCommunities({
 
             {receipts.length > 0 ? (
               <View style={styles.payments}>
-                <Text style={styles.paymentsLabel}>PAYMENTS</Text>
+                <Text style={styles.paymentsLabel}>Payments</Text>
                 {receipts.map((r) => (
                   <View key={r.id} style={styles.payment}>
                     <View style={styles.flex}>
@@ -114,22 +114,22 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: spacing.md, gap: spacing.sm },
   card: {
     backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 22,
+    borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: spacing.md },
   icon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.waterPale,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.indigoPale,
     alignItems: 'center',
     justifyContent: 'center',
   },
   flex: { flex: 1 },
-  place: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
+  place: { ...typography.bodyStrong, color: colors.ink, fontSize: 15 },
   meta: { ...typography.caption, color: colors.slateDeep },
   empty: { ...typography.caption, color: colors.slateDeep, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   order: {
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   orderTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  orderTitle: { ...typography.bodyStrong, color: colors.waterInk, flex: 1 },
+  orderTitle: { ...typography.bodyStrong, color: colors.ink, flex: 1 },
   money: { ...typography.caption, color: colors.tealDeep, fontWeight: '700' },
   moneyDue: { color: colors.amberDeep },
   payments: {
@@ -151,12 +151,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
-  paymentsLabel: { ...typography.caption, color: colors.slateDeep, fontWeight: '700', letterSpacing: 0.8, fontSize: 10 },
+  paymentsLabel: { ...typography.caption, color: colors.slateDeep, fontWeight: '700', letterSpacing: 0, fontSize: 13 },
   payment: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  paymentTitle: { ...typography.body, color: colors.waterInk, fontSize: 13 },
+  paymentTitle: { ...typography.body, color: colors.ink, fontSize: 13 },
   paymentMeta: { ...typography.caption, color: colors.slateDeep, fontSize: 11 },
   paymentRight: { alignItems: 'flex-end' },
-  paymentAmount: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 14 },
+  paymentAmount: { ...typography.bodyStrong, color: colors.ink, fontSize: 14 },
   refunded: { ...typography.caption, color: colors.amberDeep, fontSize: 11 },
   pressed: { opacity: 0.85 },
 });

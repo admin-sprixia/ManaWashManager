@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { customerRepo, jobRepo, shopPlanRepo } from '@mana/db';
+import { customerRepo, jobRepo, memberCardRepo, shopPlanRepo } from '@mana/db';
 import { PLAN_WASHES_A_MONTH, VEHICLE_MAKE_MAX, normalizePhone, type JobStatus } from '@mana/domain';
 import { occurredAt } from '../lib/clientTime';
 import { requireAuth } from '../middleware/auth';
@@ -81,8 +81,15 @@ export const shopPlanRoutes = new Hono<{ Bindings: Env }>()
   )
   /** A vehicle's running shop plans here, and whether each can pay for a wash today. */
   .get('/vehicle', zValidator('query', z.object({ registrationNumber: registrationSchema })), async (c) => {
-    const plans = await shopPlanRepo.forVehicle(c.env.DB, c.get('session').shopId, c.req.valid('query').registrationNumber, new Date());
-    return c.json({ plans });
+    const { registrationNumber } = c.req.valid('query');
+    const { shopId } = c.get('session');
+    const now = new Date();
+    const [plans, renew] = await Promise.all([
+      shopPlanRepo.forVehicle(c.env.DB, shopId, registrationNumber, now),
+      memberCardRepo.toRenew(c.env.DB, shopId, { registrationNumber }, now),
+    ]);
+    // One line for a card: its time is up, so it's there to renew, not to use.
+    return c.json({ plans: plans.filter((p) => !p.card || !renew.some((r) => r.id === p.card!.id)), renew });
   })
   /** Sells a plan for a vehicle: the customer and vehicle are found or added, and the bill is paid. */
   .post('/sell', zValidator('json', sellSchema), async (c) => {

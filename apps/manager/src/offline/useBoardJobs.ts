@@ -4,7 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { api } from '../api/client';
 import { NetworkError } from '../api/network';
 import { CacheKeys, readCache, writeCache } from './cache';
-import { applyOutbox } from './optimistic';
+import { applyOutbox, overlay } from './optimistic';
 import { useSync } from './SyncProvider';
 import type { BoardJob } from './types';
 
@@ -27,7 +27,10 @@ interface CachedBoard {
  * delivers something.
  */
 export function useBoardJobs() {
-  const { shopItems: items, version } = useSync();
+  const { shopItems: items, landed, version } = useSync();
+  /** When the shown download was asked for: anything sent after that is still laid on top. */
+  const [fetchedFrom, setFetchedFrom] = useState(0);
+  const latest = useRef(0);
   const [serverJobs, setServerJobs] = useState<BoardJob[]>([]);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,6 +38,7 @@ export function useBoardJobs() {
   const hydrated = useRef(false);
 
   const refresh = useCallback(async () => {
+    const from = Date.now();
     try {
       const res = await api.jobs.today.$get();
       if (!res.ok) {
@@ -45,10 +49,14 @@ export function useBoardJobs() {
         return;
       }
       const data = (await res.json()) as unknown as BoardJob[];
+      // A slower, older answer never replaces a newer one.
+      if (from < latest.current) return;
+      latest.current = from;
       const now = Date.now();
       // One redraw of the board, not one per value.
       unstable_batchedUpdates(() => {
         setServerJobs(data);
+        setFetchedFrom(from);
         setFetchedAt(now);
         setError(null);
         setLoading(false);
@@ -86,7 +94,7 @@ export function useBoardJobs() {
     if (version > 0) void refresh();
   }, [version, refresh]);
 
-  const jobs = useMemo(() => applyOutbox(serverJobs, items), [serverJobs, items]);
+  const jobs = useMemo(() => applyOutbox(serverJobs, overlay(landed, items, fetchedFrom)), [serverJobs, landed, items, fetchedFrom]);
   useEffect(() => {
     lastBoard = new Map(jobs.map((j) => [j.id, j]));
   }, [jobs]);

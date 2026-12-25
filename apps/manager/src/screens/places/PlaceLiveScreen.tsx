@@ -36,7 +36,6 @@ export function PlaceLiveScreen({ navigation, route }: Props) {
     <ScreenContainer noPadding>
       <ScrollView contentContainerStyle={styles.scroll}>
         <ScreenHero
-          tone="teal"
           eyebrow="Approved"
           title="It’s live!"
           meta={`${placeTitle(place)} · ${describeWashDays(place.washDays)} at ${time12(place.washTime)}${first ? `\nFirst wash day: ${formatDay(first)}` : ''}`}
@@ -48,12 +47,12 @@ export function PlaceLiveScreen({ navigation, route }: Props) {
         />
 
         <View style={styles.stats}>
-          <View style={[styles.stat, { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' }]}>
+          <View style={[styles.stat, { backgroundColor: colors.surface, borderColor: '#BAE6FD' }]}>
             <Text style={[styles.statValue, { color: '#0369A1' }]}>{units}</Text>
             <Text style={styles.statLabel}>{`${noun}s on the list`}</Text>
           </View>
-          <View style={[styles.stat, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
-            <Text style={[styles.statValue, { color: '#6D28D9' }]}>{place.setup.team.length}</Text>
+          <View style={[styles.stat, { backgroundColor: colors.surface, borderColor: colors.indigoMist }]}>
+            <Text style={[styles.statValue, { color: colors.indigoTile }]}>{place.setup.team.length}</Text>
             <Text style={styles.statLabel}>in the team</Text>
           </View>
         </View>

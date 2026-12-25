@@ -5,17 +5,16 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { InferResponseType } from 'hono/client';
 import {
   ScreenContainer,
-  ScreenHeader,
   showAlert,
   showToast,
   IconPlus,
   IconTrash,
   colors,
   radius,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHeader } from '../components/page/PageHeader';
 import { Band, BandRow, ScreenHero, SectionTitle } from '../components/ScreenChrome';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
@@ -23,6 +22,7 @@ import { BranchPricesPane } from './branchPrices/BranchPricesPane';
 import type { BranchSheet, SheetService } from './branchPrices/types';
 import { isVehicleClassKey, parseVehicleCategory, VEHICLE_CLASSES, type VehicleClassKey } from '@mana/domain';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 type Network = InferResponseType<(typeof api)['services']['network']['$get'], 200>;
 type SettingsScreenProps = NativeStackScreenProps<RootStackParamList, 'Settings'>;
@@ -122,20 +122,18 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const vehicleCount = sheet?.groups.find((g) => g.key === group)?.sizes.reduce((n, z) => n + z.vehicles.length, 0) ?? 0;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="This branch’s prices" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="This branch’s prices" onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ScreenHero
-          eyebrow={`THIS BRANCH · ${groupDef.name.toUpperCase()}`}
+          eyebrow={groupDef.name}
           title={sheet ? `${sheet.bookName} prices` : 'Your prices'}
           meta={
             !sheet
               ? 'Mana Wash HQ’s prices for each vehicle you wash.'
               : sheet.policy.branchOverrides
-                ? `HQ’s prices for this branch. You can charge ${sheet.policy.maxDecreasePct}% less to ${sheet.policy.maxIncreasePct}% more.`
-                : 'HQ’s prices for this branch. HQ has fixed them for every branch.'
+                ? `You can go ${sheet.policy.maxDecreasePct}% below or ${sheet.policy.maxIncreasePct}% above.`
+                : 'Set by HQ for every branch.'
           }
           chips={[
             { label: 'Your prices', value: ownPrices },
@@ -144,26 +142,11 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
           ]}
         />
 
-        <View style={styles.segmentWrap}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupScroll}>
-            <View style={styles.segment}>
-              {groups.map((c) => {
-                const on = group === c.key;
-                return (
-                  <Pressable
-                    key={c.key}
-                    onPress={() => setGroup(c.key)}
-                    style={[styles.segmentBtn, on && styles.segmentBtnOn]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.segmentLabel, on && styles.segmentLabelOn]}>{c.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </ScrollView>
-        </View>
+        <Tabs scroll inset
+          items={groups.map((c) => ({ key: c.key, label: c.name }))}
+          value={group}
+          onChange={setGroup}
+        />
 
         {sheet && sheet.services.length > 0 ? (
           <BranchPricesPane
@@ -211,26 +194,10 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   pad: { paddingHorizontal: spacing.md },
-  content: { paddingTop: spacing.xs, gap: spacing.sm },
-  segmentWrap: { paddingHorizontal: spacing.md },
+  content: { gap: spacing.md },
   band: { marginTop: spacing.xs },
   pressed: { opacity: 0.85 },
-  groupScroll: { flexGrow: 1 },
-  segment: { flexGrow: 1, flexDirection: 'row', backgroundColor: '#E8F1F8', borderRadius: radius.pill, padding: 4 },
-  segmentBtn: {
-    flexGrow: 1,
-    flexBasis: 'auto',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 40,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
-  },
-  segmentBtnOn: { backgroundColor: colors.white, ...shadow('sm') },
-  segmentLabel: { ...typography.bodyStrong, fontSize: 15, color: colors.slateDeep },
-  segmentLabelOn: { color: colors.waterDeep, fontWeight: '700' },
   offerPill: {
     flexDirection: 'row',
     alignItems: 'center',

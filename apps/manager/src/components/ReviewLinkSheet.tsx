@@ -260,7 +260,7 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.sm + 2,
     paddingRight: spacing.sm + 4,
   },
-  inputFocus: { borderColor: colors.water, backgroundColor: colors.white },
+  inputFocus: { borderColor: colors.indigoTile, backgroundColor: colors.white },
   inputError: { borderColor: '#FCA5A5' },
   inputIcon: {
     width: 30,
@@ -291,8 +291,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 42,
-    borderRadius: radius.pill,
-    backgroundColor: colors.waterPale,
+    borderRadius: 13,
+    backgroundColor: colors.white, borderWidth: 1, borderColor: '#D3DBF5',
   },
   actionOff: { opacity: 0.45 },
   actionText: { ...typography.label, fontSize: 13.5, color: colors.waterDeep },
@@ -340,5 +340,4 @@ const styles = StyleSheet.create({
   },
   stepNumText: { ...typography.caption, fontSize: 11.5, fontWeight: '800', color: colors.waterDeep, letterSpacing: 0 },
   stepText: { ...typography.body, fontSize: 13.5, color: colors.slateDeep, flex: 1, lineHeight: 19 },
-  error: { ...typography.label, color: colors.danger, textTransform: 'none', flex: 1 },
 });

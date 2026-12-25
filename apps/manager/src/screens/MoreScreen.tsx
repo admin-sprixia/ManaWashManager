@@ -1,45 +1,43 @@
 import React, { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ScreenContainer,
-  ScreenHeader,
-  Avatar,
   showAlert,
   IconAlert,
+  IconCheck,
+  IconChevronLeft,
+  IconCloudOff,
+  IconEdit,
+  IconSync,
+  colors,
+  spacing,
+  typography,
   IconBox,
   IconBug,
   IconCalendarCheck,
   IconCar,
+  IconCarSide,
   IconChart,
-  IconCheck,
-  IconCloudOff,
   IconDrawer,
-  IconEdit,
+  IconDropletOutline,
   IconGift,
-  IconTag,
+  IconMapPin,
+  IconPerson,
   IconReceipt,
   IconRupee,
-  IconShield,
-  IconSparkle,
+  IconStar,
   IconStore,
-  IconSync,
+  IconTag,
   IconUsers,
-  colors,
-  radius,
-  spacing,
-  typography,
+  IconWallet,
 } from '@mana/ui';
-import { EdgeGroup, EdgeRow, Pill } from '../components/EdgeList';
-import { ScreenHero, SectionTitle } from '../components/ScreenChrome';
+import { NightArt } from '../components/art/NightArt';
+import { BoardStatusStrip } from '../components/board/BoardHeader';
+import { SectionTitle } from '../components/ScreenChrome';
+import { Tile, TileCard } from '../components/TileCard';
 import { EditProfileSheet } from '../components/EditProfileSheet';
 import { ShopSwitcherSheet } from '../components/ShopSwitcherSheet';
 import { EarningsCard } from '../components/EarningsCard';
@@ -55,6 +53,9 @@ import { describeOp } from '../offline/types';
 import { APP_VERSION } from '../config/app';
 import { formatDateTime } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+
+/** Quiet text on the night sky. */
+const SOFT = '#B4C2FF';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'More'>;
 
@@ -81,17 +82,12 @@ export function MoreScreen({ navigation }: Props) {
     retry,
     discard,
   } = useSync();
+  const insets = useSafeAreaInsets();
+  /** Scrolled off the top, so the clock needs its own dark strip. */
+  const [scrolled, setScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [branchesOpen, setBranchesOpen] = useState(false);
-  const {
-    unseenErrors,
-    info: shop,
-    stock,
-    lowStock,
-    myShops,
-    rewards,
-    rewardsOn,
-  } = useShop();
+  const { unseenErrors, info: shop, stock, lowStock, myShops, rewards } = useShop();
   const giftsOwed = rewards?.giftsOwed ?? 0;
   const productCount = stock.filter((s) => s.forSale).length;
   const productsLow = stock.filter((s) => s.forSale && s.level !== 'ok').length;
@@ -151,123 +147,161 @@ export function MoreScreen({ navigation }: Props) {
     );
   };
 
-  const syncStatus = !online
+  const sync = !online
     ? {
+        Icon: IconCloudOff,
+        color: '#FFD9A0',
         title: 'Offline',
-        subtitle:
-          pendingCount > 0 ? `${pendingCount} waiting to sync` : 'Changes save on this phone',
-        tone: 'amber' as const,
+        note: pendingCount > 0 ? `${pendingCount} waiting to send` : 'Changes save on this phone',
       }
-    : pendingCount > 0
+    : failedCount > 0
       ? {
-          title: 'Syncing…',
-          subtitle: `${pendingCount} change${pendingCount === 1 ? '' : 's'} left`,
-          tone: 'water' as const,
+          Icon: IconAlert,
+          color: '#FFB4B4',
+          title: 'Needs a look',
+          note: `${failedCount} couldn’t send`,
         }
-      : failedCount > 0
-        ? {
-            title: 'Needs attention',
-            subtitle: `${failedCount} couldn’t sync`,
-            tone: 'danger' as const,
-          }
+      : pendingCount > 0
+        ? { Icon: IconSync, color: SOFT, title: 'Sending', note: `${pendingCount} left` }
         : {
-            title: 'All synced',
-            subtitle: lastSyncedAt
-              ? `Last sync ${timeAgo(lastSyncedAt).toLowerCase()}`
-              : 'Nothing waiting to send',
-            tone: 'teal' as const,
+            Icon: IconCheck,
+            color: '#8FF0C0',
+            title: 'All saved',
+            note: lastSyncedAt ? timeAgo(lastSyncedAt) : 'Nothing waiting',
           };
+  // With the shop's setup for an owner, with the daily ones for everyone else.
+  const menuTile = (
+    <Tile
+      Icon={IconDropletOutline}
+      label="Menu"
+      hint="Washes and prices by vehicle; share as PDF"
+      onPress={() => navigation.navigate('Menu')}
+    />
+  );
+  const sizeTile = (
+    <Tile
+      Icon={IconCarSide}
+      label="Size guide"
+      hint="Which size every car and bike is priced as"
+      onPress={() => navigation.navigate('VehicleGuide')}
+    />
+  );
+  const phone =
+    user.phone.length === 10 ? `${user.phone.slice(0, 5)} ${user.phone.slice(5)}` : user.phone;
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="More" onBack={() => navigation.goBack()} />
-      </View>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Pressable
-          onPress={() => setProfileOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Edit profile"
-        >
-          <ScreenHero
-            eyebrow={USER_ROLE_LABEL[user.role]}
-            title={user.name}
-            meta={`+91 ${
-              user.phone.length === 10 ? `${user.phone.slice(0, 5)} ${user.phone.slice(5)}` : user.phone
-            }${shop ? ` · ${shop.name}` : ''}`}
-            tone={failedCount > 0 ? 'danger' : !online ? 'alert' : 'brand'}
-            right={
-              <View style={styles.heroRight}>
-                <View style={styles.editBtn}>
-                  <IconEdit size={14} color={colors.white} />
-                  <Text style={styles.editText}>Edit</Text>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 8)}
+      >
+        <View>
+          <NightArt
+            lotus={{ x: -78, foot: insets.top + 154, h: 132 }}
+            starsTo={0.5}
+            wave={{ color: colors.surface, depth: 0.7 }}
+          />
+          <View style={[styles.hero, { paddingTop: insets.top + spacing.sm }]}>
+            <View style={styles.top}>
+              <Pressable
+                onPress={() => navigation.goBack()}
+                style={({ pressed }) => [styles.square, pressed && styles.squareOn]}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+              >
+                <IconChevronLeft size={21} color={colors.white} />
+              </Pressable>
+              <Text style={styles.heading} accessibilityRole="header">
+                More
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={() => setProfileOpen(true)}
+              style={({ pressed }) => [styles.me, pressed && styles.dim]}
+              accessibilityRole="button"
+              accessibilityLabel={`${user.name}, ${USER_ROLE_LABEL[user.role]}. Edit profile`}
+            >
+              <View>
+                <View style={styles.photo}>
+                  <Text style={styles.initial} maxFontSizeMultiplier={1}>
+                    {user.name.trim().charAt(0).toUpperCase()}
+                  </Text>
                 </View>
-                <View style={styles.heroAvatar}>
-                  <Avatar name={user.name} id={user.id} size={40} />
+                <View style={styles.pencil}>
+                  <IconEdit size={13} color="#3446B4" />
                 </View>
               </View>
-            }
-            chips={[
-              { label: 'Sync', value: online ? (pendingCount > 0 ? 'Syncing' : 'Synced') : 'Offline' },
-              ...(myShops.length > 0 ? [{ label: 'Branches', value: myShops.length }] : []),
-              ...(lowStock > 0 ? [{ label: 'Low stock', value: lowStock }] : []),
-            ]}
-          />
-        </Pressable>
+              <View style={styles.flex}>
+                <Text
+                  style={styles.name}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                >
+                  {user.name}
+                </Text>
+                <Text style={styles.soft} numberOfLines={1}>
+                  {[USER_ROLE_LABEL[user.role], shop ? `${shop.name} ${shop.code}` : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+                <Text style={styles.soft}>+91 {phone}</Text>
+              </View>
+            </Pressable>
 
-        <SectionTitle>Sync</SectionTitle>
-        <EdgeGroup>
-          <EdgeRow
-            icon={
-              !online ? (
-                <IconCloudOff size={18} color={colors.amberDeep} />
-              ) : failedCount > 0 ? (
-                <IconAlert size={18} color={colors.danger} />
-              ) : pendingCount > 0 ? (
-                <IconSync size={18} color={colors.waterDeep} />
+            <View style={styles.sync}>
+              <sync.Icon size={20} color={sync.color} />
+              <View style={styles.flex}>
+                <Text style={styles.syncTitle}>{sync.title}</Text>
+                <Text style={styles.syncNote}>{sync.note}</Text>
+              </View>
+              {syncing ? (
+                <ActivityIndicator color={colors.white} style={styles.syncBusy} />
               ) : (
-                <IconCheck size={18} color={colors.teal} />
-              )
-            }
-            iconBg={
-              syncStatus.tone === 'amber'
-                ? '#FEF3C7'
-                : syncStatus.tone === 'danger'
-                  ? '#FEE2E2'
-                  : syncStatus.tone === 'teal'
-                    ? '#CCFBF1'
-                    : colors.waterPale
-            }
-            title={syncStatus.title}
-            subtitle={syncStatus.subtitle}
-            right={
-              syncing ? (
-                <ActivityIndicator color={colors.water} />
-              ) : (
-                <Pressable onPress={() => void syncNow()} hitSlop={8} style={styles.syncBtn}>
+                <Pressable
+                  onPress={() => void syncNow()}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.syncBtn, pressed && styles.squareOn]}
+                  accessibilityRole="button"
+                >
                   <Text style={styles.syncBtnText}>Sync now</Text>
                 </Pressable>
-              )
-            }
-          />
-          {failed.map((item) => (
-            <View key={item.id} style={styles.failedRow}>
-              <View style={styles.failedCopy}>
-                <Text style={styles.failedTitle}>{describeOp(item.op)}</Text>
-                <Text style={styles.failedError}>{item.error ?? 'Rejected by the server.'}</Text>
-                <Text style={styles.failedMeta}>Saved {formatDateTime(item.createdAt)}</Text>
-              </View>
-              <View style={styles.failedActions}>
-                <Pressable onPress={() => void retry(item.id)} style={styles.retryBtn} hitSlop={6}>
-                  <Text style={styles.retryText}>Retry</Text>
-                </Pressable>
-                <Pressable onPress={() => confirmDiscard(item.id, describeOp(item.op))} hitSlop={6}>
-                  <Text style={styles.discardText}>Discard</Text>
-                </Pressable>
-              </View>
+              )}
             </View>
-          ))}
-        </EdgeGroup>
+          </View>
+        </View>
+
+        {failed.length > 0 ? (
+          <View style={styles.card}>
+            {failed.map((item) => (
+              <View key={item.id} style={styles.failedRow}>
+                <View style={styles.failedCopy}>
+                  <Text style={styles.failedTitle}>{describeOp(item.op)}</Text>
+                  <Text style={styles.failedError}>{item.error ?? 'Rejected by the server.'}</Text>
+                  <Text style={styles.failedMeta}>Saved {formatDateTime(item.createdAt)}</Text>
+                </View>
+                <View style={styles.failedActions}>
+                  <Pressable
+                    onPress={() => void retry(item.id)}
+                    style={styles.retryBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.retryText}>Retry</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => confirmDiscard(item.id, describeOp(item.op))}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.discardText}>Discard</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {mineElsewhere > 0 ? (
           <Text style={styles.footnote}>
             {mineElsewhere} change{mineElsewhere === 1 ? '' : 's'} you made at another branch{' '}
@@ -283,7 +317,7 @@ export function MoreScreen({ navigation }: Props) {
           </Text>
         ) : null}
         {canManageTeam && teammates.length > 0 ? (
-          <EdgeGroup>
+          <View style={styles.card}>
             {teammates.map((item) => {
               const who = item.userName.split(/\s+/)[0] ?? 'A teammate';
               return (
@@ -296,14 +330,17 @@ export function MoreScreen({ navigation }: Props) {
                     {item.error ? <Text style={styles.failedError}>{item.error}</Text> : null}
                   </View>
                   <View style={styles.failedActions}>
-                    <Pressable onPress={() => confirmDiscardTheirs(item.id, who, describeOp(item.op))} hitSlop={6}>
+                    <Pressable
+                      onPress={() => confirmDiscardTheirs(item.id, who, describeOp(item.op))}
+                      hitSlop={6}
+                    >
                       <Text style={styles.discardText}>Discard</Text>
                     </Pressable>
                   </View>
                 </View>
               );
             })}
-          </EdgeGroup>
+          </View>
         ) : null}
 
         {!isOwner ? (
@@ -313,253 +350,257 @@ export function MoreScreen({ navigation }: Props) {
           </>
         ) : null}
 
-        <SectionTitle meta={shop ? `${shop.name} · code ${shop.code}` : undefined}>Branch</SectionTitle>
-        <EdgeGroup>
-          <EdgeRow
-            icon={<IconReceipt size={19} color="#8A5A12" />}
-            iconBg="#FCEFD6"
-            title="Menu"
-            subtitle="Hub, community and doorstep menus by vehicle; share as PDF"
-            onPress={() => navigation.navigate('Menu')}
+        <TileCard title="Every day">
+          <Tile
+            Icon={IconPerson}
+            label="Customers"
+            hint="Find, add or change a customer"
+            onPress={() => navigation.navigate('Customers')}
           />
-        </EdgeGroup>
-        {isOwner ? (
-          <EdgeGroup>
-            <EdgeRow
-              icon={<IconChart size={19} color={colors.waterDeep} />}
-              title="Reports"
-              subtitle="Revenue, expenses, net and exports"
-              onPress={() => navigation.navigate('Reports')}
-            />
-            <EdgeRow
-              icon={<IconShield size={19} color={colors.tealDeep} />}
-              iconBg="#CCFBF1"
-              title="Staff report"
-              subtitle="Sales, commission and days worked per person"
-              onPress={() => navigation.navigate('StaffReport')}
-            />
-            <EdgeRow
-              icon={<IconCalendarCheck size={19} color={colors.tealDeep} />}
-              iconBg="#CCFBF1"
-              title="Attendance"
-              subtitle="Mark who worked today"
-              onPress={() => navigation.navigate('Attendance')}
-            />
-            <EdgeRow
-              icon={<IconUsers size={19} color="#5B21B6" />}
-              iconBg="#EDE9FE"
-              title="Team"
-              subtitle="Add staff and managers, reset PINs"
-              onPress={() => navigation.navigate('Team')}
-            />
-          </EdgeGroup>
-        ) : isManager ? (
-          <EdgeGroup>
-            <EdgeRow
-              icon={<IconCalendarCheck size={19} color={colors.tealDeep} />}
-              iconBg="#CCFBF1"
-              title="Attendance"
-              subtitle="Mark who worked today"
-              onPress={() => navigation.navigate('Attendance')}
-            />
-            <EdgeRow
-              icon={<IconUsers size={19} color="#5B21B6" />}
-              iconBg="#EDE9FE"
-              title="Team"
-              subtitle="Add staff and reset their PINs"
-              onPress={() => navigation.navigate('Team')}
-            />
-          </EdgeGroup>
-        ) : null}
-
-        {isOwner ? (
-          <EdgeGroup>
-            <EdgeRow
-              icon={<IconRupee size={19} color={colors.amberDeep} />}
-              iconBg="#FEF3C7"
-              title="Prices"
-              subtitle="This branch’s prices and staff commission"
-              onPress={() => navigation.navigate('Settings')}
-            />
-            <EdgeRow
-              icon={<IconCar size={19} color={colors.waterDeep} />}
-              title="Vehicles"
-              subtitle="What this branch washes, by size"
-              onPress={() => navigation.navigate('BranchVehicles')}
-            />
-            <EdgeRow
-              icon={<IconSparkle size={19} color={colors.indigo} />}
-              iconBg={colors.indigoPale}
-              title="How this branch washes"
-              subtitle="Shop, community and doorstep, and their teams"
-              onPress={() => navigation.navigate('ServicePoints')}
-            />
-            <EdgeRow
-              icon={<IconStore size={19} color={colors.waterDeep} />}
-              title="Branch details"
-              subtitle="Name, contact, hours, location, UPI, review link"
-              onPress={() => navigation.navigate('BranchProfile')}
-            />
-            <EdgeRow
-              icon={<IconBug size={19} color={colors.slateDeep} />}
-              iconBg="#F1F5F9"
-              title="Error log"
-              subtitle={unseenErrors > 0 ? `${unseenErrors} new since you last looked` : 'App crashes and server errors'}
-              right={
-                unseenErrors > 0 ? <Pill label={unseenErrors > 99 ? '99+' : String(unseenErrors)} tone="danger" /> : undefined
-              }
-              onPress={() => navigation.navigate('ErrorLog')}
-            />
-          </EdgeGroup>
-        ) : null}
-
-        <EdgeGroup>
-          <EdgeRow
-            icon={<IconDrawer size={19} color={colors.tealDeep} />}
-            iconBg="#CCFBF1"
-            title="Cash drawer"
-            subtitle="Count the cash box morning and night"
-            onPress={() => navigation.navigate('Cash')}
-          />
-          <EdgeRow
-            icon={<IconReceipt size={19} color={colors.waterDeep} />}
-            title="Expenses"
-            subtitle={isOwner ? 'Log and review shop spending' : 'Log what you spent for the shop'}
-            onPress={() => navigation.navigate('Expenses')}
-          />
-          <EdgeRow
-            icon={<IconBox size={19} color={lowStock > 0 ? colors.amberDeep : colors.waterDeep} />}
-            iconBg={lowStock > 0 ? '#FEF3C7' : undefined}
-            title="Inventory"
-            subtitle={
-              lowStock > 0
-                ? `${lowStock} item${lowStock === 1 ? '' : 's'} running low — buy soon`
-                : stock.length > 0
-                  ? `${stock.length} item${stock.length === 1 ? '' : 's'} in stock · log what you use`
-                  : isOwner
-                    ? 'Track shampoo, wax, cloths and bill books'
-                    : 'Log the stock you use'
-            }
-            right={lowStock > 0 ? <Pill label={String(lowStock)} tone="amber" /> : undefined}
-            onPress={() => navigation.navigate('Inventory')}
+          <Tile
+            Icon={IconWallet}
+            label="Membership cards"
+            hint="Scan, sell and use cards"
+            onPress={() => navigation.navigate('MemberCards')}
           />
           {productCount > 0 || isOwner ? (
-            <EdgeRow
-              icon={<IconTag size={19} color="#7C3AED" />}
-              iconBg="#F3EEFF"
-              title="Sell products"
-              subtitle={
-                productCount > 0
-                  ? `${productCount} product${productCount === 1 ? '' : 's'} for sale${productsLow > 0 ? ` · ${productsLow} low` : ''}`
-                  : 'Sell additives, fresheners and cloths at the counter'
-              }
-              right={productsLow > 0 ? <Pill label={String(productsLow)} tone="amber" /> : undefined}
+            <Tile
+              Icon={IconTag}
+              label="Sell products"
+              hint={productsLow > 0 ? `${productsLow} running low` : undefined}
+              badge={productsLow}
               onPress={() => navigation.navigate('Products')}
             />
           ) : null}
-          <EdgeRow
-            icon={<IconGift size={19} color={giftsOwed > 0 ? '#C2410C' : colors.amberDeep} />}
-            iconBg={giftsOwed > 0 ? '#FFEDD5' : '#FEF3C7'}
-            title="Rewards"
-            subtitle={
-              giftsOwed > 0
-                ? `${giftsOwed} welcome gift item${giftsOwed === 1 ? '' : 's'} still owed`
-                : rewardsOn
-                  ? 'Stamp cards and welcome gifts are on'
-                  : isOwner
-                    ? 'Stamp cards for a free wash, and a welcome gift for new cars'
-                    : 'Stamp cards and welcome gifts'
-            }
-            right={giftsOwed > 0 ? <Pill label={String(giftsOwed)} tone="amber" /> : undefined}
+          <Tile
+            Icon={IconDrawer}
+            label="Cash drawer"
+            hint="Count the cash box morning and night"
+            onPress={() => navigation.navigate('Cash')}
+          />
+          <Tile
+            Icon={IconReceipt}
+            label="Expenses"
+            hint="What was spent for the shop"
+            onPress={() => navigation.navigate('Expenses')}
+          />
+          <Tile
+            Icon={IconBox}
+            label="Inventory"
+            hint={lowStock > 0 ? `${lowStock} running low, buy soon` : 'Log the stock you use'}
+            badge={lowStock}
+            onPress={() => navigation.navigate('Inventory')}
+          />
+          <Tile
+            Icon={IconGift}
+            label="Rewards"
+            hint={giftsOwed > 0 ? `${giftsOwed} gifts still owed` : 'Stamp cards and welcome gifts'}
+            badge={giftsOwed}
             onPress={() => navigation.navigate('Rewards')}
           />
-          <EdgeRow
-            icon={<IconCar size={19} color={colors.indigo} />}
-            iconBg={colors.indigoPale}
-            title="Vehicle size guide"
-            subtitle="Which size (S, M, L, XL) every car and bike is priced as"
-            onPress={() => navigation.navigate('VehicleGuide')}
-          />
-        </EdgeGroup>
+          {isOwner ? null : menuTile}
+          {isOwner ? null : sizeTile}
+          {myShops.length > 1 ? (
+            <Tile Icon={IconSync} label="Switch branch" onPress={() => setBranchesOpen(true)} />
+          ) : null}
+        </TileCard>
 
-        {myShops.length > 1 ? (
-          <EdgeGroup>
-            <EdgeRow
-              icon={<IconSync size={18} color={colors.waterDeep} />}
-              title="Switch branch"
-              subtitle={`You work at ${myShops.length} branches · also at the top of the home screen`}
-              onPress={() => setBranchesOpen(true)}
+        {isOwner || isManager ? (
+          <TileCard title={isOwner ? 'Reports and team' : 'Team'}>
+            {isOwner ? (
+              <Tile
+                Icon={IconChart}
+                label="Reports"
+                hint="Money, expenses, profit and PDF"
+                onPress={() => navigation.navigate('Reports')}
+              />
+            ) : null}
+            {isOwner ? (
+              <Tile
+                Icon={IconStar}
+                label="Staff report"
+                hint="Sales, commission and days worked per person"
+                onPress={() => navigation.navigate('StaffReport')}
+              />
+            ) : null}
+            <Tile
+              Icon={IconCalendarCheck}
+              label="Attendance"
+              hint="Mark who worked today"
+              onPress={() => navigation.navigate('Attendance')}
             />
-          </EdgeGroup>
+            <Tile
+              Icon={IconUsers}
+              label="Team"
+              hint="Add people, reset PINs"
+              onPress={() => navigation.navigate('Team')}
+            />
+          </TileCard>
         ) : null}
 
-        {businessAdmin ? (
-          <>
-            <SectionTitle>Mana Wash HQ</SectionTitle>
-            <HqToolsGroup />
-          </>
+        {isOwner ? (
+          <TileCard title="Shop setup">
+            <Tile
+              Icon={IconRupee}
+              label="Prices"
+              hint="This branch’s prices and staff commission"
+              onPress={() => navigation.navigate('Settings')}
+            />
+            <Tile
+              Icon={IconCar}
+              label="Vehicles"
+              hint="What this branch washes, by size"
+              onPress={() => navigation.navigate('BranchVehicles')}
+            />
+            <Tile
+              Icon={IconMapPin}
+              label="Where we wash"
+              hint="Shop, community and doorstep, and their teams"
+              onPress={() => navigation.navigate('ServicePoints')}
+            />
+            <Tile
+              Icon={IconStore}
+              label="Branch details"
+              hint="Name, contact, hours, location, UPI, review link"
+              onPress={() => navigation.navigate('BranchProfile')}
+            />
+            {menuTile}
+            {sizeTile}
+            {/* HQ sees it with its own tools. */}
+            {businessAdmin ? null : (
+              <Tile
+                Icon={IconBug}
+                label="Error log"
+                hint="App crashes and server errors"
+                badge={unseenErrors}
+                onPress={() => navigation.navigate('ErrorLog')}
+              />
+            )}
+          </TileCard>
         ) : null}
 
-        <SectionTitle>Account</SectionTitle>
-        <AccountGroup onEditProfile={() => setProfileOpen(true)} senior={user.role !== 'staff' || businessAdmin} />
+        {businessAdmin ? <HqToolsGroup title="Mana Wash HQ" errorLog={isOwner} /> : null}
+
+        <AccountGroup
+          title="Account"
+          onEditProfile={() => setProfileOpen(true)}
+          senior={user.role !== 'staff' || businessAdmin}
+        />
 
         <Text style={styles.version}>Sri Mana Wash · v{APP_VERSION}</Text>
       </ScrollView>
+      <BoardStatusStrip visible={scrolled} />
 
       <EditProfileSheet visible={profileOpen} onClose={() => setProfileOpen(false)} />
-      <ShopSwitcherSheet
-        visible={branchesOpen}
-        onClose={() => setBranchesOpen(false)}
-      />
+      <ShopSwitcherSheet visible={branchesOpen} onClose={() => setBranchesOpen(false)} />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm },
-  heroRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  heroAvatar: {
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.85)',
+  flex: { flex: 1 },
+  dim: { opacity: 0.7 },
+  scroll: { paddingBottom: spacing.xl, gap: 12 },
+  hero: { paddingHorizontal: spacing.md + 4, paddingBottom: 56, gap: 18 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  square: {
+    width: 44,
+    height: 44,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(155,174,245,0.16)',
   },
-  editBtn: {
+  squareOn: { backgroundColor: 'rgba(155,174,245,0.36)' },
+  heading: {
+    ...typography.heading,
+    flex: 1,
+    fontSize: 21,
+    letterSpacing: -0.3,
+    color: colors.white,
+  },
+  me: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  photo: {
+    width: 70,
+    height: 70,
+    borderRadius: 24,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initial: { fontSize: 31, lineHeight: 38, fontWeight: '800', color: '#3446B4' },
+  pencil: {
+    position: 'absolute',
+    right: -4,
+    bottom: -2,
+    width: 25,
+    height: 25,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.nightMid,
+    backgroundColor: colors.white,
+  },
+  name: {
+    fontSize: 27,
+    lineHeight: 34,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+    color: colors.white,
+  },
+  soft: { ...typography.body, fontSize: 14.5, lineHeight: 20, color: SOFT },
+  sync: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: 6,
+    gap: 12,
+    minHeight: 60,
+    paddingLeft: 16,
+    paddingRight: 10,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: 'rgba(155,174,245,0.14)',
   },
-  editText: { ...typography.label, color: colors.white, fontSize: 12 },
+  syncTitle: { ...typography.bodyStrong, fontSize: 15.5, color: colors.white },
+  syncNote: { ...typography.body, fontSize: 13, lineHeight: 17, color: SOFT },
+  syncBusy: { marginRight: 14 },
   syncBtn: {
-    borderRadius: radius.pill,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(155,174,245,0.2)',
+  },
+  syncBtnText: {
+    ...typography.label,
+    fontSize: 14,
+    letterSpacing: 0,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  card: {
+    marginHorizontal: spacing.md,
+    borderRadius: 22,
+    overflow: 'hidden',
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: 6,
   },
-  syncBtnText: { ...typography.label, color: colors.waterDeep, fontSize: 12 },
   failedRow: {
     flexDirection: 'row',
     gap: spacing.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 4,
-    backgroundColor: '#FFFBFB',
   },
   failedCopy: { flex: 1, gap: 2 },
-  failedTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
+  failedTitle: { ...typography.bodyStrong, color: colors.ink, fontSize: 15 },
   failedError: { ...typography.caption, color: colors.danger, letterSpacing: 0, fontSize: 13 },
   failedMeta: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
   failedActions: { alignItems: 'flex-end', justifyContent: 'center', gap: spacing.sm },
   retryBtn: {
-    backgroundColor: colors.water,
-    borderRadius: radius.pill,
+    backgroundColor: '#1F2C82',
+    borderRadius: 13,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
   },
@@ -576,6 +617,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.slate,
     textAlign: 'center',
-    marginTop: spacing.xl,
+    marginTop: spacing.sm,
   },
 });

@@ -103,8 +103,8 @@ android {
         applicationId "com.sprixia.srimanawash"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 10019
-        versionName "1.0.19"
+        versionCode 10020
+        versionName "1.0.20"
         manifestPlaceholders = [mapsApiKey: mapsApiKey]
         buildConfigField "boolean", "MAPS_ENABLED", mapsApiKey ? "true" : "false"
         // React Native's prebuilt libraries ship every ABI; keep only the ones gradle.properties
@@ -174,6 +174,8 @@ afterEvaluate {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // Membership cards: Google's QR scanner screen (CardScannerPackage.kt). Needs no camera permission.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

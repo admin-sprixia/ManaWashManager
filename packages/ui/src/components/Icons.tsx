@@ -74,12 +74,22 @@ export function IconPhone({ size = 18, color = '#0369A1' }: IconProps) {
 export function IconCar({ size = 18, color = '#0369A1' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M5 16 L7 10 H17 L19 16" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
-      <Path d="M3 16 H21" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M5 16 V18" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M19 16 V18" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Circle cx={7.5} cy={16} r={1.4} fill={color} />
-      <Circle cx={16.5} cy={16} r={1.4} fill={color} />
+      <Path
+        d="M5 10.6 L6.7 6.3 C7 5.5 7.7 5 8.5 5 H15.5 C16.3 5 17 5.5 17.3 6.3 L19 10.6"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M5.5 10.6 H18.5 C19.6 10.6 20.5 11.5 20.5 12.6 V17 H3.5 V12.6 C3.5 11.5 4.4 10.6 5.5 10.6 Z"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
+      <Path d="M6 17 V19.4 M18 17 V19.4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Circle cx={7.3} cy={13.8} r={1.15} fill={color} />
+      <Circle cx={16.7} cy={13.8} r={1.15} fill={color} />
     </Svg>
   );
 }
@@ -128,10 +138,8 @@ export function IconCalendar({ size = 18, color = '#0369A1' }: IconProps) {
 export function IconRupee({ size = 18, color = '#0369A1' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M7 6 H17" stroke={color} strokeWidth={2} strokeLinecap="round" />
-      <Path d="M7 10 H17" stroke={color} strokeWidth={2} strokeLinecap="round" />
       <Path
-        d="M9 6 C13 6 15 9 12.5 12 L7 18"
+        d="M6.5 4 H17.5 M6.5 8.6 H17.5 M9.4 4 C15.6 4 15.6 13.2 9.4 13.2 H6.5 L14.6 20.4"
         stroke={color}
         strokeWidth={2}
         strokeLinecap="round"

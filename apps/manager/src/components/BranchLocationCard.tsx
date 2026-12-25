@@ -8,8 +8,8 @@ import { mapsLink, pointText } from '../utils/geo';
 import { mapsEnabled, type Point } from '../utils/location';
 import { LocationPicker } from '../screens/places/communityParts';
 
-const BLUE = '#1D4ED8';
-const BLUE_PALE = '#EFF6FF';
+const BLUE = colors.indigoTile;
+const BLUE_PALE = colors.surface;
 
 /**
  * Where the branch is: a Google map of the pin, its numbers and pincode, a link to open it in
@@ -148,12 +148,12 @@ export function BranchLocationCard({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  card: { borderRadius: radius.xl, borderWidth: 1, borderColor: '#BFDBFE', overflow: 'hidden', backgroundColor: colors.white },
+  card: { borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: colors.white },
   cardEditing: { padding: spacing.md, gap: spacing.sm + 4, overflow: 'visible' },
   map: { height: 150, backgroundColor: BLUE_PALE },
   mapFallback: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  road: { position: 'absolute', left: 0, right: 0, height: 6, backgroundColor: '#DBEAFE' },
-  roadV: { position: 'absolute', top: 0, bottom: 0, width: 6, backgroundColor: '#DBEAFE' },
+  road: { position: 'absolute', left: 0, right: 0, height: 6, backgroundColor: colors.indigoPale },
+  roadV: { position: 'absolute', top: 0, bottom: 0, width: 6, backgroundColor: colors.indigoPale },
   pin: {
     width: 44,
     height: 44,
@@ -172,7 +172,7 @@ const styles = StyleSheet.create({
   value: { ...typography.bodyStrong, fontSize: 14.5, fontWeight: '800', color: colors.waterInk },
   actions: { flexDirection: 'row', gap: spacing.sm },
   btn: { flex: 1, height: 42, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 },
-  btnSoft: { backgroundColor: BLUE_PALE, borderWidth: 1, borderColor: '#BFDBFE' },
+  btnSoft: { backgroundColor: BLUE_PALE, borderWidth: 1, borderColor: colors.border },
   btnSolid: { backgroundColor: BLUE },
   btnText: { ...typography.label, fontSize: 14, fontWeight: '800' },
   pressed: { opacity: 0.8 },

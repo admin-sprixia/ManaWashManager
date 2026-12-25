@@ -101,7 +101,7 @@ export function CustomerRewards({ customerId }: { customerId: string }) {
   };
 
   if (withCards.length === 0 && owedCount === 0 && shown.giftsGiven.length === 0) {
-    return loading && !data ? <ActivityIndicator style={styles.loader} color={colors.water} /> : null;
+    return loading && !data ? <ActivityIndicator style={styles.loader} color="#3446B4" /> : null;
   }
 
   const plateOf = (vehicleId: string) => shown.vehicles.find((v) => v.vehicleId === vehicleId)?.registrationNumber;
@@ -112,7 +112,7 @@ export function CustomerRewards({ customerId }: { customerId: string }) {
         <Text style={styles.title}>Rewards</Text>
         {owedCount > 0 ? (
           <View style={styles.owedPill}>
-            <Text style={styles.owedPillText}>{owedCount} gift owed</Text>
+            <Text style={styles.owedPillText}>{owedCount} owed</Text>
           </View>
         ) : null}
       </View>
@@ -132,11 +132,11 @@ export function CustomerRewards({ customerId }: { customerId: string }) {
 
       {online && data && data.giftsOwed.length > 0 ? (
         <View style={styles.box}>
-          <Text style={styles.boxTitle}>Welcome gift still owed</Text>
+          <Text style={styles.boxTitle}>Gift to give</Text>
           {data.giftsOwed.map((g) => (
             <View key={g.id} style={styles.giftRow}>
               <View style={styles.giftIcon}>
-                <IconGift size={16} color={colors.white} />
+                <IconGift size={20} color="#3446B4" />
               </View>
               <View style={styles.flex}>
                 <Text style={styles.giftName} numberOfLines={1}>
@@ -192,43 +192,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.lg,
+    paddingHorizontal: spacing.md + 4,
+    marginTop: 8,
     marginBottom: spacing.xs,
   },
-  title: { ...typography.heading, color: colors.waterInk, fontSize: 18 },
-  owedPill: { backgroundColor: '#FFEDD5', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
-  owedPillText: { ...typography.caption, color: '#C2410C', fontWeight: '800', fontSize: 11 },
+  title: { ...typography.heading, color: colors.ink, fontSize: 17, letterSpacing: -0.2 },
+  owedPill: { backgroundColor: '#FFF6E0', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
+  owedPillText: { ...typography.caption, color: colors.amberDeep, fontWeight: '700', fontSize: 12.5, letterSpacing: 0 },
   plateRow: { paddingHorizontal: spacing.md, marginTop: spacing.sm },
   box: {
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
     padding: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: '#FFF7ED',
+    borderRadius: 22,
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#FDBA74',
+    borderColor: colors.border,
     gap: spacing.sm,
   },
-  boxTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
+  boxTitle: { ...typography.bodyStrong, color: colors.ink, fontSize: 15 },
   giftRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
   giftIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EA580C',
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.indigoPale,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  giftName: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
+  giftName: { ...typography.bodyStrong, color: colors.ink, fontSize: 15 },
   giftMeta: { ...typography.caption, color: colors.slateDeep, letterSpacing: 0, fontSize: 12.5 },
   giveBtn: {
     minWidth: 72,
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: '#EA580C',
+    borderRadius: 13,
+    backgroundColor: '#1F2C82',
   },
   giveText: { ...typography.label, color: colors.white },
   given: {

@@ -9,8 +9,10 @@ interface PinPadProps {
   disabled?: boolean;
   /** Bump this to shake the dots (wrong PIN). */
   errorKey?: number;
-  /** Dark variant sits on the gradient hero; light sits on white sheets. */
+  /** Dark: wide tiles on the night sign-in screen. Light: round keys on white sheets. */
   tone?: 'light' | 'dark';
+  /** Fills the empty bottom-left place, e.g. “Forgot PIN?”. */
+  corner?: React.ReactNode;
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'] as const;
@@ -19,7 +21,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'] as c
  * A big-target numeric keypad with PIN dots — wet hands and gloves at a wash bay need
  * 64pt keys, not the tiny system number pad. Dots grow up to `maxLength` as digits arrive.
  */
-export function PinPad({ value, onChange, maxLength = 6, disabled, errorKey = 0, tone = 'light' }: PinPadProps) {
+export function PinPad({ value, onChange, maxLength = 6, disabled, errorKey = 0, tone = 'light', corner }: PinPadProps) {
   const shake = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -58,21 +60,23 @@ export function PinPad({ value, onChange, maxLength = 6, disabled, errorKey = 0,
         })}
       </Animated.View>
 
-      <View style={styles.grid}>
+      <View style={[styles.grid, dark && styles.gridTiles]}>
         {KEYS.map((key, i) =>
           key === '' ? (
-            <View key={i} style={styles.key} />
+            <View key={i} style={[styles.key, dark && styles.tile]}>{corner}</View>
           ) : (
             <Pressable
               key={i}
               onPress={() => press(key)}
               onLongPress={key === 'back' ? () => onChange('') : undefined}
               disabled={disabled}
-              android_ripple={{ color: dark ? 'rgba(255,255,255,0.18)' : colors.waterPale, borderless: true }}
+              // (A borderless ripple hides a plain fill, so the dark tiles light up themselves.)
+              android_ripple={dark ? undefined : { color: colors.waterPale, borderless: true }}
               style={({ pressed }) => [
                 styles.key,
+                dark && styles.tile,
                 key !== 'back' && (dark ? styles.keyDark : styles.keyLight),
-                pressed && styles.keyPressed,
+                pressed && (dark ? styles.tilePressed : styles.keyPressed),
               ]}
               accessibilityRole="button"
               accessibilityLabel={key === 'back' ? 'Delete' : key}
@@ -93,13 +97,13 @@ export function PinPad({ value, onChange, maxLength = 6, disabled, errorKey = 0,
 const KEY_SIZE = 68;
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'center', gap: spacing.lg },
+  wrap: { alignSelf: 'stretch', alignItems: 'center', gap: spacing.lg },
   dots: { flexDirection: 'row', gap: 14, height: 18, alignItems: 'center' },
   dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
   dotLight: { borderColor: colors.waterLight },
-  dotDark: { borderColor: 'rgba(255,255,255,0.6)' },
+  dotDark: { borderColor: 'rgba(255,255,255,0.35)' },
   dotFilledLight: { backgroundColor: colors.waterDeep, borderColor: colors.waterDeep },
-  dotFilledDark: { backgroundColor: colors.white, borderColor: colors.white },
+  dotFilledDark: { backgroundColor: '#B4C2FF', borderColor: '#B4C2FF' },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -115,7 +119,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   keyLight: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  keyDark: { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
+  keyDark: { backgroundColor: 'rgba(155,174,245,0.12)', borderWidth: 1, borderColor: 'rgba(155,174,245,0.14)' },
+  gridTiles: { width: '100%', columnGap: 0, rowGap: 12, justifyContent: 'space-between' },
+  tile: { width: '31%', height: 64, borderRadius: 18 },
+  tilePressed: { backgroundColor: 'rgba(155,174,245,0.4)' },
   keyPressed: { opacity: 0.6, transform: [{ scale: 0.96 }] },
   keyText: { ...typography.title, color: colors.waterInk, fontWeight: '600', fontSize: 28 },
   keyTextDark: { color: colors.white },

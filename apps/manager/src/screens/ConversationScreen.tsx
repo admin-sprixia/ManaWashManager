@@ -19,7 +19,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Svg, { Path } from 'react-native-svg';
-import { IconClose, IconPhone, ScreenContainer, ScreenHeader, colors, radius, showToast, spacing, typography } from '@mana/ui';
+import { IconClose, IconPhone, ScreenContainer, colors, radius, showToast, spacing, typography } from '@mana/ui';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { API_BASE_URL, api, apiErrorMessage, imageHeaders } from '../api/client';
 import { bubbleTime, formatPhone, inboxTime } from '../utils/inbox';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -138,19 +139,14 @@ export function ConversationScreen({ navigation, route }: Props) {
   const call = () => void Linking.openURL(`tel:${phone}`).catch(() => undefined);
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title={title}
-          onBack={() => navigation.goBack()}
-          right={
-            <Pressable onPress={call} hitSlop={10} style={styles.callBtn} accessibilityLabel="Call the customer">
-              <IconPhone size={18} color={colors.indigo} />
-            </Pressable>
-          }
-        />
-        {thread?.name ? <Text style={styles.subtitle}>+91 {formatPhone(phone)}</Text> : null}
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title={title}
+        onBack={() => navigation.goBack()}
+        right={<HeaderButton Icon={IconPhone} label="Call the customer" onPress={call} />}
+        foot
+      />
+      {thread?.name ? <Text style={styles.subtitle}>+91 {formatPhone(phone)}</Text> : null}
       {!thread ? (
         <View style={styles.center}>
           {error ? <Text style={styles.errorText}>{error}</Text> : <ActivityIndicator color={colors.water} size="large" />}
@@ -369,11 +365,9 @@ const styles = StyleSheet.create({
   viewer: { flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
   viewerImage: { width: '100%', height: '100%' },
   viewerClose: { position: 'absolute', right: spacing.md, width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF33' },
-  headerPad: { paddingHorizontal: spacing.md },
   subtitle: { ...typography.caption, color: colors.slateDeep, textAlign: 'center', marginTop: -6, marginBottom: spacing.xs },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   errorText: { ...typography.body, color: colors.slateDeep, textAlign: 'center' },
-  callBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.indigoPale },
   waitingBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -405,6 +399,6 @@ const styles = StyleSheet.create({
   closed: { padding: spacing.md, gap: 6, backgroundColor: colors.white, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   closedTitle: { ...typography.bodyStrong, color: colors.ink },
   closedBody: { ...typography.body, color: colors.slateDeep, fontSize: 13.5 },
-  callWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 6, paddingVertical: 12, borderRadius: radius.pill, backgroundColor: colors.indigo },
+  callWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 6, paddingVertical: 12, borderRadius: radius.pill, backgroundColor: colors.indigoTile },
   callWideText: { ...typography.label, color: colors.white },
 });

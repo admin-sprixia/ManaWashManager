@@ -1,8 +1,9 @@
-import { createShopDb, rewardRepo, shopPlanRepo } from '@mana/db';
+import { createShopDb, customerCredits, rewardRepo, shopPlanRepo } from '@mana/db';
 import {
   CHAT_WASHES_MAX,
   istDay,
   isRewardEligiblePlate,
+  CARD_PAGE_URL,
   type ChatAccount,
   type ChatAccountVehicle,
   type ChatAccountWash,
@@ -42,6 +43,7 @@ export async function chatAccount(d1: D1Database, phone: string, businessId: str
       .all<{ customerId: string; shopId: string }>();
     if (!results?.length) return null;
     const parts = await Promise.all(results.map((r) => forBranch(d1, r.shopId, r.customerId, now)));
+    const credits = parts.flatMap((p) => p.credits);
     return {
       phone,
       vehicles: parts.flatMap((p) => p.vehicles),
@@ -50,6 +52,7 @@ export async function chatAccount(d1: D1Database, phone: string, businessId: str
         .sort((a, b) => b.paidAt.localeCompare(a.paidAt))
         .slice(0, CHAT_WASHES_MAX),
       canRefer: parts.some((p) => p.paid),
+      credit: credits.length ? { amount: credits.reduce((n, c) => n + c.left, 0), useBy: credits.map((c) => c.useBy).sort()[0]! } : null,
     };
   } catch (e) {
     console.error('chat account failed', e);
@@ -61,7 +64,7 @@ async function forBranch(d1: D1Database, shopId: string, customerId: string, now
   const db = createShopDb(d1, shopId);
   const [vehicles, washes] = await Promise.all([
     db.vehicle.findMany({
-      where: { customerId },
+      where: { customerId, removedAt: null },
       select: { id: true, registrationNumber: true, vehicleType: { select: { category: true } } },
       take: VEHICLES_MAX,
     }),
@@ -103,10 +106,48 @@ async function forBranch(d1: D1Database, shopId: string, customerId: string, now
       : [],
     Promise.all(real.map((v) => shopPlanRepo.forVehicle(d1, shopId, v.registrationNumber, now).catch(() => []))),
   ]);
-  const orderIds = plans.flat().map((p) => p.orderId);
+  // Their membership cards whose cars are all under family members' names: read through one of those cars.
+  const shown = new Set(plans.flat().map((p) => p.orderId));
+  const [credits, held] = await Promise.all([
+    customerCredits(d1, shopId, customerId, istDay(now)),
+    db.shopPlanOrder.findMany({ where: { customerId, status: 'active', cardTier: { not: null } }, select: { id: true }, take: CUSTOMERS_MAX }),
+  ]);
+  const family = (
+    await Promise.all(
+      held
+        .filter((o) => !shown.has(o.id))
+        .map(async (o) => {
+          const on = await db.cardVehicle.findFirst({ where: { orderId: o.id, removedAt: null }, select: { vehicleId: true } });
+          const v = on && (await db.vehicle.findUnique({ where: { id: on.vehicleId }, select: { registrationNumber: true } }));
+          const plan = v && (await shopPlanRepo.forVehicle(d1, shopId, v.registrationNumber, now).catch(() => [])).find((p) => p.orderId === o.id);
+          return v && plan ? [{ registrationNumber: v.registrationNumber, plan }] : [];
+        }),
+    )
+  ).flat();
+  const orderIds = [...plans.flat(), ...family.map((f) => f.plan)].map((p) => p.orderId);
+  const plastic = orderIds.length
+    ? new Map((await db.memberCard.findMany({ where: { orderId: { in: orderIds }, status: 'active' }, select: { orderId: true, code: true } })).map((c) => [c.orderId, c.code]))
+    : new Map<string | null, string>();
   const uses = orderIds.length
     ? await db.shopPlanUse.findMany({ where: { orderId: { in: orderIds } }, select: { orderId: true, day: true }, orderBy: { day: 'desc' } })
     : [];
+
+  type RunningPlan = (typeof plans)[number][number];
+  const planOf = (p: RunningPlan): ChatAccountVehicle['plans'][number] => {
+    const code = plastic.get(p.orderId);
+    return {
+      title: p.title,
+      card: p.card && code ? { label: p.card.label, link: `${CARD_PAGE_URL}${code}` } : null,
+      // A card's last day is the one on its page; its quiet extra week isn't told.
+      useBy: p.card ? p.endsOn : p.useBy,
+      washesLeft: Math.max(0, p.washesTotal - p.washesUsed),
+      washesTotal: p.washesTotal,
+      items: p.options.map((o) => ({ name: o.name, left: o.left })),
+      usedOn: uses.filter((u) => u.orderId === p.orderId).map((u) => u.day),
+    };
+  };
+  // A family card is on several cars: told once, under the first.
+  const firstFor = (p: RunningPlan, i: number) => !p.card || plans.findIndex((list) => list.some((x) => x.orderId === p.orderId)) === i;
 
   const out: ChatAccountVehicle[] = real.map((v, i) => {
     const last = lastPaid.find((l) => l.vehicleId === v.id)?._max.completedAt ?? null;
@@ -115,14 +156,7 @@ async function forBranch(d1: D1Database, shopId: string, customerId: string, now
       registrationNumber: v.registrationNumber,
       category: (v.vehicleType.category === 'bike' ? 'bike' : 'car') as VehicleCategory,
       lastWashOn: last ? istDay(last) : null,
-      plans: (plans[i] ?? []).map((p) => ({
-        title: p.title,
-        useBy: p.useBy,
-        washesLeft: Math.max(0, p.washesTotal - p.washesUsed),
-        washesTotal: p.washesTotal,
-        items: p.options.map((o) => ({ name: o.name, left: o.left })),
-        usedOn: uses.filter((u) => u.orderId === p.orderId).map((u) => u.day),
-      })),
+      plans: (plans[i] ?? []).filter((p) => firstFor(p, i)).map(planOf),
       cards: (cards.get(v.id) ?? [])
         .filter((c) => c.stamps > 0 || c.free > 0)
         .map((c) => ({ name: c.serviceName, stamps: c.stamps, every: c.every, free: c.free })),
@@ -130,6 +164,10 @@ async function forBranch(d1: D1Database, shopId: string, customerId: string, now
       coupons: coupons.filter((c) => c.vehicleId === v.id).map((c) => ({ percent: c.percent, useBy: istDay(c.expiresAt) })),
     };
   });
+
+  out.push(
+    ...family.map((f) => ({ branchId: shopId, registrationNumber: f.registrationNumber, category: 'car' as const, lastWashOn: null, plans: [planOf(f.plan)], cards: [], gifts: [], coupons: [] })),
+  );
 
   const bills: ChatAccountWash[] = washes.map((w) => ({
     id: w.id,
@@ -148,7 +186,7 @@ async function forBranch(d1: D1Database, shopId: string, customerId: string, now
     planWash: w.planServiceId != null,
   }));
 
-  return { vehicles: out, washes: bills, paid: washes.length > 0 };
+  return { vehicles: out, washes: bills, paid: washes.length > 0, credits };
 }
 
 /** Cars in the shop right now: being washed, and waiting (entered today, at the hub). */

@@ -11,6 +11,9 @@ export type { BranchPriceCell, BranchPriceSheet, BranchSizePrice } from './repos
 export { vehicleModelRepo, VehicleModelError } from './repositories/vehicleModelRepo';
 export { shopPlanRepo } from './repositories/shopPlanRepo';
 export type { BuildableWash, PackWash, ShopPlanForSale, ShopPlanOption, VehicleShopPlan } from './repositories/shopPlanRepo';
+export { memberCardRepo, CARD_FEE_SALE, isCardFeeSale } from './repositories/memberCardRepo';
+export type { CardEventKind, MemberCardCar, MemberCardView } from './repositories/memberCardRepo';
+export { customerCredits } from './repositories/cardShared';
 export { awayPricingRepo, VISIT_CHARGE_NAME } from './repositories/awayPricingRepo';
 export type { AwayPricing } from './repositories/awayPricingRepo';
 export type { PublishResult } from './repositories/menuRepo';

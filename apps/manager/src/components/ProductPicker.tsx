@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { IconEdit, IconMinus, IconPlus, IconTag, colors, radius, spacing, typography } from '@mana/ui';
+import { look } from './page/look';
 import { useShop, type StockItemView } from '../offline/ShopProvider';
 import { formatRupees } from '../utils/format';
 
-export const PRODUCT_PURPLE = '#7C3AED';
-export const PRODUCT_PURPLE_DEEP = '#5B21B6';
-export const PRODUCT_PURPLE_PALE = '#F3EEFF';
+export const PRODUCT_PURPLE = colors.indigoTile;
+export const PRODUCT_PURPLE_DEEP = colors.indigoTile;
+export const PRODUCT_PURPLE_PALE = colors.indigoPale;
 
 /** Whole pieces the books say are on the shelf. */
 export function piecesLeft(item: StockItemView): number {
@@ -188,7 +189,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.75 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 4 },
   rowCompact: { paddingHorizontal: spacing.sm + 4, paddingVertical: spacing.sm + 2 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   icon: { width: 38, height: 38, borderRadius: 12, backgroundColor: PRODUCT_PURPLE_PALE, alignItems: 'center', justifyContent: 'center' },
   name: { ...typography.body, fontSize: 14.5, fontWeight: '700', color: colors.ink },
   nameCompact: { fontSize: 14 },
@@ -207,11 +208,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: PRODUCT_PURPLE_PALE,
     borderWidth: 1,
-    borderColor: '#DDD6FE',
+    borderColor: colors.indigoMist,
   },
   addChipText: { ...typography.label, fontWeight: '800', color: PRODUCT_PURPLE },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stepBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: PRODUCT_PURPLE, alignItems: 'center', justifyContent: 'center' },
-  stepBtnOff: { backgroundColor: '#C4B5FD' },
+  stepBtnOff: { backgroundColor: colors.indigoMist },
   stepQty: { ...typography.body, fontSize: 16, fontWeight: '800', color: colors.ink, minWidth: 20, textAlign: 'center' },
 });

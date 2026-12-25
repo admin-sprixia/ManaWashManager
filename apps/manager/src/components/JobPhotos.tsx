@@ -1,29 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  Pressable,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ImagePickerResponse } from 'react-native-image-picker';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_PHOTO_BYTES, MAX_PHOTOS_PER_KIND, type PhotoKind } from '@mana/domain';
-import {
-  colors,
-  radius,
-  spacing,
-  typography,
-  IconCamera,
-  IconClose,
-  IconCloudOff,
-  IconTrash,
-  showToast,
-  showAlert,
-} from '@mana/ui';
+import { colors, typography, IconCamera, IconCloudOff, IconTrash, showToast, showAlert } from '@mana/ui';
 import { api, apiErrorMessage, imageHeaders } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useSync } from '../offline/SyncProvider';
@@ -31,6 +10,7 @@ import { keepLocalCopy } from '../offline/photoFiles';
 import { newId } from '../utils/id';
 import { formatDateTime } from '../utils/format';
 import { pickPhotos } from '../utils/photoPicker';
+import { PhotoThumb, PhotoViewer, type ViewerPhoto } from './PhotoViewer';
 
 export interface JobPhoto {
   id: string;
@@ -69,12 +49,21 @@ const KINDS: { kind: PhotoKind; label: string }[] = [
 ];
 
 /** Optional before/after photos. Taken photos queue on the phone and upload when there's signal. */
-export function JobPhotos({ jobId, photos, canAdd, canAddKind, closedNote, canDelete, baseUrl, onChanged }: JobPhotosProps) {
+export function JobPhotos({
+  jobId,
+  photos,
+  canAdd,
+  canAddKind,
+  closedNote,
+  canDelete,
+  baseUrl,
+  onChanged,
+}: JobPhotosProps) {
   const { shopItems: items, submit } = useSync();
   /** The session and this phone's key: a photo without both is refused (and stays blank). */
   const [headers, setHeaders] = useState<Record<string, string> | null>(null);
   const [adding, setAdding] = useState<PhotoKind | null>(null);
-  const [viewing, setViewing] = useState<Tile | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
 
   useEffect(() => {
     void imageHeaders().then(setHeaders);
@@ -108,7 +97,6 @@ export function JobPhotos({ jobId, photos, canAdd, canAddKind, closedNote, canDe
       })),
     ...queued,
   ];
-
 
   const handlePicked = async (kind: PhotoKind, res: ImagePickerResponse, room: number) => {
     if (res.didCancel) return;
@@ -164,7 +152,11 @@ export function JobPhotos({ jobId, photos, canAdd, canAddKind, closedNote, canDe
   };
 
   const add = async (kind: PhotoKind, room: number) => {
-    const picked = await pickPhotos(`${kind === 'before' ? 'Before' : 'After'} photo`, `You can add ${room} more.`, room);
+    const picked = await pickPhotos(
+      `${kind === 'before' ? 'Before' : 'After'} photo`,
+      `You can add ${room} more.`,
+      room,
+    );
     if (picked) await handlePicked(kind, picked, room);
   };
 
@@ -192,6 +184,35 @@ export function JobPhotos({ jobId, photos, canAdd, canAddKind, closedNote, canDe
     );
   };
 
+  const shown: ViewerPhoto[] = KINDS.flatMap(({ kind, label }) =>
+    tiles
+      .filter((t) => t.kind === kind)
+      .map((t) => ({
+        id: t.id,
+        uri: t.uri,
+        headers: t.local ? undefined : (headers ?? undefined),
+        title: label,
+        note: [t.takenBy, formatDateTime(t.createdAt), t.local ? 'not uploaded yet' : null].filter(Boolean).join(' · '),
+        canDelete: canDelete && !t.local,
+      })),
+  );
+  const photo = (t: Tile, label: string, style: object) => (
+    <Pressable
+      key={t.id}
+      onPress={() => setViewing(t.id)}
+      style={({ pressed }) => [style, pressed && styles.pressed]}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={`${label} photo, open`}
+    >
+      {t.local || headers ? <PhotoThumb photo={{ uri: t.uri, headers: t.local ? undefined : headers! }} /> : null}
+      {t.local ? (
+        <View style={[styles.badge, t.failed && styles.badgeFailed]}>
+          <IconCloudOff size={13} color={t.failed ? colors.danger : colors.amberDeep} />
+        </View>
+      ) : null}
+    </Pressable>
+  );
+
   return (
     <View style={styles.wrap}>
       {KINDS.map(({ kind, label }) => {
@@ -199,186 +220,92 @@ export function JobPhotos({ jobId, photos, canAdd, canAddKind, closedNote, canDe
         const left = MAX_PHOTOS_PER_KIND - mine.length;
         const open = canAdd && (canAddKind?.(kind) ?? true);
         const room = open && left > 0;
-        const note = !open ? (closedNote?.(kind) ?? null) : null;
+        const [first, ...rest] = mine;
+        const addButton = (style: object, big: boolean) => (
+          <Pressable
+            onPress={() => void add(kind, left)}
+            disabled={adding != null}
+            style={({ pressed }) => [style, styles.add, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${label.toLowerCase()} photo`}
+          >
+            {adding === kind ? (
+              <ActivityIndicator color={colors.indigoTile} />
+            ) : (
+              <View style={big ? styles.shutter : null}>
+                <IconCamera size={big ? 26 : 21} color={colors.indigo} />
+              </View>
+            )}
+            {big ? <Text style={styles.addText}>Take photo</Text> : null}
+          </Pressable>
+        );
         return (
-          <View key={kind} style={styles.kindRow}>
-            <Text style={styles.kindLabel}>
+          <View key={kind} style={styles.side}>
+            <Text style={styles.label}>
               {label}
-              <Text style={styles.kindCount}>{`  ${mine.length}/${MAX_PHOTOS_PER_KIND}`}</Text>
+              {mine.length > 1 ? <Text style={styles.count}>{`  ${mine.length}`}</Text> : null}
             </Text>
-            <View style={styles.tiles}>
-              {mine.map((t) => (
-                <Pressable
-                  key={t.id}
-                  onPress={() => setViewing(t)}
-                  style={styles.tile}
-                  accessibilityRole="imagebutton"
-                  accessibilityLabel={`${label} photo`}
-                >
-                  {t.local || headers ? (
-                    <Image source={t.local ? { uri: t.uri } : { uri: t.uri, headers: headers! }} style={styles.tileImage} />
-                  ) : null}
-                  {t.local ? (
-                    <View style={[styles.tileBadge, t.failed && styles.tileBadgeFailed]}>
-                      <IconCloudOff size={11} color={t.failed ? colors.danger : colors.amberDeep} />
-                    </View>
-                  ) : null}
-                </Pressable>
-              ))}
-              {room ? (
-                <Pressable
-                  onPress={() => void add(kind, left)}
-                  disabled={adding != null}
-                  style={({ pressed }) => [styles.tile, styles.addTile, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Add ${label.toLowerCase()} photo`}
-                >
-                  {adding === kind ? (
-                    <ActivityIndicator color={colors.water} />
-                  ) : (
-                    <IconCamera size={22} color={colors.waterDeep} />
-                  )}
-                </Pressable>
-              ) : null}
-              {mine.length === 0 && !room && !note ? <Text style={styles.none}>None</Text> : null}
-            </View>
-            {note ? <Text style={styles.none}>{note}</Text> : null}
+            {first ? (
+              photo(first, label, styles.big)
+            ) : room ? (
+              addButton(styles.big, true)
+            ) : (
+              <View style={[styles.big, styles.empty]}>
+                <Text style={styles.none}>{(!open && closedNote?.(kind)) || 'No photo'}</Text>
+              </View>
+            )}
+            {first && (rest.length || room) ? (
+              <View style={styles.strip}>
+                {rest.map((t) => photo(t, label, styles.small))}
+                {room ? addButton(styles.small, false) : null}
+              </View>
+            ) : null}
           </View>
         );
       })}
 
       <PhotoViewer
-        tile={viewing}
-        headers={headers ?? undefined}
-        canDelete={canDelete && viewing != null && !viewing.local}
-        onDelete={remove}
+        photos={shown}
+        openId={viewing}
         onClose={() => setViewing(null)}
+        onDelete={(id) => {
+          const tile = tiles.find((t) => t.id === id);
+          if (tile) remove(tile);
+        }}
       />
     </View>
   );
 }
 
-function PhotoViewer({
-  tile,
-  headers,
-  canDelete,
-  onDelete,
-  onClose,
-}: {
-  tile: Tile | null;
-  headers?: Record<string, string>;
-  canDelete: boolean;
-  onDelete: (t: Tile) => void;
-  onClose: () => void;
-}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible={tile != null} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.viewer}>
-        {tile ? (
-          <>
-            <Image
-              source={tile.local ? { uri: tile.uri } : { uri: tile.uri, headers }}
-              style={styles.viewerImage}
-              resizeMode="contain"
-            />
-            <View
-              style={[
-                styles.viewerTop,
-                { paddingTop: Math.max(insets.top, StatusBar.currentHeight ?? 0) + spacing.sm },
-              ]}
-            >
-              <View style={styles.flex}>
-                <Text style={styles.viewerTitle}>{tile.kind === 'before' ? 'Before' : 'After'}</Text>
-                <Text style={styles.viewerMeta}>
-                  {[tile.takenBy, formatDateTime(tile.createdAt), tile.local ? 'not uploaded yet' : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              </View>
-              {canDelete ? (
-                <Pressable onPress={() => onDelete(tile)} hitSlop={10} style={styles.viewerBtn} accessibilityLabel="Delete photo">
-                  <IconTrash size={18} color={colors.white} />
-                </Pressable>
-              ) : null}
-              <Pressable onPress={onClose} hitSlop={10} style={styles.viewerBtn} accessibilityLabel="Close">
-                <IconClose size={18} color={colors.white} />
-              </Pressable>
-            </View>
-          </>
-        ) : null}
-      </View>
-    </Modal>
-  );
-}
-
-const TILE = 68;
-
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  wrap: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+  wrap: { flexDirection: 'row', gap: 12, paddingTop: 4, paddingBottom: 12 },
+  side: { flex: 1, gap: 8 },
+  label: { ...typography.bodyStrong, fontSize: 15, fontWeight: '700', color: colors.ink },
+  count: { fontSize: 14, fontWeight: '600', color: colors.slateDeep },
+  big: { width: '100%', aspectRatio: 1, borderRadius: 18, overflow: 'hidden', backgroundColor: colors.surface },
+  strip: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  small: { width: 46, height: 46, borderRadius: 13, overflow: 'hidden', backgroundColor: colors.surface },
+  add: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.indigoPale,
   },
-  kindRow: { paddingVertical: spacing.sm, gap: spacing.sm },
-  kindLabel: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
-  kindCount: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
-  tile: {
-    width: TILE,
-    height: TILE,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
-  },
-  tileImage: { width: '100%', height: '100%' },
-  tileBadge: {
+  shutter: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  addText: { ...typography.label, fontSize: 14.5, letterSpacing: 0, fontWeight: '600', color: colors.ink },
+  empty: { alignItems: 'center', justifyContent: 'center', padding: 14 },
+  none: { ...typography.body, fontSize: 13.5, lineHeight: 19, textAlign: 'center', color: colors.slateDeep },
+  badge: {
     position: 'absolute',
-    right: 4,
-    bottom: 4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    right: 6,
+    bottom: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#FFFBEB',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  tileBadgeFailed: { backgroundColor: '#FEF2F2' },
-  addTile: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  badgeFailed: { backgroundColor: colors.dangerPale },
   pressed: { opacity: 0.7 },
-  none: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
-  viewer: { flex: 1, backgroundColor: '#000' },
-  viewerImage: { flex: 1 },
-  viewerTop: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  viewerTitle: { ...typography.bodyStrong, color: colors.white },
-  viewerMeta: { ...typography.caption, color: 'rgba(255,255,255,0.75)', letterSpacing: 0 },
-  viewerBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

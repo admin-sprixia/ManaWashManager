@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { look } from '../page/look';
 import { MAX_SELLERS_PER_JOB } from '@mana/domain';
-import { colors, radius, spacing, typography, IconPerson } from '@mana/ui';
+import { colors, spacing, typography } from '@mana/ui';
 import { PeoplePickerSheet, type Person } from '../PeoplePickerSheet';
 
 interface SellerFieldProps {
@@ -29,11 +30,8 @@ export function SellerField({ commission, sellers, onChange, formatMoney }: Sell
         accessibilityRole="button"
         accessibilityLabel={`Who got this service: ${sellers.map((s) => s.name).join(', ')}. Tap to change.`}
       >
-        <View style={styles.icon}>
-          <IconPerson size={18} color={colors.teal} />
-        </View>
         <View style={styles.flex}>
-          <Text style={styles.eyebrow}>WHO GOT THIS SERVICE?</Text>
+          <Text style={styles.eyebrow}>Who got this service?</Text>
           <Text style={styles.title} numberOfLines={1}>
             {sellers.map((s) => s.name).join(', ')}
           </Text>
@@ -68,11 +66,8 @@ export function SellerField({ commission, sellers, onChange, formatMoney }: Sell
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   group: {
-    marginTop: spacing.lg,
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...look.card,
+    marginTop: 12,
   },
   row: {
     flexDirection: 'row',
@@ -80,14 +75,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 4,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 4,
-  },
-  icon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm + 2,
-    backgroundColor: '#CCFBF1',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   eyebrow: { ...typography.caption, color: colors.teal, fontWeight: '700', fontSize: 11 },
   title: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 16 },

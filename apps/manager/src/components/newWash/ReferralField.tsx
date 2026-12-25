@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { isValidPhone, normalizePhone } from '@mana/domain';
-import { IconCheck, IconGift, IconUsers, colors, radius, spacing, typography } from '@mana/ui';
+import { colors, radius, spacing, typography } from '@mana/ui';
 import { api, apiErrorMessage } from '../../api/client';
 import { NetworkError } from '../../api/network';
 import { FieldRow } from './FormParts';
@@ -127,43 +127,21 @@ interface ReferralFieldProps {
   /** Paise off the current bill once services are picked. */
   saving: number;
   formatMoney: (paise: number) => string;
+  onClose: () => void;
 }
 
-/** "Referred by a customer?" on a genuinely new customer. Collapsed until tapped. */
-export function ReferralField({ value, onChange, state, online, saving, formatMoney }: ReferralFieldProps) {
-  const [open, setOpen] = useState(value.length > 0);
-
-  if (!open) {
-    return (
-      <Pressable
-        onPress={() => setOpen(true)}
-        android_ripple={{ color: colors.waterPale }}
-        style={styles.addRow}
-        accessibilityRole="button"
-      >
-        <View style={styles.addIcon}>
-          <IconGift size={17} color={colors.tealDeep} />
-        </View>
-        <View style={styles.flex}>
-          <Text style={styles.addTitle}>Referred by a customer?</Text>
-          <Text style={styles.addHint}>Both get a surprise 5–10% off</Text>
-        </View>
-        <Text style={styles.addLink}>Add</Text>
-      </Pressable>
-    );
-  }
-
+/** "Referred by a customer?" on a genuinely new customer: the number of whoever sent them. */
+export function ReferralField({ value, onChange, state, online, saving, formatMoney, onClose }: ReferralFieldProps) {
   const name = state.quote?.referrer.name?.trim() || state.quote?.referrer.phone;
 
   return (
     <View>
       <FieldRow
-        icon={<IconUsers size={17} color={colors.tealDeep} />}
-        label="Referrer’s mobile number"
+        label="Friend"
         prefix="+91"
         value={value}
         onChangeText={(t) => onChange(t.replace(/[^\d+ ]/g, ''))}
-        placeholder="Their number on file"
+        placeholder="Mobile of who sent them"
         keyboardType="phone-pad"
         maxLength={14}
         autoFocus={value.length === 0}
@@ -175,7 +153,7 @@ export function ReferralField({ value, onChange, state, online, saving, formatMo
             <Pressable
               onPress={() => {
                 onChange('');
-                setOpen(false);
+                onClose();
               }}
               hitSlop={8}
               accessibilityLabel="Remove referral"
@@ -187,9 +165,6 @@ export function ReferralField({ value, onChange, state, online, saving, formatMo
       />
       {state.quote ? (
         <View style={styles.quote}>
-          <View style={styles.quoteIcon}>
-            <IconCheck size={16} color={colors.white} />
-          </View>
           <View style={styles.flex}>
             <Text style={styles.quoteTitle}>
               {state.quote.percent}% off · referred by {name}
@@ -211,27 +186,6 @@ export function ReferralField({ value, onChange, state, online, saving, formatMo
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  addRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  addIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm + 2,
-    backgroundColor: '#CCFBF1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
-  addHint: { ...typography.caption, color: colors.slate, letterSpacing: 0 },
-  addLink: { ...typography.label, color: colors.teal, fontSize: 14 },
   remove: { ...typography.label, color: colors.danger, fontSize: 13 },
   quote: {
     flexDirection: 'row',
@@ -244,14 +198,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#ECFDF5',
     borderWidth: 1,
     borderColor: '#A7F3D0',
-  },
-  quoteIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.teal,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   quoteTitle: { ...typography.bodyStrong, color: colors.tealDeep, fontSize: 15 },
   quoteSaving: { color: colors.teal, fontWeight: '800' },

@@ -13,12 +13,10 @@ import {
   View,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { InferResponseType } from 'hono/client';
 import {
   Avatar,
-  BRAND_MARK,
   BottomSheet,
   Button,
   IconCheck,
@@ -29,15 +27,16 @@ import {
   IconUsers,
   IconWhatsApp,
   ScreenContainer,
-  ScreenHeader,
   TextField,
   brandGradients,
   colors,
-  shadow,
   showAlert,
   spacing,
   typography,
 } from '@mana/ui';
+import { HeroPill, PageHero } from '../../components/page/PageHero';
+import { look } from '../../components/page/look';
+import { PageHeader } from '../../components/page/PageHeader';
 import {
   ALL_BRANCH_SERVICES,
   BRANCH_STATUS_LABEL,
@@ -57,6 +56,7 @@ import { plural, useCatalog, type Catalog } from './shared';
 import { AgreementServices } from '../../components/AgreementServices';
 import { BranchMenuPane } from './BranchMenuPane';
 import { BranchVehiclesPane } from './BranchVehiclesPane';
+import { Tabs } from '../../components/page/Tabs';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -76,12 +76,6 @@ const STATUS_VERB: Record<BranchStatus, string> = {
   active: 'Reopened',
   paused: 'Paused',
   closed: 'Closed',
-};
-
-const STATUS_CHIP: Record<BranchStatus, { fg: string; bg: string; glow: string }> = {
-  active: { fg: '#ECFDF5', bg: 'rgba(13,148,136,0.85)', glow: '#5EEAD4' },
-  paused: { fg: '#FFFBEB', bg: 'rgba(217,119,6,0.9)', glow: '#FBBF24' },
-  closed: { fg: '#F8FAFC', bg: 'rgba(71,85,105,0.9)', glow: '#94A3B8' },
 };
 
 function formatPhone(p: string) {
@@ -187,10 +181,8 @@ export function BranchDetailScreen({ navigation, route }: Props) {
 
   if (!catalog) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="Branch" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Branch" onBack={() => navigation.goBack()} />
         {error ? (
           <View style={styles.centerPad}>
             <Text style={styles.error}>{error}</Text>
@@ -205,10 +197,8 @@ export function BranchDetailScreen({ navigation, route }: Props) {
 
   if (!branch) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="Branch" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Branch" onBack={() => navigation.goBack()} />
         <View style={styles.centerPad}>
           <Text style={styles.emptyTitle}>Branch not found</Text>
           <Button label="Back" onPress={() => navigation.goBack()} />
@@ -217,10 +207,8 @@ export function BranchDetailScreen({ navigation, route }: Props) {
     );
   }
 
-  const chip = STATUS_CHIP[branch.status];
   const selectedBook = bookOptions.find((b) => b.value === bookId) ?? bookOptions[0]!;
   const phone = normalizePhone(ownerPhone);
-  const g = brandGradients.hero;
 
   const onStatus = async (status: BranchStatus, reason?: string) => {
     const message = await run(
@@ -358,10 +346,8 @@ export function BranchDetailScreen({ navigation, route }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Branch" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Branch" onBack={() => navigation.goBack()} />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -376,127 +362,41 @@ export function BranchDetailScreen({ navigation, route }: Props) {
           />
         }
       >
-        {/* Brand night stage — identity first; status is a chip, not the whole card */}
-        <View style={styles.stageWrap}>
-          <LinearGradient
-            colors={g.colors as unknown as string[]}
-            locations={g.locations as unknown as number[]}
-            start={g.start}
-            end={g.end}
-            style={styles.stage}
-          >
-            <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 390 260">
-              <Defs>
-                <RadialGradient id="glow" cx="78%" cy="18%" r="48%">
-                  <Stop offset="0%" stopColor="#5468D4" stopOpacity="0.55" />
-                  <Stop offset="100%" stopColor="#5468D4" stopOpacity="0" />
-                </RadialGradient>
-              </Defs>
-              <Circle cx="310" cy="36" r="130" fill="url(#glow)" />
-              {[
-                [28, 40, 1.4, 0.5],
-                [70, 88, 1, 0.35],
-                [120, 28, 1.2, 0.4],
-                [200, 70, 0.9, 0.3],
-                [340, 120, 1.3, 0.35],
-              ].map(([x, y, r, o]) => (
-                <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-              ))}
-            </Svg>
-            <Svg style={styles.heroMark} width={150} height={150} viewBox="0 0 256 256">
-              <G>
-                <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-                <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-                <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-              </G>
-            </Svg>
-
-            <View style={styles.stageMeta}>
-              <Text style={styles.stageCity}>{branch.city || 'Mana Wash'}</Text>
-              <View style={styles.codeTicket}>
-                <Text style={styles.codeTicketText}>{branch.code}</Text>
-              </View>
+        <PageHero
+          label={[branch.city || 'Mana Wash', branch.code].join(' · ')}
+          value={branch.name}
+          note={branch.status !== 'active' ? branch.statusReason : null}
+          pill={{
+            label: BRANCH_STATUS_LABEL[branch.status],
+            tone: branch.status === 'active' ? 'good' : branch.status === 'paused' ? 'warn' : 'plain',
+          }}
+          stats={[
+            { label: 'Paid today', value: numbers ? formatRupees(numbers.today.takings) : '—' },
+            { label: 'Washes', value: numbers ? numbers.today.washes : '—' },
+            { label: 'In bay', value: numbers ? numbers.openWashes : '—' },
+            { label: 'This month', value: numbers ? formatRupees(numbers.month.takings) : '—' },
+          ]}
+        >
+          {!branch.upToDate || signedInHere ? (
+            <View style={styles.heroPills}>
+              {!branch.upToDate ? <HeroPill label="Menu updating" tone="warn" /> : null}
+              {signedInHere ? <HeroPill label="You’re here" /> : null}
             </View>
+          ) : null}
+        </PageHero>
 
-            <Text style={styles.stageName} numberOfLines={2} adjustsFontSizeToFit>
-              {branch.name}
-            </Text>
-
-            <View style={styles.statusRow}>
-              <View style={[styles.statusChip, { backgroundColor: chip.bg }]}>
-                <View style={[styles.statusDot, { backgroundColor: chip.glow }]} />
-                <Text style={[styles.statusChipText, { color: chip.fg }]}>
-                  {BRANCH_STATUS_LABEL[branch.status]}
-                </Text>
-              </View>
-              {!branch.upToDate ? (
-                <View style={styles.updatingChip}>
-                  <Text style={styles.updatingChipText}>Menu updating</Text>
-                </View>
-              ) : null}
-              {signedInHere ? (
-                <View style={styles.hereChip}>
-                  <Text style={styles.hereChipText}>You’re here</Text>
-                </View>
-              ) : null}
-            </View>
-
-            {branch.status !== 'active' && branch.statusReason ? (
-              <Text style={styles.stageReason} numberOfLines={2}>
-                {branch.statusReason}
-              </Text>
-            ) : null}
-          </LinearGradient>
-
-          {/* Floating day dock */}
-          <View style={[styles.dock, shadow('md')]}>
-            {(
-              [
-                { label: 'Paid today', value: numbers ? formatRupees(numbers.today.takings) : '—' },
-                { label: 'Washes', value: numbers ? String(numbers.today.washes) : '—' },
-                { label: 'In bay', value: numbers ? String(numbers.openWashes) : '—' },
-                { label: 'This month', value: numbers ? formatRupees(numbers.month.takings) : '—' },
-              ] as const
-            ).map((m, i) => (
-              <View key={m.label} style={[styles.dockCell, i > 0 && styles.dockCellBorder]}>
-                <Text style={styles.dockLabel}>{m.label}</Text>
-                <Text style={styles.dockValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {m.value}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* Workspace tabs */}
-        <View style={styles.tabs}>
-          {(
-            [
-              { key: 'today' as const, label: 'Today' },
-              { key: 'team' as const, label: 'Team' },
-              { key: 'menu' as const, label: 'Services' },
-              { key: 'vehicles' as const, label: 'Vehicles' },
-              { key: 'prices' as const, label: 'Prices' },
-              { key: 'services' as const, label: 'Agreement' },
-            ] as const
-          ).map((t) => {
-            const on = workspace === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                onPress={() => switchWorkspace(t.key)}
-                style={styles.tab}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-              >
-                <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1} adjustsFontSizeToFit>
-                  {t.label}
-                </Text>
-                <View style={[styles.tabUnderline, on && styles.tabUnderlineOn]} />
-              </Pressable>
-            );
-          })}
-        </View>
+        <Tabs scroll inset
+          items={[
+            { key: 'today' as const, label: 'Today' },
+            { key: 'team' as const, label: 'Team' },
+            { key: 'menu' as const, label: 'Services' },
+            { key: 'vehicles' as const, label: 'Vehicles' },
+            { key: 'prices' as const, label: 'Prices' },
+            { key: 'services' as const, label: 'Agreement' },
+          ]}
+          value={workspace}
+          onChange={switchWorkspace}
+        />
 
         {workspace === 'today' ? (
           <TodayPane
@@ -697,7 +597,7 @@ function TodayPane({
             disabled={busy}
             style={({ pressed }) => [styles.commandSecondary, busy && styles.btnOff, pressed && styles.pressed]}
           >
-            <Text style={styles.commandSecondaryText}>Pause</Text>
+            <Text style={styles.commandSecondaryText}>Pause this branch</Text>
           </Pressable>
         )}
         {branch.status !== 'closed' && !signedInHere ? (
@@ -742,7 +642,7 @@ function TodayPane({
         <Pressable onPress={onPrices} style={({ pressed }) => [styles.snapCard, pressed && styles.pressed]}>
           <View style={styles.snapTop}>
             <Text style={styles.snapLabel}>Selling at</Text>
-            <IconTag size={16} color={colors.tealDeep} />
+            <IconTag size={16} color={colors.indigo} />
           </View>
           <Text style={styles.snapBook} numberOfLines={1}>
             {bookLabel}
@@ -1059,7 +959,6 @@ function StatusReasonSheet({
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
   scroll: { paddingBottom: spacing.xxl },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
   loading: { marginTop: spacing.xl },
@@ -1068,7 +967,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   bottomPad: { height: spacing.xl },
   error: { ...typography.label, color: colors.danger, textAlign: 'center', marginHorizontal: spacing.md },
-  emptyTitle: { ...typography.heading, fontSize: 18, color: colors.ink },
+  emptyTitle: look.emptyTitle,
   hint: {
     ...typography.caption,
     fontSize: 13,
@@ -1078,124 +977,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
 
-  stageWrap: { marginHorizontal: spacing.md, marginBottom: 36 },
-  stage: {
-    borderRadius: 28,
-    paddingHorizontal: spacing.md + 4,
-    paddingTop: spacing.md + 4,
-    paddingBottom: 72,
-    overflow: 'hidden',
-    minHeight: 210,
-  },
-  heroMark: { position: 'absolute', right: -22, top: -14 },
-  stageMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  stageCity: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.72)' },
-  codeTicket: {
-    paddingHorizontal: 11,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-    borderStyle: 'dashed',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    justifyContent: 'center',
-  },
-  codeTicketText: {
-    ...typography.label,
-    fontSize: 12.5,
-    color: colors.white,
-    fontWeight: '800',
-    letterSpacing: 1.6,
-  },
-  stageName: {
-    ...typography.display,
-    fontSize: 34,
-    color: colors.white,
-    letterSpacing: -1,
-    marginTop: spacing.sm,
-    lineHeight: 38,
-  },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.md, flexWrap: 'wrap' },
-  statusChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    height: 32,
-    borderRadius: 16,
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusChipText: { ...typography.label, fontSize: 13, fontWeight: '800' },
-  updatingChip: {
-    paddingHorizontal: 10,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    justifyContent: 'center',
-  },
-  updatingChipText: { ...typography.caption, color: 'rgba(255,255,255,0.9)', fontWeight: '700', letterSpacing: 0 },
-  hereChip: {
-    paddingHorizontal: 10,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(94,234,212,0.22)',
-    justifyContent: 'center',
-  },
-  hereChipText: { ...typography.caption, color: '#CCFBF1', fontWeight: '700', letterSpacing: 0 },
-  stageReason: {
-    ...typography.body,
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.88)',
-    marginTop: spacing.sm,
-    lineHeight: 20,
-  },
+  heroPills: { flexDirection: 'row', gap: 8 },
 
-  dock: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
-    bottom: -28,
-    flexDirection: 'row',
-    backgroundColor: colors.white,
-    borderRadius: 22,
-    paddingVertical: 18,
-    minHeight: 76,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  dockCell: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
-  dockCellBorder: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
-  dockLabel: { ...typography.caption, fontSize: 11.5, color: colors.slate, letterSpacing: 0.2 },
-  dockValue: { ...typography.bodyStrong, fontSize: 16, color: colors.ink, fontWeight: '800' },
-
-  tabs: {
-    flexDirection: 'row',
-    marginHorizontal: spacing.md,
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  tab: { flex: 1, alignItems: 'center', paddingTop: 6 },
-  tabText: { ...typography.label, fontSize: 14.5, color: colors.slateDeep, fontWeight: '600', paddingBottom: 10 },
-  tabTextOn: { color: colors.indigo, fontWeight: '800' },
-  tabUnderline: { height: 3, width: '42%', borderRadius: 2, backgroundColor: 'transparent' },
-  tabUnderlineOn: { backgroundColor: colors.indigo },
-
-  pane: { gap: spacing.md, paddingTop: spacing.sm },
+  pane: { gap: spacing.md, paddingTop: spacing.md },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
+    paddingRight: spacing.md,
   },
-  sectionTitle: {
-    ...typography.heading,
-    fontSize: 17,
-    color: colors.ink,
-    letterSpacing: -0.2,
-    paddingHorizontal: spacing.md,
-  },
+  sectionTitle: look.section,
   sectionGap: { marginTop: spacing.sm },
 
   command: { flexDirection: 'row', gap: 10, paddingHorizontal: spacing.md },
@@ -1211,15 +1002,15 @@ const styles = StyleSheet.create({
   commandPrimaryText: { ...typography.bodyStrong, color: colors.white, fontSize: 15.5 },
   commandSecondary: {
     flex: 1,
-    height: 52,
-    borderRadius: 18,
+    height: 50,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.amberPale,
-    borderWidth: 1,
-    borderColor: colors.amberLight,
+    backgroundColor: colors.white,
+    borderWidth: 1.5,
+    borderColor: '#CBD3F5',
   },
-  commandSecondaryText: { ...typography.bodyStrong, color: colors.amberDeep, fontSize: 15.5 },
+  commandSecondaryText: { ...typography.bodyStrong, color: colors.indigo, fontSize: 15.5 },
   commandGhost: {
     height: 52,
     paddingHorizontal: 18,
@@ -1237,7 +1028,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     padding: spacing.md,
     gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
     minHeight: 132,
   },
@@ -1273,7 +1064,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 32,
     borderRadius: 16,
-    backgroundColor: colors.indigo,
+    backgroundColor: colors.indigoTile,
   },
   addPillText: { ...typography.label, color: colors.white, fontWeight: '800', fontSize: 13 },
   emptyInvite: {
@@ -1296,7 +1087,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     alignItems: 'center',
     gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
   },
   portraitName: { ...typography.bodyStrong, fontSize: 14.5, color: colors.ink, fontWeight: '800', textAlign: 'center' },
@@ -1307,7 +1098,7 @@ const styles = StyleSheet.create({
     minWidth: 30,
     paddingHorizontal: 8,
     borderRadius: 15,
-    backgroundColor: colors.indigoPale,
+    backgroundColor: colors.white, borderWidth: 1, borderColor: '#D3DBF5',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1326,7 +1117,7 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     backgroundColor: colors.white,
     borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
   },
@@ -1370,12 +1161,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
-    textTransform: 'uppercase',
     color: colors.slateDeep,
   },
   ticketTitle: { ...typography.heading, fontSize: 17, color: colors.ink, letterSpacing: -0.3 },
   ticketHint: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
-  equationOp: { ...typography.heading, fontSize: 22, color: colors.slate },
 
   pickRow: {
     flexDirection: 'row',
@@ -1384,7 +1173,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 6,
   },
-  pickRowOn: { backgroundColor: '#EEF2FF' },
+  pickRowOn: { backgroundColor: colors.indigoPale },
   pickLabel: { ...typography.bodyStrong, fontSize: 15, color: colors.ink, fontWeight: '700' },
   pickLabelOn: { color: colors.indigo },
   pickHint: { ...typography.caption, fontSize: 12.5, color: colors.slate, letterSpacing: 0 },
@@ -1397,7 +1186,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  radioOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   saveBtn: {
     marginHorizontal: spacing.md,
     height: 54,

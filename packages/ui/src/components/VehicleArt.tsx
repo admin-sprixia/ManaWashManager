@@ -1,8 +1,10 @@
 import React, { memo, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { priceSizeOfBody, type PriceSizeKey } from '@mana/domain';
 import { colors } from '../theme';
 import { catalogVehicleForType } from '../vehicleCatalog';
-import { IconBike, IconCarSide } from './Icons';
+import { IconCarSide } from './Icons';
+import { VehiclePicture } from './VehiclePicture';
 
 const BIKE_WORDS = /bike|scoot|moped|cruiser|activa|two.?wheeler/i;
 
@@ -14,9 +16,15 @@ export function vehicleKind(type: { name: string; bodyKey?: string | null; categ
   return BIKE_WORDS.test(type.name) ? 'bike' : 'car';
 }
 
+/** The size a vehicle is priced as, from its type; null for one that has none (a van, a truck). */
+export function vehicleSizeKey(type: { name: string; bodyKey?: string | null; category?: string | null }): PriceSizeKey | null {
+  if (vehicleKind(type) === 'bike') return 'bike';
+  return priceSizeOfBody(type.bodyKey ?? catalogVehicleForType(type)?.key)?.key ?? null;
+}
+
 /**
- * A vehicle drawn as an icon (a bike or a car) on a soft tile, filling the space a picture would.
- * The icon scales to the tile: from its style's width and height when they're numbers (drawn
+ * A vehicle's size drawn on a soft tile (hatchback, sedan, SUV or bike), filling the space a picture
+ * would. It scales to the tile: from its style's width and height when they're numbers (drawn
  * once — lists have hundreds of these), else measured.
  */
 export const VehicleArt = memo(function VehicleArt({
@@ -34,20 +42,29 @@ export const VehicleArt = memo(function VehicleArt({
   tone?: 'light' | 'dark';
 }) {
   const flat = StyleSheet.flatten(style) ?? {};
-  const fixed = typeof flat.width === 'number' && typeof flat.height === 'number' ? Math.min(flat.width, flat.height) : null;
-  const [measured, setMeasured] = useState(0);
+  const fixed =
+    typeof flat.width === 'number' && typeof flat.height === 'number' ? { w: flat.width, h: flat.height } : null;
+  const [measured, setMeasured] = useState<{ w: number; h: number } | null>(null);
   const box = fixed ?? measured;
-  const kind = vehicleKind({ name, bodyKey, category });
-  const size = box ? Math.max(16, Math.round(box * 0.5)) : 24;
-  const Icon = kind === 'bike' ? IconBike : IconCarSide;
+  const size = vehicleSizeKey({ name, bodyKey, category });
+  const dark = tone === 'dark';
   return (
     <View
       style={[styles.tile, tone === 'dark' ? styles.dark : styles.light, style]}
-      onLayout={fixed == null ? (e) => setMeasured(Math.min(e.nativeEvent.layout.width, e.nativeEvent.layout.height)) : undefined}
+      onLayout={fixed == null ? (e) => setMeasured({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height }) : undefined}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Icon size={size} color={tone === 'dark' ? 'rgba(255,255,255,0.92)' : colors.indigo} />
+      {!box ? null : size ? (
+        <VehiclePicture
+          size={size}
+          width={Math.round(Math.min(box.w * 0.84, box.h * 1.5))}
+          tone={tone}
+          behind={dark ? colors.indigoMid : colors.indigoPale}
+        />
+      ) : (
+        <IconCarSide size={Math.round(Math.min(box.w, box.h) * 0.55)} color={dark ? colors.white : colors.indigo} />
+      )}
     </View>
   );
 });

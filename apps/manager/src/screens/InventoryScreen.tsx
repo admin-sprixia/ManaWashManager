@@ -11,7 +11,6 @@ import {
   View,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, G, Path } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   EXPENSE_UNIT_LABEL,
@@ -30,10 +29,8 @@ import {
   type StockUnit,
 } from '@mana/domain';
 import {
-  BRAND_MARK,
   brandGradients,
   ScreenContainer,
-  ScreenHeader,
   BottomSheet,
   Button,
   showToast,
@@ -51,11 +48,12 @@ import {
   IconTag,
   IconTrash,
   colors,
-  radius,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHero } from '../components/page/PageHero';
+import { TILE, look } from '../components/page/look';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useAuth } from '../api/auth';
@@ -64,45 +62,41 @@ import { useShop, type StockItemView } from '../offline/ShopProvider';
 import { newId } from '../utils/id';
 import { formatDateTime, formatRupees, parseRupees } from '../utils/format';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs, type TabItem } from '../components/page/Tabs';
+import { ProductArt } from '../components/products/ProductArt';
+import { StockCard } from '../components/stock/StockCard';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Inventory'>;
 
 type MoveKind = 'use' | 'in' | 'count';
+type Shelf = 'all' | 'needs' | 'use' | 'sale';
 
 const LEVEL_TONE: Record<StockLevel, { fg: string; bg: string; bar: string; label: string }> = {
   out: { fg: colors.danger, bg: '#FEE2E2', bar: colors.danger, label: 'Out' },
-  low: { fg: colors.amberDeep, bg: '#FEF3C7', bar: colors.amber, label: 'Low' },
-  ok: { fg: colors.tealDeep, bg: '#CCFBF1', bar: colors.teal, label: 'In stock' },
+  low: { fg: colors.amberDeep, bg: colors.amberPale, bar: colors.amber, label: 'Low' },
+  ok: { fg: colors.indigo, bg: colors.indigoPale, bar: TILE, label: 'In stock' },
 };
 
 /** Top card turns amber when something is low, red when anything is out — same idea as Cash drawer. */
-const HERO_OUT = ['#B91C1C', '#7F1D1D', '#450A0A'] as const;
-const HERO_LOW = ['#F59E0B', '#D97706', '#92400E'] as const;
-const HERO_OK = ['#0F766E', '#0B4F4A', '#062B28'] as const;
 
 const MOVE_COPY: Record<MoveKind, { tab: string; title: string; question: string; button: string }> = {
-  use: { tab: 'Used', title: 'Log what was used', question: 'How much was used?', button: 'Save — used' },
-  in: { tab: 'Added', title: 'Add stock', question: 'How much was added?', button: 'Save — added' },
-  count: { tab: 'Count', title: 'Count the shelf', question: 'How much is on the shelf now?', button: 'Save count' },
+  use: { tab: 'Used', title: 'Log what was used', question: 'How much was used?', button: 'Save' },
+  in: { tab: 'Added', title: 'Add stock', question: 'How much was added?', button: 'Save' },
+  count: { tab: 'Count', title: 'Count the shelf', question: 'How much is on the shelf now?', button: 'Save' },
 };
 
 /** How each kind of history line looks. */
 const MOVE_META: Record<string, { label: string; fg: string; bg: string }> = {
-  in: { label: 'Added', fg: colors.tealDeep, bg: '#DDF5EF' },
+  in: { label: 'Added', fg: colors.tealDeep, bg: colors.tealPale },
   use: { label: 'Used', fg: colors.indigo, bg: colors.indigoPale },
-  count: { label: 'Counted', fg: colors.amberDeep, bg: '#FEF3C7' },
+  count: { label: 'Counted', fg: colors.amberDeep, bg: colors.amberPale },
   void: { label: 'Taken back off', fg: colors.danger, bg: '#FEE2E2' },
   gift: { label: 'Welcome gift', fg: '#BE185D', bg: '#FCE7F3' },
-  sale: { label: 'Sold', fg: '#7C3AED', bg: '#EDE9FE' },
-  sale_void: { label: 'Sale voided — back on the shelf', fg: colors.amberDeep, bg: '#FEF3C7' },
-  addon: { label: 'Used by an add-on', fg: '#B45309', bg: '#FEF3C7' },
-  addon_void: { label: 'Add-on put back', fg: colors.tealDeep, bg: '#DDF5EF' },
+  sale: { label: 'Sold', fg: colors.indigoTile, bg: colors.indigoPale },
+  sale_void: { label: 'Sale voided — back on the shelf', fg: colors.amberDeep, bg: colors.amberPale },
+  addon: { label: 'Used by an add-on', fg: '#B45309', bg: colors.amberPale },
+  addon_void: { label: 'Add-on put back', fg: colors.tealDeep, bg: colors.tealPale },
 };
-
-/** "For sale · ₹350" on rows and the item sheet. */
-function priceLabel(item: StockItemView): string {
-  return item.salePrice != null ? `For sale · ${formatRupees(item.salePrice)}` : 'For sale · no price yet';
-}
 
 const QUICK_USE: Record<StockUnit, [number, ExpenseUnit][]> = {
   l: [
@@ -124,24 +118,6 @@ const QUICK_USE: Record<StockUnit, [number, ExpenseUnit][]> = {
     [10, 'pcs'],
   ],
 };
-
-const STARS = [
-  [24, 26, 1.2, 0.5],
-  [88, 12, 0.9, 0.4],
-  [150, 40, 1.1, 0.3],
-  [214, 18, 1.2, 0.45],
-  [40, 86, 0.8, 0.3],
-  [190, 96, 1, 0.3],
-  [118, 132, 0.9, 0.25],
-] as const;
-
-const CARD_SHADOW = {
-  shadowColor: '#0C1442',
-  shadowOpacity: 0.06,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 2,
-} as const;
 
 function parseAmount(text: string): number | null {
   const n = Number(text.replace(/,/g, '').trim());
@@ -189,14 +165,14 @@ function Gauge({ item, height = 8 }: { item: StockItemView; height?: number }) {
 export function InventoryScreen({ navigation }: Props) {
   const { isOwner } = useAuth();
   const { online } = useSync();
-  const { stock, stockAddons, lowStock, refreshStock } = useShop();
+  const { stock, stockAddons, refreshStock } = useShop();
   const [loading, setLoading] = useState(stock.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [moving, setMoving] = useState<{ item: StockItemView; kind: MoveKind } | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [form, setForm] = useState<{ item: StockItemView | null; name?: string } | null>(null);
   const [linking, setLinking] = useState<{ item: StockItemView; serviceId: string | null } | null>(null);
-  const [tab, setTab] = useState<'needs' | 'ok'>('needs');
+  const [tab, setTab] = useState<Shelf>('all');
 
   useEffect(() => {
     void refreshStock().finally(() => setLoading(false));
@@ -207,129 +183,34 @@ export function InventoryScreen({ navigation }: Props) {
     return [...stock].sort((a, b) => rank[a.level] - rank[b.level] || a.name.localeCompare(b.name));
   }, [stock]);
   const needs = sorted.filter((s) => s.level !== 'ok');
-  const fine = sorted.filter((s) => s.level === 'ok');
+  const forUse = sorted.filter((s) => !s.forSale);
+  const forSale = sorted.filter((s) => s.forSale);
   const outCount = stock.filter((s) => s.level === 'out').length;
-  const lowCount = stock.filter((s) => s.level === 'low').length;
-  const usedItems = stock.filter((s) => s.usedWeek > 0).length;
   const noAlert = stock.filter((s) => s.lowAt == null).length;
-  const forSale = stock.filter((s) => s.forSale).length;
-  const unpriced = stock.filter((s) => s.forSale && s.salePrice == null).length;
   const viewing = viewingId ? (stock.find((s) => s.id === viewingId) ?? null) : null;
-  const list = tab === 'needs' ? needs : fine;
+  const mixed = forUse.length > 0 && forSale.length > 0;
+  const shelves: TabItem<Shelf>[] = [
+    { key: 'all', label: 'All' },
+    ...(needs.length ? [{ key: 'needs' as const, label: 'To buy', count: needs.length, alert: true }] : []),
+    ...(mixed ? [{ key: 'use' as const, label: 'We use' }, { key: 'sale' as const, label: 'We sell' }] : []),
+  ];
+  // A shelf that has emptied (everything bought) falls back to the whole list.
+  const shelf = shelves.some((t) => t.key === tab) ? tab : 'all';
+  const list = { all: sorted, needs, use: forUse, sale: forSale }[shelf];
 
-  useEffect(() => {
-    if (stock.length === 0) return;
-    if (tab === 'needs' && needs.length === 0 && fine.length > 0) setTab('ok');
-    if (tab === 'ok' && fine.length === 0 && needs.length > 0) setTab('needs');
-  }, [stock.length, needs.length, fine.length, tab]);
-
-  /** One row in the list — same shape as Expenses, not a coloured grid tile. */
-  const renderRow = (item: StockItemView, index: number, list: StockItemView[]) => {
-    const tone = LEVEL_TONE[item.level];
-    const days = daysLeft(item);
-    const meta = [
-      item.pending ? 'Not synced' : null,
-      item.forSale ? priceLabel(item) : null,
-      days != null ? `Lasts ~${plural(days, 'day')}` : item.lowAt != null ? `Alert at ${formatStock(item.lowAt, item.unit)}` : 'No alert set',
-      item.giftsOwed > 0 ? `${plural(item.giftsOwed, 'gift')} waiting` : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    return (
-      <Pressable
-        key={item.id}
-        onPress={() => setViewingId(item.id)}
-        android_ripple={{ color: colors.waterPale }}
-        style={({ pressed }) => [styles.row, index < list.length - 1 && styles.rowDivider, pressed && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.name}, ${formatStock(item.balance, item.unit)} left`}
-        accessibilityHint="Opens details"
-      >
-        <View style={[styles.rowIcon, { backgroundColor: tone.bg }]}>
-          <IconBox size={18} color={tone.fg} />
-        </View>
-        <View style={styles.rowCopy}>
-          <View style={styles.rowTitleLine}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              {item.name}
-            </Text>
-            {item.level !== 'ok' ? (
-              <View style={[styles.levelPill, { backgroundColor: tone.bg }]}>
-                <Text style={[styles.levelPillText, { color: tone.fg }]}>{tone.label}</Text>
-              </View>
-            ) : null}
-          </View>
-          <Gauge item={item} height={5} />
-          <Text style={[styles.rowMeta, item.giftsOwed > 0 && styles.giftMeta]} numberOfLines={1}>
-            {meta}
-          </Text>
-        </View>
-        <View style={styles.rowRight}>
-          <Text style={[styles.rowBalance, item.level !== 'ok' && { color: tone.fg }]} numberOfLines={1}>
-            {formatStock(item.balance, item.unit)}
-          </Text>
-          <Pressable
-            onPress={() => setMoving({ item, kind: 'use' })}
-            hitSlop={8}
-            style={({ pressed }) => [styles.useChip, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel={`Log ${item.name} used`}
-          >
-            <IconMinus size={14} color={colors.indigo} />
-          </Pressable>
-        </View>
-      </Pressable>
-    );
-  };
-
-  const g = brandGradients.hero;
-  const heroColors =
-    stock.length === 0
-      ? (g.colors as unknown as string[])
-      : outCount > 0
-        ? (HERO_OUT as unknown as string[])
-        : lowStock > 0
-          ? (HERO_LOW as unknown as string[])
-          : (HERO_OK as unknown as string[]);
-  const heroEyebrow = 'Stock on the shelf';
-  const heroValue =
-    stock.length === 0
-      ? 'Nothing yet'
-      : outCount > 0
-        ? `${lowStock} to buy`
-        : lowStock > 0
-          ? `${lowStock} running low`
-          : 'All stocked up';
-  const heroMeta =
-    stock.length === 0
-      ? 'Track shampoo, wax, cloths, bill books…'
-      : outCount > 0
-        ? `${plural(outCount, 'item')} out · ${plural(lowCount, 'item')} low`
-        : lowStock > 0
-          ? 'Buy these soon so the shop never runs out'
-          : `${plural(stock.length, 'item')} above their alert level`;
+  const heroValue = stock.length === 0 ? 'Nothing yet' : needs.length > 0 ? `${needs.length} to buy` : 'All stocked up';
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Inventory"
-          onBack={() => navigation.goBack()}
-          right={
-            isOwner ? (
-              <Pressable
-                onPress={() => setForm({ item: null })}
-                style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Add stock item"
-              >
-                <IconPlus size={16} color={colors.white} />
-                <Text style={styles.addBtnText}>Item</Text>
-              </Pressable>
-            ) : undefined
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Inventory"
+        onBack={() => navigation.goBack()}
+        right={
+          isOwner ? (
+            <HeaderButton Icon={IconPlus} text="Item" label="Add stock item" onPress={() => setForm({ item: null })} />
+          ) : undefined
+        }
+      />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -345,58 +226,12 @@ export function InventoryScreen({ navigation }: Props) {
           />
         }
       >
-        {/* The shelf at a glance — amber when low, red when anything is out (like Cash drawer) */}
-        <LinearGradient
-          colors={heroColors}
-          locations={stock.length === 0 || (outCount === 0 && lowStock === 0) ? (g.locations as unknown as number[]) : undefined}
-          start={g.start}
-          end={g.end}
-          style={[styles.hero, shadow('md')]}
-        >
-          <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 340 200" preserveAspectRatio="xMidYMid slice">
-            {STARS.map(([x, y, r, o]) => (
-              <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-            ))}
-          </Svg>
-          <Svg style={styles.heroMark} width={150} height={150} viewBox="0 0 256 256">
-            <G>
-              <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-              <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-              <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-            </G>
-          </Svg>
-          <Text style={styles.heroEyebrow}>{heroEyebrow}</Text>
-          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-            {heroValue}
-          </Text>
-          <Text style={styles.heroMeta}>{heroMeta}</Text>
-          {stock.length > 0 ? (
-            <View style={styles.heroBar}>
-              {fine.length > 0 ? <View style={[styles.heroSeg, { flex: fine.length, backgroundColor: colors.teal }]} /> : null}
-              {lowCount > 0 ? <View style={[styles.heroSeg, { flex: lowCount, backgroundColor: colors.amberLight }]} /> : null}
-              {outCount > 0 ? <View style={[styles.heroSeg, { flex: outCount, backgroundColor: '#FCA5A5' }]} /> : null}
-            </View>
-          ) : null}
-          <View style={styles.heroChips}>
-            {[
-              { label: 'Items', value: stock.length, dot: null as string | null },
-              {
-                label: outCount > 0 ? 'Out' : 'Buy soon',
-                value: outCount > 0 ? outCount : lowStock,
-                dot: outCount > 0 ? '#FCA5A5' : lowStock > 0 ? colors.amberLight : null,
-              },
-              { label: 'Used this week', value: usedItems, dot: null },
-            ].map((c) => (
-              <View key={c.label} style={styles.heroChip}>
-                <View style={styles.heroChipTop}>
-                  {c.dot ? <View style={[styles.heroDot, { backgroundColor: c.dot }]} /> : null}
-                  <Text style={styles.heroChipLabel}>{c.label}</Text>
-                </View>
-                <Text style={styles.heroChipValue}>{c.value}</Text>
-              </View>
-            ))}
-          </View>
-        </LinearGradient>
+        <PageHero
+          label="On the shelf"
+          value={heroValue}
+          note={stock.length === 0 ? 'Shampoo, wax, cloths, bill books…' : plural(stock.length, 'item')}
+          pill={outCount > 0 ? { label: `${outCount} finished`, tone: 'bad' } : needs.length > 0 ? { label: 'Buy soon', tone: 'warn' } : null}
+        />
 
         {!online ? (
           <View style={styles.notice}>
@@ -405,33 +240,12 @@ export function InventoryScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        {forSale > 0 ? (
-          <Pressable
-            onPress={() => navigation.navigate('Products')}
-            style={({ pressed }) => [styles.tipCard, styles.saleCard, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Sell products"
-          >
-            <View style={styles.tipIcon}>
-              <IconTag size={16} color="#7C3AED" />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.saleCardTitle}>Sell products</Text>
-              <Text style={styles.saleCardText}>
-                {plural(forSale, 'product')} for sale
-                {unpriced > 0 && isOwner ? ` · ${unpriced} without a price` : ''}
-              </Text>
-            </View>
-            <Text style={styles.saleCardGo}>Sell ›</Text>
-          </Pressable>
-        ) : null}
-
         {loading && stock.length === 0 ? (
           <ActivityIndicator style={styles.loader} color={colors.indigo} />
         ) : stock.length === 0 ? (
           <View style={styles.emptyCard}>
             <View style={styles.emptyIcon}>
-              <IconBox size={28} color={colors.indigo} />
+              <IconBox size={28} color={colors.white} />
             </View>
             <Text style={styles.emptyTitle}>Start tracking stock</Text>
             <Text style={styles.emptyBody}>
@@ -456,48 +270,20 @@ export function InventoryScreen({ navigation }: Props) {
           </View>
         ) : (
           <>
-            <View style={styles.tabs}>
-              {(
-                [
-                  { key: 'needs' as const, label: outCount > 0 ? 'Buy now' : 'Buy soon', count: needs.length },
-                  { key: 'ok' as const, label: 'In stock', count: fine.length },
-                ] as const
-              ).map((t) => {
-                const on = tab === t.key;
-                return (
-                  <Pressable
-                    key={t.key}
-                    onPress={() => setTab(t.key)}
-                    style={({ pressed }) => [styles.tab, on && styles.tabOn, pressed && !on && styles.pressed]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.tabText, on && styles.tabTextOn]}>
-                      {t.label}
-                      {t.count > 0 ? ` · ${t.count}` : ''}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            {shelves.length > 1 ? <Tabs inset items={shelves} value={shelf} onChange={setTab} label="Which items" /> : null}
+            <View style={styles.grid}>
+              {list.map((item) => (
+                <StockCard
+                  key={item.id}
+                  item={item}
+                  isOwner={isOwner}
+                  onOpen={() => setViewingId(item.id)}
+                  onUse={() => setMoving({ item, kind: 'use' })}
+                />
+              ))}
             </View>
 
-            {list.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <View style={styles.emptyIcon}>
-                  {tab === 'needs' ? <IconCheck size={28} color={colors.tealDeep} /> : <IconBox size={28} color={colors.indigo} />}
-                </View>
-                <Text style={styles.emptyTitle}>{tab === 'needs' ? 'Nothing to buy' : 'No items in stock'}</Text>
-                <Text style={styles.emptyBody}>
-                  {tab === 'needs'
-                    ? 'Everything is above its alert level.'
-                    : 'Items under their alert level are on Buy soon.'}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.band}>{list.map((item, i) => renderRow(item, i, list))}</View>
-            )}
-
-            {isOwner && noAlert > 0 && tab === 'ok' ? (
+            {isOwner && noAlert > 0 && shelf === 'all' ? (
               <Pressable
                 onPress={() => {
                   const first = stock.find((s) => s.lowAt == null);
@@ -514,34 +300,7 @@ export function InventoryScreen({ navigation }: Props) {
                 </Text>
               </Pressable>
             ) : null}
-            <View style={styles.howCard}>
-              <View style={styles.howRow}>
-                <View style={[styles.howIcon, { backgroundColor: '#DDF5EF' }]}>
-                  <IconReceipt size={14} color={colors.tealDeep} />
-                </View>
-                <Text style={styles.howText}>
-                  <Text style={styles.howStrong}>Buying</Text> — save an expense with “Add to stock” on.
-                </Text>
-              </View>
-              <View style={styles.howRow}>
-                <View style={[styles.howIcon, { backgroundColor: colors.indigoPale }]}>
-                  <IconMinus size={14} color={colors.indigo} />
-                </View>
-                <Text style={styles.howText}>
-                  <Text style={styles.howStrong}>Using</Text> — tap Use on the item.
-                </Text>
-              </View>
-              {isOwner ? (
-                <View style={styles.howRow}>
-                  <View style={[styles.howIcon, { backgroundColor: '#FEF3C7' }]}>
-                    <IconCheck size={14} color={colors.amberDeep} />
-                  </View>
-                  <Text style={styles.howText}>
-                    <Text style={styles.howStrong}>Counting</Text> — open an item, tap Count to match the shelf.
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={look.help}>To add stock, save an expense with “Add to stock” on.</Text>
           </>
         )}
       </ScrollView>
@@ -620,24 +379,11 @@ function UnitChips({
   onChange: (u: ExpenseUnit) => void;
 }) {
   if (units.length < 2) {
-    return <Text style={styles.unitSolo}>{EXPENSE_UNIT_LABEL[value]}</Text>;
+    return null;
   }
   return (
-    <View style={styles.unitSeg}>
-      {units.map((u) => {
-        const on = u === value;
-        return (
-          <Pressable
-            key={u}
-            onPress={() => onChange(u)}
-            style={[styles.unitBtn, on && styles.unitBtnOn]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-          >
-            <Text style={[styles.unitText, on && styles.unitTextOn]}>{EXPENSE_UNIT_LABEL[u]}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={styles.unitTabs}>
+      <Tabs items={units.map((u) => ({ key: u, label: EXPENSE_UNIT_LABEL[u] }))} value={value} onChange={onChange} label="Counted in" />
     </View>
   );
 }
@@ -766,29 +512,11 @@ function MoveSheet({
       }
     >
       {kinds.length > 1 ? (
-        <View style={styles.segment}>
-          {kinds.map((k) => {
-            const on = k === kind;
-            return (
-              <Pressable
-                key={k}
-                onPress={() => pickKind(k)}
-                style={[styles.segmentBtn, on && styles.segmentBtnOn]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-              >
-                {k === 'use' ? (
-                  <IconMinus size={14} color={on ? colors.white : colors.slateDeep} />
-                ) : k === 'in' ? (
-                  <IconPlus size={14} color={on ? colors.white : colors.slateDeep} />
-                ) : (
-                  <IconCheck size={14} color={on ? colors.white : colors.slateDeep} />
-                )}
-                <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{MOVE_COPY[k].tab}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Tabs
+          items={kinds.map((k) => ({ key: k, label: MOVE_COPY[k].tab, Icon: k === 'use' ? IconMinus : k === 'in' ? IconPlus : IconCheck }))}
+          value={kind}
+          onChange={pickKind}
+        />
       ) : null}
 
       <Text style={styles.fieldLabel}>{MOVE_COPY[kind].question}</Text>
@@ -824,16 +552,16 @@ function MoveSheet({
       ) : null}
 
       {after != null && afterLevel ? (
-        <View style={[styles.preview, { backgroundColor: LEVEL_TONE[afterLevel].bg }]}>
+        <View style={[styles.preview, { backgroundColor: afterLevel === 'ok' ? colors.indigoPale : LEVEL_TONE[afterLevel].bg }]}>
           <View style={styles.previewRow}>
             <View style={styles.flex}>
               <Text style={styles.previewLabel}>Now</Text>
               <Text style={styles.previewNow}>{formatStock(item.balance, item.unit)}</Text>
             </View>
-            <Text style={[styles.previewArrow, { color: LEVEL_TONE[afterLevel].fg }]}>→</Text>
+            <Text style={[styles.previewArrow, { color: afterLevel === 'ok' ? colors.ink : LEVEL_TONE[afterLevel].fg }]}>→</Text>
             <View style={[styles.flex, styles.alignEnd]}>
               <Text style={styles.previewLabel}>After</Text>
-              <Text style={[styles.previewAfter, { color: LEVEL_TONE[afterLevel].fg }]}>
+              <Text style={[styles.previewAfter, { color: afterLevel === 'ok' ? colors.ink : LEVEL_TONE[afterLevel].fg }]}>
                 {formatStock(after, item.unit)}
               </Text>
             </View>
@@ -1074,8 +802,9 @@ function ItemSheet({
         </View>
       }
     >
-      <View style={[styles.detailHero, { backgroundColor: tone.bg }]}>
+      <View style={[styles.detailHero, item.level !== 'ok' && { backgroundColor: tone.bg }]}>
         <View style={styles.detailTop}>
+          <ProductArt name={item.name} size={72} />
           <View style={styles.flex}>
             <Text style={styles.detailLabel}>On the shelf{item.pending ? ' · not synced yet' : ''}</Text>
             <Text style={[styles.detailBalance, { color: item.level === 'ok' ? colors.ink : tone.fg }]}>
@@ -1083,11 +812,11 @@ function ItemSheet({
             </Text>
           </View>
           <View style={styles.detailChip}>
-            <Text style={[styles.levelPillText, { color: tone.fg }]}>{tone.label}</Text>
+            <Text style={[styles.levelPillText, { color: item.level === 'ok' ? colors.indigo : tone.fg }]}>{tone.label}</Text>
           </View>
         </View>
         <Gauge item={item} height={10} />
-        <Text style={[styles.detailHint, { color: tone.fg }]}>
+        <Text style={[styles.detailHint, { color: item.level === 'ok' ? colors.slateDeep : tone.fg }]}>
           {item.lowAt != null ? `Alert at ${formatStock(item.lowAt, item.unit)} — the line on the bar` : 'No alert level set'}
         </Text>
       </View>
@@ -1118,7 +847,7 @@ function ItemSheet({
 
       {item.forSale ? (
         <View style={styles.saleBand}>
-          <IconTag size={15} color="#7C3AED" />
+          <IconTag size={15} color={colors.indigoTile} />
           <View style={styles.flex}>
             <Text style={styles.saleBandTitle}>
               {item.salePrice != null ? `Sells at ${formatRupees(item.salePrice)} a piece` : 'For sale — no price set yet'}
@@ -1507,16 +1236,7 @@ function ItemFormSheet({
           <Text style={styles.fieldLabel}>
             Counted in <Text style={styles.required}>*</Text>
           </Text>
-          <View style={styles.segment}>
-            {STOCK_UNITS.map((u) => {
-              const on = u === unit;
-              return (
-                <Pressable key={u} onPress={() => changeUnit(u)} style={[styles.segmentBtn, on && styles.segmentBtnOn]}>
-                  <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{STOCK_UNIT_LABEL[u]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <Tabs items={STOCK_UNITS.map((u) => ({ key: u, label: STOCK_UNIT_LABEL[u] }))} value={unit} onChange={changeUnit} label="Counted in" />
           <Text style={styles.fieldHint}>Liquids in litres, powders in kg, cloths and bill books in pieces.</Text>
         </View>
       ) : null}
@@ -1551,8 +1271,8 @@ function ItemFormSheet({
             accessibilityRole="switch"
             accessibilityState={{ checked: forSale }}
           >
-            <View style={[styles.tipIcon, forSale && { backgroundColor: '#7C3AED' }]}>
-              <IconTag size={16} color={forSale ? colors.white : '#7C3AED'} />
+            <View style={[styles.tipIcon, forSale && { backgroundColor: colors.indigoTile }]}>
+              <IconTag size={16} color={forSale ? colors.white : colors.indigoTile} />
             </View>
             <View style={styles.flex}>
               <Text style={styles.saleToggleTitle}>Sell to customers</Text>
@@ -1561,8 +1281,8 @@ function ItemFormSheet({
             <Switch
               value={forSale}
               onValueChange={setForSale}
-              trackColor={{ false: colors.border, true: '#C4B5FD' }}
-              thumbColor={forSale ? '#7C3AED' : colors.white}
+              trackColor={{ false: colors.border, true: colors.indigoTile }}
+              thumbColor={forSale ? colors.indigoTile : colors.white}
             />
           </Pressable>
         </View>
@@ -1612,91 +1332,6 @@ function ItemFormSheet({
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  alignEnd: { alignItems: 'flex-end' },
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.lg },
-  pressed: { opacity: 0.75 },
-  loader: { marginTop: spacing.lg },
-  strike: { textDecorationLine: 'line-through' },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.indigo,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md - 2,
-    height: 36,
-  },
-  addBtnText: { ...typography.label, color: colors.white, fontWeight: '700' },
-
-  // Hero — same shape as Expenses / Cash drawer
-  hero: {
-    marginHorizontal: spacing.md,
-    borderRadius: radius.xl,
-    padding: spacing.md + 2,
-    gap: 4,
-    overflow: 'hidden',
-  },
-  heroMark: { position: 'absolute', right: -22, top: -14 },
-  heroEyebrow: { ...typography.label, fontSize: 14, color: 'rgba(255,255,255,0.88)' },
-  heroValue: {
-    ...typography.display,
-    fontSize: 42,
-    color: colors.white,
-    letterSpacing: -1,
-  },
-  heroMeta: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.9)' },
-  heroBar: {
-    flexDirection: 'row',
-    gap: 3,
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    marginTop: spacing.sm,
-  },
-  heroSeg: { height: 8 },
-  heroChips: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  heroChip: {
-    flex: 1,
-    padding: spacing.sm + 2,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  heroChipTop: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  heroDot: { width: 7, height: 7, borderRadius: 4 },
-  heroChipLabel: { ...typography.caption, fontSize: 11, color: 'rgba(255,255,255,0.75)', letterSpacing: 0.3 },
-  heroChipValue: { ...typography.bodyStrong, fontSize: 18, color: colors.white, fontWeight: '800', marginTop: 2 },
-
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginHorizontal: spacing.md,
-    padding: spacing.sm + 4,
-    borderRadius: 14,
-    backgroundColor: colors.amberPale,
-    borderWidth: 1,
-    borderColor: colors.amberLight,
-  },
-  noticeText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0 },
-
-  // Empty
-  emptyCard: {
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: 22,
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.sm,
-    ...CARD_SHADOW,
-  },
-  emptyIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.indigoPale, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { ...typography.heading, fontSize: 18, color: colors.ink },
-  emptyBody: { ...typography.body, fontSize: 13.5, color: colors.slateDeep, textAlign: 'center' },
-  ideaWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm, marginTop: spacing.sm },
   ideaChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1708,73 +1343,24 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
+  ideaWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm, marginTop: spacing.sm },
+  emptyBody: look.emptyBody,
+  emptyTitle: look.emptyTitle,
+  emptyIcon: look.emptyIcon,
+  emptyCard: look.emptyCard,
+  noticeText: look.noticeText,
+  notice: look.notice,
+  flex: { flex: 1 },
+  alignEnd: { alignItems: 'flex-end' },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.lg },
+  pressed: { opacity: 0.75 },
+  loader: { marginTop: spacing.lg },
+  strike: { textDecorationLine: 'line-through' },
   ideaText: { ...typography.label, fontSize: 13, color: colors.ink, fontWeight: '600' },
 
-  tabs: {
-    flexDirection: 'row',
-    marginHorizontal: spacing.md,
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tab: { flex: 1, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  tabOn: { backgroundColor: colors.indigo },
-  tabText: { ...typography.label, fontSize: 13, color: colors.slateDeep },
-  tabTextOn: { color: colors.white, fontWeight: '800' },
 
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 6,
-    backgroundColor: colors.white,
-  },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowCopy: { flex: 1, gap: 5, minWidth: 0 },
-  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowTitle: {
-    ...typography.bodyStrong,
-    flexShrink: 1,
-    color: colors.waterInk,
-    fontSize: 15.5,
-    fontWeight: '700',
-  },
-  levelPill: { paddingHorizontal: 8, height: 20, borderRadius: 10, justifyContent: 'center' },
-  levelPillText: { ...typography.caption, fontSize: 11, fontWeight: '800', letterSpacing: 0 },
-  rowMeta: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.slate,
-    letterSpacing: 0,
-  },
-  giftMeta: { color: '#BE185D', fontWeight: '700' },
-  rowRight: { alignItems: 'flex-end', gap: 6 },
-  rowBalance: { ...typography.heading, fontSize: 16, color: colors.waterInk },
-  useChip: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.indigoPale,
-  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: spacing.md },
+  levelPillText: { ...typography.caption, fontSize: 12, fontWeight: '700', letterSpacing: 0 },
   track: { backgroundColor: colors.surface, position: 'relative', borderRadius: 3, overflow: 'hidden' },
   trackFill: { position: 'absolute', left: 0, top: 0, bottom: 0 },
   trackMark: { position: 'absolute', width: 2, borderRadius: 1, backgroundColor: colors.ink, opacity: 0.4, marginLeft: -1 },
@@ -1789,13 +1375,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.indigoPale,
   },
   tipIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  saleCard: { backgroundColor: '#F3EEFF' },
-  saleCardTitle: { ...typography.body, fontSize: 14, fontWeight: '800', color: '#5B21B6' },
-  saleCardText: { ...typography.caption, fontSize: 12.5, color: '#6D28D9', letterSpacing: 0 },
-  saleCardGo: { ...typography.label, fontWeight: '800', color: '#7C3AED' },
-  saleBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: '#F3EEFF' },
-  saleBandTitle: { ...typography.body, fontSize: 13.5, fontWeight: '800', color: '#5B21B6' },
-  saleBandText: { ...typography.caption, fontSize: 12.5, color: '#6D28D9', letterSpacing: 0 },
+  saleBand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm + 2, borderRadius: 14, backgroundColor: colors.indigoPale },
+  saleBandTitle: { ...typography.body, fontSize: 13.5, fontWeight: '800', color: colors.indigoTile },
+  saleBandText: { ...typography.caption, fontSize: 12.5, color: colors.indigoTile, letterSpacing: 0 },
   saleToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1806,22 +1388,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
-  saleToggleOn: { borderColor: '#C4B5FD', backgroundColor: '#F8F5FF' },
+  saleToggleOn: { borderColor: colors.indigoMist, backgroundColor: colors.surface },
   saleToggleTitle: { ...typography.body, fontSize: 14, fontWeight: '800', color: colors.ink },
   priceRow: { flexDirection: 'row', gap: spacing.sm + 2 },
   tipText: { ...typography.body, flex: 1, fontSize: 13, color: colors.indigo },
-  howCard: {
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: 20,
-    padding: spacing.md,
-    gap: spacing.sm + 2,
-    ...CARD_SHADOW,
-  },
-  howRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
-  howIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  howText: { ...typography.body, flex: 1, fontSize: 13, color: colors.slateDeep },
-  howStrong: { fontWeight: '800', color: colors.ink },
 
   // Sheets: shared fields
   fieldBlock: { gap: 6 },
@@ -1839,34 +1409,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.ink,
   },
-  inputOk: { borderColor: colors.indigo, backgroundColor: colors.white },
+  inputOk: { borderColor: colors.indigoTile, backgroundColor: colors.white },
   inputBad: { borderColor: colors.danger },
   footMissing: { ...typography.caption, fontSize: 12, color: colors.amberDeep, textAlign: 'center', marginTop: 6, letterSpacing: 0 },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   errorText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.danger, letterSpacing: 0 },
-  segment: { flexDirection: 'row', padding: 4, gap: 4, borderRadius: radius.pill, backgroundColor: colors.surface },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: radius.pill,
-  },
-  segmentBtnOn: { backgroundColor: colors.indigo },
-  segmentText: { ...typography.label, fontSize: 13.5, color: colors.slateDeep },
-  segmentTextOn: { color: colors.white, fontWeight: '800' },
-  amountStage: { padding: spacing.sm + 2, gap: spacing.sm, borderRadius: 20, backgroundColor: '#F5F7FF', alignItems: 'center' },
+  amountStage: { padding: spacing.sm + 2, gap: spacing.sm, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center' },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   amountInput: { ...typography.display, minWidth: 60, fontSize: 40, color: colors.ink, textAlign: 'center', paddingVertical: 0 },
   amountUnit: { ...typography.label, fontSize: 17, color: colors.slateDeep, fontWeight: '700' },
-  unitSeg: { flexDirection: 'row', gap: 6 },
-  unitBtn: { paddingHorizontal: 16, height: 32, borderRadius: 16, backgroundColor: colors.white, justifyContent: 'center' },
-  unitBtnOn: { backgroundColor: colors.indigo },
-  unitText: { ...typography.label, fontSize: 13.5, color: colors.slateDeep, fontWeight: '600' },
-  unitTextOn: { color: colors.white, fontWeight: '800' },
-  unitSolo: { ...typography.label, fontSize: 13, color: colors.slateDeep },
+  unitTabs: { alignSelf: 'stretch' },
   quickRow: { flexDirection: 'row', gap: spacing.sm },
   quickChip: {
     flex: 1,
@@ -1878,7 +1430,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickChipOn: { borderColor: colors.indigo, backgroundColor: colors.indigoPale },
+  quickChipOn: { borderColor: colors.indigoTile, backgroundColor: colors.indigoPale },
   quickText: { ...typography.label, fontSize: 13.5, color: colors.ink, fontWeight: '700' },
   quickTextOn: { color: colors.indigo, fontWeight: '800' },
   preview: { borderRadius: 18, padding: spacing.md, gap: 6 },
@@ -1892,11 +1444,11 @@ const styles = StyleSheet.create({
 
   // Item sheet
   footerRow: { flexDirection: 'row', gap: spacing.sm },
-  actBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 52, borderRadius: 18, paddingHorizontal: spacing.md },
-  actGhost: { flex: 1, backgroundColor: colors.indigoPale },
+  actBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 54, borderRadius: 18, paddingHorizontal: spacing.md },
+  actGhost: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: '#D3DBF5' },
   actText: { ...typography.bodyStrong, fontSize: 15 },
-  detailHero: { borderRadius: 20, padding: spacing.md, gap: spacing.sm },
-  detailTop: { flexDirection: 'row', alignItems: 'center' },
+  detailHero: { backgroundColor: colors.indigoPale, borderRadius: 20, padding: spacing.md, gap: spacing.sm },
+  detailTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   detailLabel: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
   detailBalance: { ...typography.display, fontSize: 34, letterSpacing: -0.5 },
   detailChip: { paddingHorizontal: 10, height: 26, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.75)', justifyContent: 'center' },
@@ -1930,24 +1482,26 @@ const styles = StyleSheet.create({
   addonChoice: {
     paddingVertical: 9,
     paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#F59E0B',
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: '#D3DBF5',
     backgroundColor: colors.white,
     minHeight: 40,
     justifyContent: 'center',
   },
-  addonChoiceOn: { backgroundColor: '#F59E0B' },
-  addonChoiceText: { ...typography.label, fontSize: 14, color: '#92400E', fontWeight: '700' },
+  addonChoiceOn: { backgroundColor: '#243189', borderColor: '#243189' },
+  addonChoiceText: { ...typography.label, fontSize: 14, color: colors.ink, fontWeight: '700' },
   addonChoiceTextOn: { color: colors.white },
   linkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.indigoPale,
+    paddingHorizontal: 14,
+    height: 42,
+    borderRadius: 13,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#D3DBF5',
   },
   linkDanger: { backgroundColor: '#FEF2F2' },
   linkText: { ...typography.label, fontSize: 13, color: colors.indigo, fontWeight: '700' },
@@ -1973,7 +1527,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#E6F7F2',
+    backgroundColor: colors.tealPale,
   },
   expenseTagText: { ...typography.caption, fontSize: 11.5, color: colors.tealDeep, fontWeight: '700', letterSpacing: 0 },
   expenseDeleted: { ...typography.caption, fontSize: 11, color: colors.danger, fontWeight: '800', letterSpacing: 0 },

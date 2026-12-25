@@ -1,17 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   Button,
   IconPlus,
   IconSparkle,
   ScreenContainer,
-  ScreenHeader,
   colors,
-  radius,
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../../components/page/look';
+import { PageHeader } from '../../components/page/PageHeader';
+import { Tabs } from '../../components/page/Tabs';
 import { SERVICE_KIND_LABEL, formatDuration, servicePlacesLabel } from '@mana/domain';
 import { Fab } from '../../components/Fab';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
@@ -40,7 +41,7 @@ export function CatalogServicesScreen({ navigation, route }: Props) {
       s.includes.length > 0
         ? { label: 'Combo', bg: colors.indigoPale, fg: colors.indigo }
         : !(s.places.shop && s.places.community && s.places.doorstep)
-          ? { label: servicePlacesLabel(s.places), bg: '#FEF3C7', fg: colors.amberDeep }
+          ? { label: servicePlacesLabel(s.places), bg: colors.amberPale, fg: colors.amberDeep }
           : null;
     return (
       <BandRow
@@ -71,31 +72,18 @@ export function CatalogServicesScreen({ navigation, route }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="Services and plans" onBack={() => navigation.goBack()} />
-      </View>
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {(
-          [
-            ['services', 'Services'],
-            ['plans', 'Plans'],
-          ] as const
-        ).map(([key, label]) => {
-          const on = tab === key;
-          return (
-            <Pressable
-              key={key}
-              onPress={() => setTab(key)}
-              style={[styles.tab, on && styles.tabOn]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-            >
-              <Text style={[styles.tabText, on && styles.tabTextOn]}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="Services and plans" onBack={() => navigation.goBack()}>
+        <Tabs
+          night
+          items={[
+            { key: 'services', label: 'Services' },
+            { key: 'plans', label: 'Plans' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </PageHeader>
       {tab === 'plans' ? (
         <WashPlansPane />
       ) : !catalog ? (
@@ -112,7 +100,6 @@ export function CatalogServicesScreen({ navigation, route }: Props) {
           <CatalogHero
             eyebrow="Mana Wash HQ"
             title="Services"
-            meta="Create, edit and delete the services HQ offers."
             chips={[
               { label: 'Services', value: active.length },
               { label: 'Combos', value: combos },
@@ -149,40 +136,14 @@ export function CatalogServicesScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  tabs: {
-    flexDirection: 'row',
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
-    padding: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tab: { flex: 1, height: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  tabOn: { backgroundColor: colors.indigo },
-  tabText: { ...typography.label, fontSize: 14, color: colors.slateDeep, fontWeight: '800' },
-  tabTextOn: { color: colors.white },
   loading: { marginTop: spacing.xl },
   scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
   centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
-  help: { ...typography.body, color: colors.slateDeep, fontSize: 14, lineHeight: 20 },
-  footer: { gap: spacing.xs },
   error: { ...typography.label, color: colors.danger },
-  pressed: { opacity: 0.7 },
   bottomPad: { height: 120 },
-  empty: {
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  emptyTitle: { ...typography.bodyStrong, fontSize: 16, color: colors.waterInk, fontWeight: '800' },
-  emptyBody: { ...typography.body, fontSize: 14, color: colors.slateDeep, lineHeight: 20 },
+  empty: look.emptyCard,
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
   pill: {
     paddingHorizontal: 9,
     height: 22,
@@ -190,39 +151,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pillText: { ...typography.caption, fontSize: 11, fontWeight: '800', letterSpacing: 0 },
-  flex: { flex: 1 },
   group: { gap: spacing.sm },
-  offToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-    paddingHorizontal: spacing.md,
-  },
-  offLabel: { ...typography.heading, fontSize: 16, color: colors.ink, letterSpacing: -0.2 },
-  offHint: { ...typography.caption, fontSize: 12, color: colors.slate, letterSpacing: 0 },
-  pricesLink: {
-    marginHorizontal: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    borderRadius: radius.lg,
-    backgroundColor: colors.indigoPale,
-  },
-  pricesLinkWarn: { backgroundColor: '#FEE2E2' },
-  pricesLinkText: { ...typography.label, fontSize: 13, color: colors.indigo, fontWeight: '700' },
-  pricesLinkTextWarn: { color: colors.danger },
-  chevron: {},
-  chevronOpen: { transform: [{ rotate: '180deg' }] },
-  moveRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  moveLabel: { ...typography.label, color: colors.slateDeep, flex: 1 },
-  moveBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moveOff: { opacity: 0.35 },
-  flip: { transform: [{ rotate: '180deg' }] },
 });

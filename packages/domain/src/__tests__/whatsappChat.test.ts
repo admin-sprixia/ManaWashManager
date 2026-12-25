@@ -960,6 +960,38 @@ describe('WhatsApp assistant: a customer we know', () => {
     expect(m.rows.find((r) => r.id === 'me|b1|rewards')?.description).toBe('A free wash is ready for you 🎉');
   });
 
+  it('shows a membership card with its number, page and credit, and no carry-over', () => {
+    const card = { label: 'MW 2001', link: 'https://manawashmanager.com/c/ABC234' };
+    const holder: ChatAccount = {
+      ...gnani,
+      credit: { amount: 26000, useBy: '2027-03-22' },
+      vehicles: [{ ...gnani.vehicles[0]!, plans: [{ ...gnani.vehicles[0]!.plans[0]!, title: 'Smart 12', card, useBy: '2026-11-01' }] }],
+    };
+    const m = as(only(say({ kind: 'text', text: 'my card' }, known(holder))), 'buttons');
+    expectValid([m]);
+    expect(m.text).toContain('💳 *Smart 12 · MW 2001*: *2 washes left*');
+    expect(m.text).toContain('https://manawashmanager.com/c/ABC234');
+    expect(m.text).toContain('💰 Card credit: *₹260* · comes off your next card, use by 22 Mar 2027');
+    expect(m.text).toContain('⏳ Ends in 4 days — use your 2 washes before then.');
+    expect(m.text).not.toContain('carries over');
+  });
+
+  it('offers membership cards in place of plans where a car has them', () => {
+    const b = ctx.branches[0]!;
+    const hatch = b.vehicleTypes.find((v) => v.category === 'car')!.id;
+    const cards = [{ name: 'Smart 12', colour: 'Gold', months: 12, washes: [{ name: 'Express Wash', count: 6 }, { name: 'Basic Wash', count: 6 }], prices: b.vehicleTypes.filter((v) => v.category === 'car').map((v) => ({ vehicleTypeId: v.id, total: 419900, listTotal: 478800 })) }];
+    const c: ChatContext = { ...ctx, branches: [{ ...b, plans: [], cards }] };
+    expect(hatch).toBeTruthy();
+    const list = as(chatReply({ kind: 'choice', id: 'sz|b1|small' }, c).messages[0], 'buttons');
+    expect(list.text).toContain('💳 *Wash cards* from *₹4,199*');
+    expect(list.buttons[0]).toEqual({ id: 'pl|b1|sz|small', title: '💳 Wash cards' });
+    const m = chatReply({ kind: 'choice', id: 'pl|b1|sz|small' }, c).messages;
+    expectValid(m);
+    expect(as(m[0], 'buttons').text).toContain('*Smart 12* (Gold): *₹4,199* (save ₹589)\n6 Express + 6 Basic · valid 1 year');
+    // Bikes have no cards: nothing about them on a bike's prices.
+    expect(JSON.stringify(chatReply({ kind: 'choice', id: 'cat|b1|bike' }, c).messages)).not.toContain('Wash cards');
+  });
+
   it('nudges when the plan is on its last wash, or about to end', () => {
     const last = { ...gnani, vehicles: [{ ...gnani.vehicles[0]!, plans: [{ ...gnani.vehicles[0]!.plans[0]!, washesLeft: 1, items: [{ name: 'Basic Wash', left: 1 }] }] }] };
     let m = as(only(say({ kind: 'text', text: 'hi' }, known(last))), 'list');

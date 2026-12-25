@@ -10,6 +10,7 @@ import {
   Button,
   IconCheck,
 } from '@mana/ui';
+import { look } from './page/look';
 import { useAuth } from '../api/auth';
 import { useShop, type RosterMember } from '../offline/ShopProvider';
 
@@ -168,7 +169,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 4,
     backgroundColor: colors.white,
   },
-  rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  rowDivider: look.dividerTop,
   name: { ...typography.bodyStrong, color: colors.waterInk, flex: 1 },
   you: { ...typography.body, color: colors.slate },
   check: {
@@ -180,7 +181,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkOn: { backgroundColor: colors.water, borderColor: colors.water },
+  checkOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   hint: { ...typography.caption, color: colors.slateDeep, letterSpacing: 0 },
   error: { ...typography.label, color: colors.danger, textTransform: 'none' },
 });

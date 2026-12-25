@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
     borderColor: TEAL_PALE,
   },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  title: { ...typography.label, fontSize: 12, fontWeight: '800', color: colors.slateDeep, letterSpacing: 0.7, textTransform: 'uppercase' },
+  title: { ...typography.label, fontSize: 12, fontWeight: '800', color: colors.slateDeep, letterSpacing: 0.7, },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: '#ECFDF5' },
   pillWarn: { backgroundColor: '#FFFBEB' },
   pillText: { ...typography.caption, fontSize: 11.5, fontWeight: '800', color: TEAL, letterSpacing: 0 },

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { colors, spacing, typography } from '../theme';
 import { IconChevronLeft } from './Icons';
 
@@ -14,6 +14,8 @@ interface ScreenHeaderProps {
 export function ScreenHeader({ title, onBack, right }: ScreenHeaderProps) {
   return (
     <View style={styles.row}>
+      {/* These headers sit on a light screen, so the clock and battery go dark. */}
+      <StatusBar barStyle="dark-content" />
       <Pressable
         onPress={onBack}
         hitSlop={12}

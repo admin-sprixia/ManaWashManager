@@ -10,6 +10,7 @@ import {
   paymentSplit,
 } from '@mana/domain';
 import { directoryRepo } from './directoryRepo';
+import { isCardFeeSale } from './memberCardRepo';
 
 export interface CreateJobInput {
   /** Client-generated id — makes a replayed offline submission idempotent. */
@@ -266,8 +267,8 @@ export const jobRepo = {
       },
       select: { id: true },
     });
-    await directoryRepo.touchCustomer(db, data.customerId);
-    return (await loadBoardRow(db, job.id))!;
+    const [row] = await Promise.all([loadBoardRow(db, job.id), directoryRepo.touchCustomer(db, data.customerId)]);
+    return row!;
   },
 
   /**
@@ -657,6 +658,26 @@ export const jobRepo = {
     return loadBoardRow(db, id);
   },
 
+  /** A card pays for an unpaid wash already on the board. Only while its bill is as it was read. */
+  async payWithPlan(
+    db: DbClient,
+    id: string,
+    data: { fromTotal: number; discount: number; discountReason: string; planServiceId: string; userId: string; at: Date },
+  ) {
+    const moved = await db.job.updateMany({
+      where: { id, status: { in: ['waiting', 'washing', 'ready'] }, total: data.fromTotal, discount: 0, planServiceId: null },
+      data: { discount: data.discount, discountReason: data.discountReason, total: data.fromTotal - data.discount, planServiceId: data.planServiceId },
+    });
+    if (moved.count !== 1) return null;
+    await db.jobEvent.create({
+      data: {
+        jobId: id,
+        ...event(data.userId, 'card_used', data.at, { fromValue: String(data.fromTotal), toValue: String(data.fromTotal - data.discount), reason: data.discountReason }),
+      },
+    });
+    return loadBoardRow(db, id);
+  },
+
   /** Only while the job is still paid with `from`, so two corrections can't cross. */
   async changePaymentMethod(
     db: DbClient,
@@ -803,13 +824,38 @@ export const jobRepo = {
       doorstepRevenue: sumWhere((j) => j.deliveryMode === 'doorstep'),
       communityWashes,
       /** Wash plans sold at the counter, and what they brought in (part of revenue). */
-      shopPlansSold: paid.length - washes.length,
+      shopPlansSold: paid.filter((j) => j.planSaleId && !isCardFeeSale(j.planSaleId)).length,
       shopPlanRevenue: sumWhere((j) => !!j.planSaleId),
       discounts: paid.reduce((sum, j) => sum + j.discount, 0),
       voided,
       newCustomers,
       repeatCustomers,
     };
+  },
+
+  /**
+   * Money and washes over `[from, to)` for the report's chart: by hour for one day, by day up to 31
+   * days, else by month (India time). The same bills as getStats, so the points add up to its revenue.
+   */
+  async getTrend(db: DbClient, from: Date, to: Date) {
+    const days = Math.round((to.getTime() - from.getTime()) / 86_400_000);
+    const unit = days <= 1 ? ('hour' as const) : days <= 31 ? ('day' as const) : ('month' as const);
+    const paid = await db.job.findMany({
+      where: { status: 'paid', completedAt: { gte: from, lt: to } },
+      select: { total: true, completedAt: true, planSaleId: true },
+    });
+    const points = new Map<string, { key: string; revenue: number; washes: number }>();
+    for (const j of paid) {
+      if (!j.completedAt) continue;
+      const ist = new Date(j.completedAt.getTime() + 330 * 60_000).toISOString();
+      const key =
+        unit === 'hour' ? ist.slice(11, 13) : unit === 'day' ? ist.slice(0, 10) : ist.slice(0, 7);
+      const p = points.get(key) ?? { key, revenue: 0, washes: 0 };
+      p.revenue += j.total;
+      if (!j.planSaleId) p.washes += 1;
+      points.set(key, p);
+    }
+    return { unit, points: [...points.values()].sort((a, b) => a.key.localeCompare(b.key)) };
   },
 
   /**
@@ -835,6 +881,7 @@ export const jobRepo = {
           status: true,
           total: true,
           paymentMethod: true,
+          cashAmount: true,
           createdAt: true,
           completedAt: true,
           createdByUserId: true,
@@ -903,7 +950,7 @@ export const jobRepo = {
       const paidHere = job.status === 'paid' && job.completedAt != null && job.completedAt >= from && job.completedAt < to;
       if (job.planSaleId) {
         const seller = paidHere ? rows.get(job.createdByUserId) : undefined;
-        if (seller) seller.plansSold += 1;
+        if (seller && !isCardFeeSale(job.planSaleId)) seller.plansSold += 1;
       } else if (started && job.status !== 'void') {
         const creator = rows.get(job.createdByUserId);
         if (creator) creator.washesStarted += 1;

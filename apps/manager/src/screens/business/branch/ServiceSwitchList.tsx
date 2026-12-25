@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { formatDuration, servicePlacesLabel, type BranchServices } from '@mana/domain';
-import { colors, radius, spacing, typography } from '@mana/ui';
+import { colors, spacing, typography } from '@mana/ui';
+import { look } from '../../../components/page/look';
 import { formatRupees } from '../../../utils/format';
 import type { Catalog } from '../shared';
 import { groupServices, startingPrice } from '../servicesShared';
@@ -87,7 +88,7 @@ export function ServiceSwitchList({
                     value={on}
                     onValueChange={(next) => onToggle(s.id, next)}
                     disabled={disabled}
-                    trackColor={{ true: colors.indigo, false: colors.border }}
+                    trackColor={{ false: colors.border, true: colors.indigoTile }}
                     thumbColor={colors.white}
                     accessibilityLabel={s.name}
                   />
@@ -110,10 +111,10 @@ const styles = StyleSheet.create({
   link: { ...typography.caption, fontSize: 13, color: colors.indigo, fontWeight: '700', letterSpacing: 0 },
   linkOff: { color: colors.slate },
   group: { gap: 6 },
-  groupTitle: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0.4, fontWeight: '800', textTransform: 'uppercase' },
-  band: { backgroundColor: colors.white, borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, overflow: 'hidden' },
+  groupTitle: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0.4, fontWeight: '800', },
+  band: { ...look.card, marginHorizontal: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   name: { ...typography.bodyStrong, fontSize: 15, color: colors.ink, fontWeight: '700' },
   nameOff: { color: colors.slateDeep },
   meta: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },

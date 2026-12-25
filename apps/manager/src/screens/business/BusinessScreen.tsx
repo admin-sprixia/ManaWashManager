@@ -8,14 +8,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   Avatar,
-  BRAND_MARK,
   Button,
-  IconEdit,
   IconPlus,
   IconSync,
   IconTrash,
@@ -23,21 +19,22 @@ import {
   PhoneField,
   ScreenContainer,
   TextField,
-  ScreenHeader,
-  brandGradients,
   colors,
-  shadow,
   showAlert,
   showToast,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHero } from '../../components/page/PageHero';
+import { look } from '../../components/page/look';
+import { PageHeader } from '../../components/page/PageHeader';
 import { isValidPhone, normalizePhone } from '@mana/domain';
 import { api } from '../../api/client';
 import { useAuth } from '../../api/auth';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { sendInvite } from '../../utils/teamInvite';
 import { NameSheet, plural, useCatalog } from './shared';
+import { rowTile } from '../../components/ScreenChrome';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Business'>;
 
@@ -54,7 +51,7 @@ function NavRow({
   onPress,
 }: {
   icon: React.ReactNode;
-  iconBg: string;
+  iconBg?: string;
   title: string;
   subtitle: string;
   right?: React.ReactNode;
@@ -75,7 +72,7 @@ function NavRow({
       ]}
       accessibilityRole={onPress ? 'button' : undefined}
     >
-      <View style={[styles.rowIcon, { backgroundColor: iconBg }]}>{icon}</View>
+      {rowTile(icon, iconBg)}
       <View style={styles.rowCopy}>
         <Text style={styles.rowTitle} numberOfLines={1}>
           {title}
@@ -109,10 +106,8 @@ export function BusinessScreen({ navigation }: Props) {
 
   if (!catalog) {
     return (
-      <ScreenContainer noPadding>
-        <View style={styles.headerPad}>
-          <ScreenHeader title="HQ settings" onBack={() => navigation.goBack()} />
-        </View>
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="HQ settings" onBack={() => navigation.goBack()} />
         {error ? (
           <View style={styles.centerPad}>
             <Text style={styles.error}>{error}</Text>
@@ -127,11 +122,6 @@ export function BusinessScreen({ navigation }: Props) {
 
   const updating = catalog.branches.filter((b) => !b.upToDate).length;
   const activeServices = catalog.services.filter((s) => s.active);
-  const g = brandGradients.hero;
-  const heroColors = (
-    updating > 0 ? (['#F59E0B', '#D97706', '#92400E'] as const) : (g.colors as readonly string[])
-  ) as unknown as string[];
-
   const hqOnlyOf = (phone: string) => catalog.hqOnly.find((p) => p.phone === phone);
   const branchNameOf = (phone: string) => {
     for (const b of catalog.branches) {
@@ -270,10 +260,8 @@ export function BusinessScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader title="HQ settings" onBack={() => navigation.goBack()} />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader title="HQ settings" onBack={() => navigation.goBack()} />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -291,85 +279,25 @@ export function BusinessScreen({ navigation }: Props) {
           />
         }
       >
-        <View style={styles.stageWrap}>
-          <LinearGradient
-            colors={heroColors}
-            locations={updating > 0 ? undefined : (g.locations as unknown as number[])}
-            start={g.start}
-            end={g.end}
-            style={[styles.stage, shadow('md')]}
-          >
-            <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 390 240">
-              <Defs>
-                <RadialGradient id="glow" cx="78%" cy="18%" r="50%">
-                  <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.2" />
-                  <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-                </RadialGradient>
-              </Defs>
-              <Circle cx="310" cy="40" r="120" fill="url(#glow)" />
-              {[
-                [30, 36, 1.3, 0.45],
-                [88, 78, 1, 0.3],
-                [160, 28, 1.2, 0.4],
-                [340, 130, 1.1, 0.3],
-              ].map(([x, y, r, o]) => (
-                <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-              ))}
-            </Svg>
-            <Svg style={styles.heroMark} width={150} height={150} viewBox="0 0 256 256">
-              <G>
-                <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-                <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-                <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-              </G>
-            </Svg>
-
-            <View style={styles.stageTop}>
-              <Text style={styles.stageEyebrow}>Mana Wash business</Text>
-              <Pressable
-                onPress={() => setRenaming(true)}
-                style={({ pressed }) => [styles.renameChip, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Rename business"
-              >
-                <IconEdit size={13} color={colors.white} />
-                <Text style={styles.renameChipText}>Rename</Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.stageName} numberOfLines={2} adjustsFontSizeToFit>
-              {catalog.business.name}
-            </Text>
-
-            <View style={styles.syncRow}>
-              <View style={[styles.syncDot, { backgroundColor: updating > 0 ? '#FDE68A' : '#5EEAD4' }]} />
-              <Text style={styles.syncText}>
-                {updating > 0
-                  ? `Updating ${plural(updating, 'branch')}…`
-                  : 'Every branch menu is up to date'}
-              </Text>
-            </View>
-
-            <View style={styles.heroChips}>
-              {[
-                { label: 'Branches', value: catalog.branches.length },
-                { label: 'Services', value: activeServices.length },
-                { label: 'Books', value: catalog.priceBooks.length },
-                { label: 'Admins', value: catalog.admins.length },
-              ].map((c) => (
-                <View key={c.label} style={styles.heroChip}>
-                  <Text style={styles.heroChipLabel}>{c.label}</Text>
-                  <Text style={styles.heroChipValue}>{c.value}</Text>
-                </View>
-              ))}
-            </View>
-          </LinearGradient>
-        </View>
+        <PageHero
+          label="Mana Wash business"
+          value={catalog.business.name}
+          pill={
+            updating > 0
+              ? { label: `Updating ${plural(updating, 'branch')}`, tone: 'warn' }
+              : { label: 'Menus up to date', tone: 'good' }
+          }
+          stats={[
+            { label: 'Branches', value: catalog.branches.length },
+            { label: 'Services', value: activeServices.length },
+            { label: 'Price books', value: catalog.priceBooks.length },
+            { label: 'Admins', value: catalog.admins.length },
+          ]}
+        />
 
         <Text style={styles.sectionLabel}>Admins</Text>
         <Text style={styles.help}>
-          Admins change services, prices and rules for every branch. Branch owners see Mana Wash HQ in More;
-          someone who works at no branch gets an HQ-only sign-in that opens straight on HQ.
+          Admins can change services, prices and rules for every branch.
         </Text>
         <View style={styles.band}>
           {catalog.admins.map((phone, i) => {
@@ -482,7 +410,6 @@ export function BusinessScreen({ navigation }: Props) {
                 <IconSync size={18} color={colors.indigo} />
               )
             }
-            iconBg={colors.indigoPale}
             title="Update every branch now"
             subtitle="Menus update by themselves — use this if one looks out of date"
             disabled={busy != null}
@@ -496,7 +423,6 @@ export function BusinessScreen({ navigation }: Props) {
                 <IconPlus size={18} color={colors.indigo} />
               )
             }
-            iconBg={colors.indigoPale}
             title="Copy this branch’s menu in"
             subtitle="Adds this branch’s own services to the price list"
             last
@@ -527,130 +453,6 @@ export function BusinessScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
-  centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
-  loading: { marginTop: spacing.xl },
-  pressed: { opacity: 0.78 },
-  pressedRow: { backgroundColor: colors.surface },
-  btnOff: { opacity: 0.45 },
-  bottomPad: { height: spacing.lg },
-  error: { ...typography.label, color: colors.danger, textAlign: 'center', paddingHorizontal: spacing.md },
-  help: {
-    ...typography.body,
-    color: colors.slateDeep,
-    fontSize: 13.5,
-    lineHeight: 19,
-    marginTop: -spacing.sm,
-    paddingHorizontal: spacing.md,
-  },
-
-  stageWrap: { marginTop: spacing.xs, marginHorizontal: spacing.md },
-  stage: {
-    borderRadius: 28,
-    padding: spacing.md + 4,
-    gap: 6,
-    overflow: 'hidden',
-  },
-  heroMark: { position: 'absolute', right: -22, top: -14 },
-  stageTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stageEyebrow: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.75)' },
-  renameChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  renameChipText: { ...typography.label, color: colors.white, fontSize: 12.5, fontWeight: '700' },
-  stageName: {
-    ...typography.display,
-    fontSize: 32,
-    color: colors.white,
-    letterSpacing: -0.8,
-    lineHeight: 36,
-  },
-  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
-  syncDot: { width: 8, height: 8, borderRadius: 4 },
-  syncText: { ...typography.label, fontSize: 13, color: 'rgba(255,255,255,0.9)' },
-  heroChips: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  heroChip: {
-    flex: 1,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: 8,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    gap: 2,
-  },
-  heroChipLabel: { ...typography.caption, fontSize: 10.5, color: 'rgba(255,255,255,0.72)', letterSpacing: 0.2 },
-  heroChipValue: { ...typography.bodyStrong, fontSize: 18, color: colors.white, fontWeight: '800' },
-
-  sectionLabel: {
-    ...typography.heading,
-    fontSize: 16,
-    color: colors.ink,
-    letterSpacing: -0.2,
-    marginTop: spacing.xs,
-    paddingHorizontal: spacing.md,
-  },
-
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 6,
-    backgroundColor: colors.white,
-  },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowCopy: { flex: 1, gap: 3, minWidth: 0 },
-  rowTitle: {
-    ...typography.bodyStrong,
-    fontSize: 15.5,
-    color: colors.waterInk,
-    fontWeight: '800',
-  },
-  rowMeta: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.slateDeep,
-    letterSpacing: 0,
-    lineHeight: 17,
-  },
-
-
-  togglePill: {
-    paddingHorizontal: 10,
-    height: 26,
-    borderRadius: 13,
-    justifyContent: 'center',
-    minWidth: 44,
-    alignItems: 'center',
-  },
-  toggleOn: { backgroundColor: '#CCFBF1' },
-  toggleOff: { backgroundColor: '#F1F5F9' },
-  toggleText: { ...typography.label, fontSize: 12, fontWeight: '800' },
-  toggleTextOn: { color: colors.tealDeep },
-  toggleTextOff: { color: colors.slateDeep },
-
   adminRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -659,6 +461,22 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 6,
     backgroundColor: colors.white,
   },
+  band: look.card,
+  sectionLabel: look.section,
+  rowMeta: look.rowMeta,
+  rowTitle: look.rowTitle,
+  rowCopy: { flex: 1, gap: 3, minWidth: 0 },
+  rowDivider: look.divider,
+  row: look.row,
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.md },
+  centerPad: { padding: spacing.lg, gap: spacing.md, alignItems: 'center' },
+  loading: { marginTop: spacing.xl },
+  pressedRow: { backgroundColor: colors.surface },
+  btnOff: { opacity: 0.45 },
+  bottomPad: { height: spacing.lg },
+  error: { ...typography.label, color: colors.danger, textAlign: 'center', paddingHorizontal: spacing.md },
+  help: look.help,
+
   addAdmin: { gap: spacing.sm, paddingHorizontal: spacing.md },
   adminTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
   hqTag: {
@@ -672,8 +490,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
-    backgroundColor: '#EEF2FF',
+    borderColor: colors.indigoMist,
+    backgroundColor: colors.indigoPale,
     padding: spacing.md,
   },
   hqOnlyTitle: { ...typography.bodyStrong, color: colors.indigo, fontSize: 15 },

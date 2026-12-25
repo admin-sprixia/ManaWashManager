@@ -176,7 +176,7 @@ if ((catalogJson.comingSoon ?? []).some((c) => c.name === 'Deep Interior Cleanin
   check('asking for “deep interior” says Deep Interior Cleaning is coming soon', bodyOf(deep[0]).startsWith('🔜 *Deep Interior Cleaning* is coming soon'), bodyOf(deep[0]));
 }
 console.log(`\n--- What the customer sees ---\n${largeBody}\n------------------------------\n`);
-const careNo = largeBody.match(/(\d)️⃣ Premium Care/)?.[1];
+const careNo = hasCare ? largeBody.match(/(\d)️⃣ Premium Care/)?.[1] : null;
 const care = await text(careNo ?? '1');
 check(
   hasCare ? 'its number shows what Premium Care adds' : 'a number shows what that wash includes',

@@ -408,7 +408,20 @@ cd apps/api && npm run test:reports     # reports, staff report, corrections fee
 cd apps/api && npm run test:services    # HQ services: places, sizes and prices, details, branch menus, plans
 cd apps/api && npm run test:catalog     # business price list, vehicle sizes, branches and service points
 cd apps/api && npm run test:pricing     # community rule and volume discount, doorstep visit charge, same visit, too far
+cd apps/api && npm run test:member-cards # membership cards: sale, family cars, credit, lost cards, report, the QR page
 ```
+
+**Membership cards** — the four card plans and the printed cards are loaded once per branch, from
+the private list of numbers and codes (never commit it; the tool never prints a code):
+
+```bash
+cd apps/api && npm run cards plans -- --business <id> --hide-others --production   # the 4 cards; hides other shop plans
+cd apps/api && npm run cards load <card-list.csv> -- --shop <id> --production      # safe to run again
+```
+
+Migration `0009_member_cards.sql` changes how a plan wash is recorded, so deploy the API straight
+after it. The app scans with Google's scanner screen (`CardScannerPackage.kt`), which needs Play
+services but no camera permission. `website/worker.js` serves the page behind a card's QR (`/c/<code>`).
 
 These expect a fresh local database: run `npm run db:reset:local` first, and `npm run db:seed:demo`
 afterwards to get the demo data back. `RAZORPAY_API_BASE` is ignored unless the key id starts

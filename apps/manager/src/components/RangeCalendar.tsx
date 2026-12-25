@@ -167,7 +167,7 @@ export function RangeCalendar({
   );
 }
 
-const BAND = '#DBEAFE';
+const BAND = colors.indigoPale;
 
 const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
@@ -216,8 +216,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  todayCircle: { borderWidth: 1.5, borderColor: colors.water },
-  endCircle: { backgroundColor: colors.waterInk },
+  todayCircle: { borderWidth: 1.5, borderColor: colors.indigoTile },
+  endCircle: { backgroundColor: colors.indigoTile },
   pressedCircle: { backgroundColor: colors.waterPale },
   dayText: { ...typography.bodyStrong, fontSize: 14.5, color: colors.waterInk },
   dayOff: { color: colors.border },

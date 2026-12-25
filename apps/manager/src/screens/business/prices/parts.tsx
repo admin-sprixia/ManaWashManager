@@ -1,13 +1,13 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { IconEdit, colors, radius, spacing, typography } from '@mana/ui';
-import { CARD_SHADOW } from '../shared';
+import { } from '../shared';
 
-/** The three ways to buy, each with its own colour across Base prices. */
+/** The colours of a price: indigo for the three ways to buy, amber for one that was changed. */
 export const TONE = {
-  hub: { main: colors.indigo, pale: colors.indigoPale, line: colors.indigoMist, ink: colors.indigo },
-  community: { main: colors.indigoBright, pale: '#EEF0FF', line: '#C9D0FA', ink: '#3B4CC0' },
-  home: { main: colors.tealDeep, pale: '#E6F7F3', line: '#A7E3D6', ink: colors.tealDeep },
+  hub: { main: colors.indigoTile, pale: colors.indigoPale, line: '#D3DBFB', ink: colors.indigo },
+  community: { main: colors.indigoTile, pale: colors.indigoPale, line: '#D3DBFB', ink: colors.indigo },
+  home: { main: colors.indigoTile, pale: colors.indigoPale, line: '#D3DBFB', ink: colors.indigo },
   amber: { main: colors.amber, pale: colors.amberPale, line: colors.amberLight, ink: colors.amberDeep },
 } as const;
 export type Tone = keyof typeof TONE;
@@ -36,19 +36,19 @@ export function ModeCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.mode,
-        { borderColor: selected ? t.main : colors.border, backgroundColor: selected ? t.main : colors.white },
+        { borderColor: selected ? t.main : colors.border, backgroundColor: selected ? t.pale : colors.white },
         pressed && styles.pressed,
       ]}
       accessibilityRole="tab"
       accessibilityState={{ selected }}
       accessibilityLabel={`${label}: ${price}, ${caption}`}
     >
-      <View style={[styles.modeIcon, { backgroundColor: selected ? 'rgba(255,255,255,0.18)' : t.pale }]}>{icon}</View>
-      <Text style={[styles.modeLabel, { color: selected ? 'rgba(255,255,255,0.85)' : colors.slateDeep }]}>{label}</Text>
-      <Text style={[styles.modePrice, { color: selected ? colors.white : t.ink }]} numberOfLines={1} adjustsFontSizeToFit>
+      <View style={[styles.modeIcon, { backgroundColor: selected ? t.main : t.pale }]}>{icon}</View>
+      <Text style={[styles.modeLabel, { color: colors.slateDeep }]}>{label}</Text>
+      <Text style={[styles.modePrice, { color: t.ink }]} numberOfLines={1} adjustsFontSizeToFit>
         {price}
       </Text>
-      <Text style={[styles.modeCaption, { color: selected ? 'rgba(255,255,255,0.75)' : colors.slate }]} numberOfLines={1}>
+      <Text style={[styles.modeCaption, { color: colors.slateDeep }]} numberOfLines={1}>
         {caption}
       </Text>
     </Pressable>
@@ -175,13 +175,13 @@ export function Pill({ label, on, tone = 'hub', onPress }: { label: string; on: 
       onPress={onPress}
       style={({ pressed }) => [
         styles.pill,
-        { borderColor: on ? t.main : colors.border, backgroundColor: on ? t.main : colors.white },
+        { borderColor: on ? t.main : '#D3DBF5', backgroundColor: on ? t.main : colors.white },
         pressed && styles.pressed,
       ]}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
     >
-      <Text style={[styles.pillText, { color: on ? colors.white : colors.slateDeep }]} numberOfLines={1}>
+      <Text style={[styles.pillText, { color: on ? colors.white : colors.ink }]} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -202,10 +202,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     borderRadius: radius.xl,
-    borderWidth: 1.5,
+    borderWidth: 1,
     padding: spacing.sm + 4,
     gap: 2,
-    ...CARD_SHADOW,
+
   },
   modeIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   modeLabel: { ...typography.label, fontSize: 13, fontWeight: '700' },
@@ -230,9 +230,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 2,
     borderRadius: radius.xl,
     backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
-    ...CARD_SHADOW,
   },
   panelHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   panelCopy: { flex: 1, gap: 3, minWidth: 0 },
@@ -256,6 +255,6 @@ const styles = StyleSheet.create({
   tileValue: { ...typography.heading, fontSize: 24, letterSpacing: -0.5, marginTop: 2 },
   tileHint: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0, lineHeight: 16 },
 
-  pill: { paddingHorizontal: spacing.sm + 6, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1.5, maxWidth: 240 },
-  pillText: { fontSize: 13.5, fontWeight: '700' },
+  pill: { minHeight: 42, justifyContent: 'center', paddingHorizontal: spacing.sm + 6, paddingVertical: 8, borderRadius: 13, borderWidth: 1, maxWidth: 240 },
+  pillText: { fontSize: 14, fontWeight: '700' },
 });

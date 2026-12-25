@@ -1,5 +1,7 @@
-# The shop's public website: static pages only, built by build-website.mjs into dist/.
+# The shop's public website: static pages built by build-website.mjs into dist/, and
+# worker.js, which serves one page for every membership card's QR code (/c/<code>).
 name = "sri-mana-wash-site"
+main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
 routes = [
@@ -8,6 +10,8 @@ routes = [
 ]
 
 [assets]
+binding = "ASSETS"
+run_worker_first = true
 directory = "./dist"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"

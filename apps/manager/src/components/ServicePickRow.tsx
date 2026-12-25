@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { colors, spacing, typography, IconCheck } from '@mana/ui';
+import { look } from './page/look';
 
 export type ServiceGroup = 'Combos' | 'Wash' | 'Interior' | 'Protect' | 'Add-ons' | 'Other';
 
@@ -9,12 +10,12 @@ export const GROUP_TONE: Record<
   ServiceGroup,
   { bg: string; fg: string; accent: string }
 > = {
-  Combos: { bg: '#EDE9FE', fg: '#5B21B6', accent: '#7C3AED' },
-  Wash: { bg: '#E0F2FE', fg: '#0369A1', accent: '#0EA5E9' },
-  Interior: { bg: '#CCFBF1', fg: '#115E59', accent: '#0D9488' },
-  Protect: { bg: '#EDE9FE', fg: '#5B21B6', accent: '#8B5CF6' },
-  'Add-ons': { bg: '#FEF3C7', fg: '#B45309', accent: '#F59E0B' },
-  Other: { bg: '#F1F5F9', fg: '#475569', accent: '#94A3B8' },
+  Combos: { bg: colors.indigoPale, fg: colors.indigoTile, accent: colors.indigoTile },
+  Wash: { bg: colors.indigoPale, fg: '#3446B4', accent: '#3446B4' },
+  Interior: { bg: colors.tealPale, fg: '#115E59', accent: '#0D9488' },
+  Protect: { bg: colors.indigoPale, fg: colors.indigoTile, accent: colors.indigoTile },
+  'Add-ons': { bg: colors.amberPale, fg: '#B45309', accent: '#F59E0B' },
+  Other: { bg: colors.surface, fg: '#475569', accent: '#94A3B8' },
 };
 
 function GroupIcon({ group, color }: { group: ServiceGroup; color: string }) {
@@ -92,7 +93,7 @@ interface ServicePickRowProps {
   disabledNote?: string;
 }
 
-/** Edge-to-edge service row — no card chrome, just a clean selectable list line. */
+/** One service in a card: tap anywhere on it to add or remove it. */
 export function ServicePickRow({
   name,
   group,
@@ -121,15 +122,16 @@ export function ServicePickRow({
         pressed && styles.pressed,
       ]}
     >
-      <View style={[styles.icon, { backgroundColor: selected ? 'rgba(255,255,255,0.9)' : tone.bg }]}>
-        <GroupIcon group={group} color={selected ? colors.waterDeep : tone.accent} />
+      <View style={[styles.check, selected && styles.checkOn]}>{selected ? <IconCheck size={15} color={colors.white} /> : null}</View>
+      <View style={[styles.icon, { backgroundColor: selected ? colors.white : tone.bg }]}>
+        <GroupIcon group={group} color={tone.accent} />
       </View>
       <View style={styles.copy}>
         <Text style={[styles.name, selected && styles.nameOn]} numberOfLines={2}>
           {name}
         </Text>
         {metaText ? (
-          <Text style={[styles.meta, selected ? styles.metaOn : { color: tone.fg }]} numberOfLines={2}>
+          <Text style={[styles.meta, selected && styles.metaOn]} numberOfLines={2}>
             {metaText}
           </Text>
         ) : null}
@@ -139,12 +141,7 @@ export function ServicePickRow({
           <Text style={styles.noteText}>{disabledNote}</Text>
         </View>
       ) : (
-        <View style={styles.right}>
-          <Text style={[styles.price, selected && styles.priceOn]}>{priceLabel}</Text>
-          <View style={[styles.check, selected && styles.checkOn, !selected && { borderColor: tone.accent }]}>
-            {selected ? <IconCheck size={13} color={colors.white} /> : null}
-          </View>
-        </View>
+        <Text style={[styles.price, selected && styles.priceOn]}>{priceLabel}</Text>
       )}
     </Pressable>
   );
@@ -154,19 +151,16 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.md,
+    gap: 12,
+    paddingVertical: 13,
     paddingHorizontal: spacing.md,
-    minHeight: 64,
+    minHeight: 68,
     backgroundColor: colors.white,
   },
   rowSelected: {
-    backgroundColor: colors.waterPale,
+    backgroundColor: colors.indigoPale,
   },
-  rowDivider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
+  rowDivider: look.divider,
   pressed: {
     opacity: 0.88,
   },
@@ -175,9 +169,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: '#EDE9FE',
+    backgroundColor: colors.indigoPale,
   },
-  noteText: { ...typography.caption, fontWeight: '700', color: '#5B21B6', letterSpacing: 0 },
+  noteText: { ...typography.caption, fontWeight: '700', color: colors.indigoTile, letterSpacing: 0 },
   icon: {
     width: 40,
     height: 40,
@@ -199,33 +193,26 @@ const styles = StyleSheet.create({
   },
   meta: {
     ...typography.caption,
-    fontWeight: '600',
+    fontSize: 13,
+    letterSpacing: 0,
+    color: colors.slateDeep,
   },
   metaOn: {
     color: colors.waterDeep,
   },
-  right: {
-    alignItems: 'flex-end',
-    gap: 8,
-  },
-  price: {
-    ...typography.bodyStrong,
-    color: colors.waterDeep,
-    fontSize: 16,
-  },
-  priceOn: {
-    color: colors.waterDeep,
-  },
+  price: { ...typography.bodyStrong, fontSize: 17, fontWeight: '800', color: colors.ink },
+  priceOn: { color: colors.indigo },
   check: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 26,
+    height: 26,
+    borderRadius: 9,
     borderWidth: 2,
+    borderColor: colors.indigoMist,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkOn: {
-    backgroundColor: colors.water,
-    borderColor: colors.water,
+    backgroundColor: colors.indigoTile,
+    borderColor: colors.indigoTile,
   },
 });

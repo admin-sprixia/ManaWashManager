@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { InferResponseType } from 'hono/client';
 import { soldAtCommunities, soldAtShop, type BranchServices } from '@mana/domain';
 import { IconCheck, colors, radius, spacing, typography } from '@mana/ui';
+import { look } from '../../../components/page/look';
 import type { api } from '../../../api/client';
 
 export type PlanItem = InferResponseType<(typeof api)['business']['plans']['$get'], 200>['plans'][number];
@@ -77,13 +78,13 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.7 },
   hint: { ...typography.body, fontSize: 13.5, color: colors.slateDeep, lineHeight: 19 },
-  band: { backgroundColor: colors.white, borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, overflow: 'hidden' },
+  band: { ...look.card, marginHorizontal: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   name: { ...typography.bodyStrong, fontSize: 15, color: colors.ink, fontWeight: '700' },
   nameOff: { color: colors.slateDeep },
   meta: { ...typography.caption, fontSize: 12, color: colors.slateDeep, letterSpacing: 0 },
-  sold: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: '#CCFBF1' },
+  sold: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.tealPale },
   soldText: { ...typography.caption, fontSize: 11.5, fontWeight: '800', color: colors.tealDeep, letterSpacing: 0 },
   sell: { paddingHorizontal: spacing.sm + 4, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.indigoPale },
   sellText: { ...typography.label, fontSize: 13, fontWeight: '800', color: colors.indigo },

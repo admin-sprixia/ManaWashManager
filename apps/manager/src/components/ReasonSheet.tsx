@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MIN_REASON_LENGTH } from '@mana/domain';
 import { colors, radius, spacing, typography, BottomSheet, Button, IconCheck } from '@mana/ui';
+import { look } from './page/look';
 
 interface ReasonSheetProps {
   visible: boolean;
@@ -130,7 +131,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 6,
     backgroundColor: colors.white,
   },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   pressed: { backgroundColor: colors.surface },
   radio: {
     width: 22,
@@ -142,7 +143,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   radioOn: { backgroundColor: colors.danger, borderColor: colors.danger },
-  radioOnPrimary: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  radioOnPrimary: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   requiredRow: {
     flexDirection: 'row',
     alignItems: 'center',

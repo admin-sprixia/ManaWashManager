@@ -12,11 +12,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../api/auth';
 import { isOnline, subscribeOnline } from '../api/network';
 import { getSessionToken } from '../api/session';
-import { showToast } from '@mana/ui';
+import { IconAlert, colors, showAlert, showToast } from '@mana/ui';
 import { queueError } from '../utils/errorReporter';
 import { newId } from '../utils/id';
 import { opLocalFiles, sendOp } from './dispatch';
 import { deleteLocalCopy } from './photoFiles';
+import { announceWelcomeGift } from './welcomeGift';
 import { opJobId, type OutboxItem, type OutboxOp } from './types';
 
 const STORAGE_KEY = 'mana.outbox.v1';
@@ -51,6 +52,14 @@ function mergeById(a: OutboxItem[], b: OutboxItem[]): OutboxItem[] {
 function inShop(i: OutboxItem, user: { id: string; shopId: string }): boolean {
   return i.shopId ? i.shopId === user.shopId : i.userId === user.id;
 }
+/** A change still on its way after this long is shown as waiting. */
+const LIVE_MS = 3_000;
+/** Sent changes kept to lay over an older download. */
+const LANDED_MAX = 50;
+/** A gift is only announced while the customer is likely still at the counter. */
+const GIFT_FRESH_MS = 2 * 60_000;
+/** Refused changes that are simply undone and said so; a refused new wash is kept, to review. */
+const DROP_IF_REFUSED = new Set<OutboxOp['kind']>(['job.status', 'job.washers', 'job.sellers', 'job.pay']);
 /** While changes are waiting, keep probing for signal at this interval. */
 const RETRY_INTERVAL_MS = 15_000;
 /** Server-side failures (5xx, rate limit) before a change is parked for the user to retry. */
@@ -62,12 +71,16 @@ function backoffMs(attempts: number): number {
 
 export type SubmitResult =
   | { status: 'sent'; data: unknown }
+  /** Taken, and on its way to the server; a refusal is shown when it comes. */
+  | { status: 'sending' }
   | { status: 'queued' }
   | { status: 'rejected'; message: string };
 
 export interface SubmitOptions {
   /** Send now or fail — never park it in the outbox (e.g. coupon redemption must be checked live). */
   requireOnline?: boolean;
+  /** Don't wait for the server: show it as done and send it behind the scenes. */
+  instant?: boolean;
 }
 
 interface SyncContextValue {
@@ -78,6 +91,8 @@ interface SyncContextValue {
   items: OutboxItem[];
   /** This branch's items, anyone's: what the board and wash pages overlay. */
   shopItems: OutboxItem[];
+  /** Changes the server just took, for downloads asked for before that. */
+  landed: OutboxItem[];
   /** Items the signed-in user can sync right now. */
   myItems: OutboxItem[];
   pendingCount: number;
@@ -99,6 +114,7 @@ const SyncContext = createContext<SyncContextValue | null>(null);
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [items, setItems] = useState<OutboxItem[]>([]);
+  const [landed, setLanded] = useState<OutboxItem[]>([]);
   const [online, setOnlineState] = useState(isOnline());
   const [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
@@ -202,6 +218,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         // Nothing kept apart (or unreadable too): carry on with what we have.
       }
       if (!alive.current) return;
+      parsed = parsed.map((i) => (i.live ? { ...i, live: undefined } : i));
       itemsRef.current = parsed;
       setItems(parsed);
       setLoaded(true);
@@ -210,6 +227,21 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => subscribeOnline(setOnlineState), []);
+
+  /** The server took it: the board keeps showing it until its next download does. */
+  const land = useCallback((item: OutboxItem) => {
+    if (!alive.current || !opJobId(item.op) || item.op.kind === 'photo.upload') return;
+    setLanded((l) => [...l, { ...item, state: 'pending' as const, live: undefined, sentAt: Date.now() }].slice(-LANDED_MAX));
+  }, []);
+
+  /** It didn't go through at once: from now on it's shown as waiting. */
+  const settleLive = useCallback(
+    async (itemId?: string) => {
+      const late = (i: OutboxItem) => i.live && (!itemId || i.id === itemId);
+      if (itemsRef.current.some(late)) await commit(itemsRef.current.map((i) => (late(i) ? { ...i, live: undefined } : i)));
+    },
+    [commit],
+  );
 
   const flush = useCallback((): Promise<void> => {
     const me = userRef.current;
@@ -220,7 +252,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     flushing.current = run;
     return run;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [commit]);
+  }, [commit, land, settleLive]);
 
   const flushRound = async (me: NonNullable<typeof user>) => {
     setSyncing(true);
@@ -241,10 +273,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         const result = await sendOp(next.op, token);
         if (result.ok || (!result.ok && result.kind === 'superseded')) {
           delivered = true;
+          if (result.ok) land(next);
           await commit(itemsRef.current.filter((i) => i.id !== next.id));
+          if (result.ok && next.op.kind === 'job.pay' && Date.now() - Date.parse(next.createdAt) < GIFT_FRESH_MS) {
+            announceWelcomeGift(result.data);
+          }
           continue;
         }
         if (result.kind === 'network' || result.kind === 'auth') break;
+        const wasLive = itemsRef.current.find((i) => i.id === next.id)?.live;
         let failMessage: string;
         if (result.kind === 'retry') {
           const attempts = next.attempts + 1;
@@ -261,6 +298,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           failMessage = `${result.message} (tried ${attempts} times)`;
         } else {
           failMessage = result.message;
+          // Refused while they're still at the counter: say so, and show the wash as it really is.
+          if (wasLive && DROP_IF_REFUSED.has(next.op.kind)) {
+            delivered = true;
+            await commit(itemsRef.current.filter((i) => i.id !== next.id));
+            showAlert('Not saved', failMessage, [{ text: 'OK' }], { icon: <IconAlert size={30} color={colors.amber} /> });
+            continue;
+          }
+          if (wasLive) showToast(failMessage, 'error');
         }
         // Rejected: park it, and park anything queued after it for the same job — those
         // changes only make sense if this one landed.
@@ -268,7 +313,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         const nextIndex = itemsRef.current.findIndex((i) => i.id === next.id);
         await commit(
           itemsRef.current.map((i, idx) => {
-            if (i.id === next.id) return { ...i, state: 'failed' as const, error: failMessage };
+            if (i.id === next.id) return { ...i, state: 'failed' as const, live: undefined, error: failMessage };
             if (
               next.op.kind === 'job.start' &&
               jobId &&
@@ -279,6 +324,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               return {
                 ...i,
                 state: 'failed' as const,
+                live: undefined,
                 error: 'The new wash this depends on didn’t sync.',
               };
             }
@@ -288,6 +334,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
     } finally {
       flushing.current = null;
+      void settleLive();
       if (alive.current) {
         setSyncing(false);
         if (delivered) {
@@ -304,11 +351,23 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       const me = userRef.current;
       if (!me) return { status: 'rejected', message: 'You’re signed out.' };
 
+      const item: OutboxItem = {
+        id: newId(),
+        userId: me.id,
+        userName: me.name,
+        shopId: me.shopId,
+        createdAt: new Date().toISOString(),
+        attempts: 0,
+        state: 'pending',
+        op,
+      };
+
       if (options?.requireOnline) {
         const offline = 'No connection — this needs internet. Try again when you’re back online.';
         if (!isOnline()) return { status: 'rejected', message: offline };
         const result = await sendOp(op);
         if (result.ok) {
+          land(item);
           setLastSyncedAt(Date.now());
           setVersion((v) => v + 1);
           return { status: 'sent', data: result.data };
@@ -332,21 +391,22 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const item: OutboxItem = {
-        id: newId(),
-        userId: me.id,
-        userName: me.name,
-        shopId: me.shopId,
-        createdAt: new Date().toISOString(),
-        attempts: 0,
-        state: 'pending',
-        op,
-      };
-      const waiting = itemsRef.current.some((i) => i.userId === me.id && i.state === 'pending');
+      if (options?.instant && isOnline()) {
+        await commit([...itemsRef.current, { ...item, live: true }]);
+        void flush();
+        setTimeout(() => void settleLive(item.id), LIVE_MS);
+        return { status: 'sending' };
+      }
+
+      const mine = () => itemsRef.current.filter((i) => i.userId === me.id && i.state === 'pending');
+      // Only changes made a moment ago are ahead of it: let them land, then ask the server.
+      if (isOnline() && mine().length && mine().every((i) => i.live)) await flush();
+      const waiting = mine().length > 0;
 
       if (!waiting && isOnline()) {
         const result = await sendOp(op);
         if (result.ok) {
+          land(item);
           setLastSyncedAt(Date.now());
           setVersion((v) => v + 1);
           return { status: 'sent', data: result.data };
@@ -364,7 +424,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (isOnline()) void flush();
       return { status: 'queued' };
     },
-    [commit, flush],
+    [commit, flush, land, settleLive],
   );
 
   // A manual sync with nothing waiting still counts: screens refetch and the time updates.
@@ -423,7 +483,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     [items, user],
   );
   const shopItems = useMemo(() => (user ? items.filter((i) => inShop(i, user)) : []), [items, user]);
-  const pendingCount = myItems.filter((i) => i.state === 'pending').length;
+  const pendingCount = myItems.filter((i) => i.state === 'pending' && !i.live).length;
   const failedCount = myItems.filter((i) => i.state === 'failed').length;
 
   useEffect(() => {
@@ -439,6 +499,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       lastSyncedAt,
       items,
       shopItems,
+      landed,
       myItems,
       pendingCount,
       failedCount,
@@ -454,6 +515,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       lastSyncedAt,
       items,
       shopItems,
+      landed,
       myItems,
       pendingCount,
       failedCount,

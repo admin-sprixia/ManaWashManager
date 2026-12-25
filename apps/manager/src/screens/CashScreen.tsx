@@ -9,15 +9,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, G, Path } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { cashDifference, closeNeedsNote, MIN_REASON_LENGTH } from '@mana/domain';
 import {
-  BRAND_MARK,
   BottomSheet,
   ScreenContainer,
-  ScreenHeader,
   Button,
   showToast,
   IconAlert,
@@ -31,13 +27,14 @@ import {
   IconPlus,
   IconReceipt,
   IconSync,
-  brandGradients,
   colors,
   radius,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
+import { GLASS, SOFT, look } from '../components/page/look';
+import { HeroPill, PageHero } from '../components/page/PageHero';
+import { PageHeader, HeaderButton } from '../components/page/PageHeader';
 import { EdgeGroup, EdgeRow, Pill } from '../components/EdgeList';
 import { PeriodSelect, type PeriodKey } from '../components/PeriodSelect';
 import { ReasonSheet } from '../components/ReasonSheet';
@@ -116,7 +113,7 @@ interface HistoryDay {
 }
 
 const HISTORY_OPTIONS: { key: PeriodKey; label: string; hint: string }[] = [
-  { key: 'week', label: 'Last 7 days', hint: 'Rolling week, including today' },
+  { key: 'week', label: '7 days', hint: 'Rolling week, including today' },
   { key: 'month', label: 'This month', hint: 'From the 1st' },
   { key: 'year', label: 'This year', hint: 'From 1 January' },
 ];
@@ -128,26 +125,12 @@ const NOTES = [500, 200, 100, 50, 20, 10] as const;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Same alert colours as Inventory — red when cash is short, amber when over, teal when it matches. */
-const HERO_MISSING = ['#B91C1C', '#7F1D1D', '#450A0A'];
-const HERO_EXTRA = ['#F59E0B', '#D97706', '#92400E'];
-const HERO_MATCH = ['#0F766E', '#0B4F4A', '#062B28'];
-
 type DotTone = 'match' | 'off' | 'open';
 const DOT_COLOR: Record<DotTone, string> = {
   match: colors.teal,
   off: colors.danger,
   open: colors.amber,
 };
-
-/** [x, y, radius, opacity] in the hero's 340 × 200 box. */
-const STARS = [
-  [24, 30, 1.3, 0.5],
-  [88, 16, 1, 0.4],
-  [160, 46, 1.2, 0.35],
-  [70, 150, 1.1, 0.3],
-  [198, 20, 1.4, 0.55],
-] as const;
 
 function weekdayOf(date: string): string {
   return new Date(`${date}T12:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short' });
@@ -199,7 +182,7 @@ function SumChip({
         <Text style={styles.sumChipLabel} numberOfLines={1}>
           {label}
         </Text>
-        {onPress ? <IconEdit size={11} color="rgba(255,255,255,0.75)" /> : null}
+        {onPress ? <IconEdit size={11} color={SOFT} /> : null}
       </View>
       <Text style={styles.sumChipValue} numberOfLines={1} adjustsFontSizeToFit>
         {sign ? `${sign}` : ''}
@@ -507,19 +490,47 @@ export function CashScreen({ navigation, route }: Props) {
     }, 'Day closed');
 
   const closedDiff = day?.status === 'closed' && day.difference != null ? day.difference : null;
-  // While counting, or after close: tint the top card when the amount is short or over.
-  const heroDiff = day?.status === 'closed' ? closedDiff : day?.status === 'open' ? diff : null;
-  const g = brandGradients.hero;
-  const heroColors =
-    heroDiff == null
-      ? (g.colors as unknown as string[])
-      : heroDiff === 0
-        ? HERO_MATCH
-        : heroDiff < 0
-          ? HERO_MISSING
-          : HERO_EXTRA;
   const dayLabel = date === today ? 'Today' : date === yesterday ? 'Yesterday' : weekdayOf(date);
   const statusLabel = day?.status === 'closed' ? 'Closed' : day?.status === 'open' ? 'Open' : day ? 'Not started' : '';
+  const heroValue = !day
+    ? undefined
+    : day.status === 'not_started'
+      ? 'Count the box to start'
+      : blind && day.status === 'open'
+        ? 'Count the box at closing'
+        : formatRupees(day.status === 'open' ? (day.expected ?? 0) : (day.counted ?? 0));
+  const heroNote =
+    !day || day.status === 'not_started'
+      ? null
+      : day.status === 'open'
+        ? blind
+          ? 'Count every note and coin. The owner checks it.'
+          : 'Should be in the box now'
+        : `Counted at close${day.expected != null ? ` · expected ${formatRupees(day.expected)}` : ''}`;
+  const dayStrip = (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayScroll} contentContainerStyle={styles.dayRow}>
+      {stripDays.map((d) => {
+        const on = d === date;
+        const tone = dayTone(d);
+        return (
+          <Pressable
+            key={d}
+            onPress={() => setDate(d)}
+            style={({ pressed }) => [styles.dayTile, on && styles.dayTileOn, pressed && !on && styles.pressed]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={formatDay(d)}
+          >
+            <Text style={[styles.dayWeek, on && styles.dayTextOn]}>
+              {d === today ? 'Today' : d === yesterday ? 'Yest.' : weekdayOf(d)}
+            </Text>
+            <Text style={[styles.dayNum, on && styles.dayTextOn]}>{Number(d.slice(8, 10))}</Text>
+            <View style={[styles.dayDot, tone && { backgroundColor: DOT_COLOR[tone] }, on && !tone && styles.dayDotOnEmpty]} />
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
   const logCount = (day?.earlierCloses?.length ?? 0) || (day?.reopenedBy ? 1 : 0);
   const showDoorstep = hasDoorstepCash(day?.doorstep);
   const reloadAll = async () => {
@@ -527,37 +538,19 @@ export function CashScreen({ navigation, route }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Cash drawer"
-          onBack={() => navigation.goBack()}
-          right={
-            isOwner ? (
-              <View style={styles.headerActions}>
-                <Pressable
-                  onPress={() => setCalendarOpen(true)}
-                  hitSlop={6}
-                  style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Pick a day on the calendar"
-                >
-                  <IconCalendar size={18} color={colors.indigo} />
-                </Pressable>
-                <Pressable
-                  onPress={() => setHistoryOpen(true)}
-                  hitSlop={6}
-                  style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Past days"
-                >
-                  <IconClock size={18} color={colors.indigo} />
-                </Pressable>
-              </View>
-            ) : undefined
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Cash drawer"
+        onBack={() => navigation.goBack()}
+        right={
+          isOwner ? (
+            <View style={styles.headerActions}>
+              <HeaderButton Icon={IconCalendar} label="Pick a day on the calendar" onPress={() => setCalendarOpen(true)} />
+              <HeaderButton Icon={IconClock} label="Past days" onPress={() => setHistoryOpen(true)} />
+            </View>
+          ) : undefined
+        }
+      />
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -565,29 +558,54 @@ export function CashScreen({ navigation, route }: Props) {
           <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.indigo} colors={[colors.indigo]} />
         }
       >
-        {/* Day strip */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
-          {stripDays.map((d) => {
-            const on = d === date;
-            const tone = dayTone(d);
-            return (
-              <Pressable
-                key={d}
-                onPress={() => setDate(d)}
-                style={({ pressed }) => [styles.dayTile, on && styles.dayTileOn, pressed && !on && styles.pressed]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={formatDay(d)}
-              >
-                <Text style={[styles.dayWeek, on && styles.dayTextOn]}>
-                  {d === today ? 'Today' : d === yesterday ? 'Yest.' : weekdayOf(d)}
-                </Text>
-                <Text style={[styles.dayNum, on && styles.dayTextOn]}>{Number(d.slice(8, 10))}</Text>
-                <View style={[styles.dayDot, tone && { backgroundColor: DOT_COLOR[tone] }, on && !tone && styles.dayDotOnEmpty]} />
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <PageHero
+          top={dayStrip}
+          label={`${dayLabel}, ${formatDay(date)}`}
+          pill={statusLabel ? { label: statusLabel, tone: day?.status === 'open' ? 'good' : 'plain' } : null}
+          value={heroValue}
+          note={heroNote}
+        >
+          {day && day.status !== 'not_started' ? (
+            <>
+              {day.status === 'closed' && closedDiff != null ? (
+                <View style={styles.heroPills}>
+                  <HeroPill
+                    label={differenceText(closedDiff)}
+                    tone={closedDiff === 0 ? 'good' : closedDiff < 0 ? 'bad' : 'warn'}
+                  />
+                </View>
+              ) : null}
+              <View style={styles.sumRow}>
+                <SumChip
+                  label="Morning"
+                  value={day.openingFloat ?? 0}
+                  sub={day.floatSetBy ?? undefined}
+                  onPress={day.status === 'open' ? () => setEditingFloat(true) : undefined}
+                />
+                {day.cashIn != null ? (
+                  <>
+                    <Text style={styles.sumOp}>+</Text>
+                    <SumChip label={showDoorstep ? 'At shop' : 'Bills'} value={day.cashIn} sub={`${day.cashJobs} with cash`} />
+                  </>
+                ) : null}
+                {day.products && day.products.cash > 0 ? (
+                  <>
+                    <Text style={styles.sumOp}>+</Text>
+                    <SumChip label="Products" value={day.products.cash} sub={`${day.products.count} sale${day.products.count === 1 ? '' : 's'}`} />
+                  </>
+                ) : null}
+                {showDoorstep ? (
+                  <>
+                    <Text style={styles.sumOp}>+</Text>
+                    <SumChip label="Doorstep" value={day.doorstep.handedIn} sub="handed in" />
+                  </>
+                ) : null}
+                <Text style={styles.sumOp}>−</Text>
+                <SumChip label="Spent" value={day.cashExpenses} sub={`${day.cashExpenseCount} expense${day.cashExpenseCount === 1 ? '' : 's'}`} />
+              </View>
+            </>
+          ) : null}
+        </PageHero>
 
         {date === today && yesterdayOpen ? (
           <Pressable onPress={() => setDate(yesterday)} style={({ pressed }) => [styles.banner, pressed && styles.pressed]}>
@@ -602,107 +620,13 @@ export function CashScreen({ navigation, route }: Props) {
         {loading ? (
           <ActivityIndicator style={styles.loader} color={colors.indigo} />
         ) : error || !day ? (
-          <View style={[styles.panel, shadow('sm'), styles.errorBox]}>
+          <View style={[styles.panel, styles.errorBox]}>
             <IconSync size={22} color={colors.indigo} />
             <Text style={styles.errorText}>{error}</Text>
             <Button label="Try again" variant="secondary" onPress={() => void load()} />
           </View>
         ) : (
           <>
-            {/* The drawer: the amount and how it adds up, in one card */}
-            <LinearGradient
-              colors={heroColors}
-              locations={heroDiff == null ? (g.locations as unknown as number[]) : undefined}
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={[styles.hero, shadow('md')]}
-            >
-              <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 340 200" preserveAspectRatio="xMidYMid slice">
-                {STARS.map(([x, y, r, o]) => (
-                  <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-                ))}
-              </Svg>
-              <Svg style={styles.watermark} width={150} height={150} viewBox="0 0 256 256">
-                <G>
-                  <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-                  <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-                  <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-                </G>
-              </Svg>
-
-              <View style={styles.heroTop}>
-                <Text style={styles.heroDate}>
-                  {dayLabel} · {formatDay(date)}
-                </Text>
-                <View style={styles.statusChip}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      day.status === 'open' && styles.statusDotOpen,
-                      day.status === 'closed' && styles.statusDotClosed,
-                    ]}
-                  />
-                  <Text style={styles.statusText}>{statusLabel}</Text>
-                </View>
-              </View>
-
-              {day.status === 'not_started' ? (
-                <View style={styles.heroBody}>
-                  <Text style={styles.heroLabel}>Let’s open the drawer</Text>
-                  <Text style={styles.heroValueSmall}>Count the cash box to start the day</Text>
-                </View>
-              ) : (
-                <>
-                  {blind && day.status === 'open' ? (
-                    <View style={styles.heroBody}>
-                      <Text style={styles.heroLabel}>At closing</Text>
-                      <Text style={styles.heroValueSmall}>Count every note and coin in the box. The owner checks the count.</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.heroBody}>
-                      <Text style={styles.heroLabel}>{day.status === 'open' ? 'Should be in the box now' : 'Counted at close'}</Text>
-                      <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-                        {formatRupees(day.status === 'open' ? (day.expected ?? 0) : (day.counted ?? 0))}
-                      </Text>
-                      {day.status === 'closed' && day.expected != null ? (
-                        <Text style={styles.heroSub}>
-                          {differenceText(closedDiff ?? 0)} · expected {formatRupees(day.expected)}
-                        </Text>
-                      ) : null}
-                    </View>
-                  )}
-                  <View style={styles.sumRow}>
-                    <SumChip
-                      label="Morning"
-                      value={day.openingFloat ?? 0}
-                      sub={day.floatSetBy ?? undefined}
-                      onPress={day.status === 'open' ? () => setEditingFloat(true) : undefined}
-                    />
-                    {day.cashIn != null ? (
-                      <>
-                        <Text style={styles.sumOp}>+</Text>
-                        <SumChip label={showDoorstep ? 'At shop' : 'Washes'} value={day.cashIn} sub={`${day.cashJobs} with cash`} />
-                      </>
-                    ) : null}
-                    {day.products && day.products.cash > 0 ? (
-                      <>
-                        <Text style={styles.sumOp}>+</Text>
-                        <SumChip label="Products" value={day.products.cash} sub={`${day.products.count} sale${day.products.count === 1 ? '' : 's'}`} />
-                      </>
-                    ) : null}
-                    {showDoorstep ? (
-                      <>
-                        <Text style={styles.sumOp}>+</Text>
-                        <SumChip label="Doorstep" value={day.doorstep.handedIn} sub="handed in" />
-                      </>
-                    ) : null}
-                    <Text style={styles.sumOp}>−</Text>
-                    <SumChip label="Spent" value={day.cashExpenses} sub={`${day.cashExpenseCount} expense${day.cashExpenseCount === 1 ? '' : 's'}`} />
-                  </View>
-                </>
-              )}
-            </LinearGradient>
-
             {day.payments &&
             day.payments.cash.count + day.payments.split.count + day.payments.upi.count + day.payments.other.count > 0 ? (
               <PaidHowCard payments={day.payments} />
@@ -721,14 +645,14 @@ export function CashScreen({ navigation, route }: Props) {
 
             {/* One panel that changes with the step */}
             {day.status === 'not_started' || editingFloat ? (
-              <View style={[styles.panel, shadow('sm')]}>
+              <View style={styles.panel}>
                 <View style={styles.panelHead}>
-                  <View style={[styles.panelIcon, { backgroundColor: colors.indigoPale }]}>
+                  <View style={styles.panelIcon}>
                     <IconDrawer size={18} color={colors.indigo} />
                   </View>
                   <View style={styles.flex}>
                     <Text style={styles.panelTitle}>{editingFloat ? 'Change morning cash' : 'Morning cash'}</Text>
-                    <Text style={styles.panelLead}>Count the notes and coins in the box before the first wash.</Text>
+                    <Text style={styles.panelLead}>Count the box before the first wash.</Text>
                   </View>
                 </View>
                 <MoneyInput value={floatText} onChange={setFloatText} placeholder="0" autoFocus={editingFloat} />
@@ -744,10 +668,10 @@ export function CashScreen({ navigation, route }: Props) {
                 </View>
               </View>
             ) : day.status === 'open' ? (
-              <View style={[styles.panel, shadow('sm')]}>
+              <View style={styles.panel}>
                 <View style={styles.panelHead}>
-                  <View style={[styles.panelIcon, { backgroundColor: colors.tealPale }]}>
-                    <IconCash size={18} color={colors.tealDeep} />
+                  <View style={styles.panelIcon}>
+                    <IconCash size={18} color={colors.indigo} />
                   </View>
                   <View style={styles.flex}>
                     <Text style={styles.panelTitle}>Count the box</Text>
@@ -854,7 +778,7 @@ export function CashScreen({ navigation, route }: Props) {
                 <Button label="Close the day" size="lg" loading={busy} disabled={!countOk || !noteOk || !heldOk} onPress={closeDay} />
               </View>
             ) : (
-              <View style={[styles.panel, shadow('sm')]}>
+              <View style={styles.panel}>
                 <View style={styles.closedGrid}>
                   {day.expected != null ? (
                     <View style={[styles.closedCell, { backgroundColor: colors.indigoPale }]}>
@@ -947,7 +871,6 @@ export function CashScreen({ navigation, route }: Props) {
             setHistoryPeriod(next);
           }}
           options={HISTORY_OPTIONS}
-          menuTitle="Show past days for"
           custom={{ range: historyRange, onApply: setHistoryRange }}
         />
         <View style={styles.legend}>
@@ -1059,7 +982,7 @@ export function CashScreen({ navigation, route }: Props) {
 
 /** The owner's view of the day's shop washes by how they were paid, and where each part went. */
 function PaidHowCard({ payments }: { payments: NonNullable<CashDay['payments']> }) {
-  const washes = (n: number) => `${n} ${n === 1 ? 'wash' : 'washes'}`;
+  const bills = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`;
   const rows = [
     payments.cash.count > 0
       ? { label: 'Cash', count: payments.cash.count, value: formatRupees(payments.cash.amount), where: 'in the box' }
@@ -1081,13 +1004,13 @@ function PaidHowCard({ payments }: { payments: NonNullable<CashDay['payments']> 
   ].filter((r): r is NonNullable<typeof r> => r != null);
   return (
     <View style={styles.paidHow}>
-      <Text style={styles.paidHowTitle}>How the washes were paid</Text>
+      <Text style={styles.paidHowTitle}>How customers paid</Text>
       {rows.map((r, i) => (
         <View key={r.label} style={[styles.paidHowRow, i > 0 && styles.paidHowDivider]}>
           <View style={styles.paidHowLeft}>
             <Text style={styles.paidHowLabel}>{r.label}</Text>
             <Text style={styles.paidHowNote}>
-              {washes(r.count)} · {r.where}
+              {bills(r.count)} · {r.where}
             </Text>
           </View>
           <Text style={styles.paidHowValue}>{r.value}</Text>
@@ -1098,14 +1021,11 @@ function PaidHowCard({ payments }: { payments: NonNullable<CashDay['payments']> 
 }
 
 const styles = StyleSheet.create({
-  paidHow: {
-    marginTop: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: 18,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  paidHowTitle: { ...typography.label, color: colors.slate, textTransform: 'none', paddingVertical: spacing.xs },
+  sumOp: { fontSize: 17, fontWeight: '700', color: SOFT },
+  sumRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  sumChip: { flex: 1, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 16, backgroundColor: GLASS, gap: 1 },
+  paidHow: { ...look.panel, gap: 0 },
+  paidHowTitle: { ...look.rowTitle, fontSize: 16.5, paddingBottom: 4 },
   paidHowRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.sm },
   paidHowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   paidHowLeft: { flex: 1 },
@@ -1114,100 +1034,38 @@ const styles = StyleSheet.create({
   paidHowValue: { ...typography.bodyStrong, color: colors.ink, textAlign: 'right' },
   flex: { flex: 1 },
   pressed: { opacity: 0.75 },
-  headerPad: { paddingHorizontal: spacing.md },
   headerActions: { flexDirection: 'row', gap: spacing.sm },
-  headerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.indigoPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scroll: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl, gap: spacing.sm + 4 },
+  scroll: { paddingBottom: spacing.xl, gap: spacing.sm + 4 },
   loader: { marginTop: spacing.xl },
 
   // Day strip
-  dayRow: { gap: spacing.sm, paddingVertical: 2 },
-  dayTile: {
-    width: 52,
-    paddingVertical: 8,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    gap: 2,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  dayTileOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
-  dayWeek: { ...typography.caption, fontSize: 10.5, color: colors.slate, letterSpacing: 0 },
-  dayNum: { ...typography.heading, fontSize: 17, color: colors.ink },
-  dayTextOn: { color: colors.white },
+  dayScroll: { marginHorizontal: -(spacing.md + 4) },
+  dayRow: { gap: 7, paddingHorizontal: spacing.md + 4 },
+  heroPills: { flexDirection: 'row' },
+  dayTile: { width: 52, alignItems: 'center', gap: 2, paddingVertical: 9, borderRadius: 16, backgroundColor: 'rgba(155,174,245,0.12)' },
+  dayTileOn: { backgroundColor: colors.white },
+  dayWeek: { fontSize: 12, lineHeight: 16, color: SOFT },
+  dayNum: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: colors.white },
+  dayTextOn: { color: colors.indigo, fontWeight: '800' },
   dayDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'transparent' },
   dayDotOnEmpty: { backgroundColor: 'transparent' },
 
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    borderRadius: radius.lg,
-    backgroundColor: colors.amberPale,
-    borderWidth: 1,
-    borderColor: colors.amberLight,
-  },
+  banner: look.notice,
   bannerText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0 },
   bannerStrong: { fontWeight: '800' },
   bannerAction: { ...typography.label, fontSize: 13, color: colors.amberDeep, fontWeight: '800' },
 
   // Drawer card
-  hero: { borderRadius: radius.xl, padding: spacing.md + 2, gap: spacing.md, overflow: 'hidden' },
-  watermark: { position: 'absolute', right: -24, top: -16 },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroDate: { ...typography.label, fontSize: 13, color: 'rgba(255,255,255,0.85)' },
-  statusChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    height: 26,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.6)' },
-  statusDotOpen: { backgroundColor: colors.amberLight },
-  statusDotClosed: { backgroundColor: colors.tealLight },
-  statusText: { ...typography.caption, fontSize: 12, color: colors.white, fontWeight: '700', letterSpacing: 0 },
-  heroBody: { gap: 2 },
-  heroLabel: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.8)' },
-  heroValue: { ...typography.display, fontSize: 42, color: colors.white, letterSpacing: -1 },
-  heroValueSmall: { ...typography.heading, fontSize: 20, color: colors.white },
-  heroSub: { ...typography.label, fontSize: 13, color: 'rgba(255,255,255,0.85)' },
-  sumRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  sumOp: { ...typography.heading, fontSize: 16, color: 'rgba(255,255,255,0.7)' },
-  sumChip: {
-    flex: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    gap: 1,
-  },
   sumChipPressed: { backgroundColor: 'rgba(255,255,255,0.2)' },
   sumChipHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sumChipLabel: { ...typography.caption, fontSize: 11, color: 'rgba(255,255,255,0.75)', letterSpacing: 0.3 },
+  sumChipLabel: { fontSize: 12.5, lineHeight: 17, color: SOFT },
   sumChipValue: { ...typography.bodyStrong, fontSize: 15.5, color: colors.white, fontWeight: '800' },
-  sumChipSub: { ...typography.caption, fontSize: 10.5, color: 'rgba(255,255,255,0.6)', letterSpacing: 0 },
+  sumChipSub: { fontSize: 11.5, lineHeight: 16, color: SOFT },
 
   // Step panel
-  panel: { backgroundColor: colors.white, borderRadius: radius.xl, padding: spacing.md, gap: spacing.sm + 4 },
+  panel: look.panel,
   panelHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
-  panelIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  panelIcon: look.icon,
   panelTitle: { ...typography.bodyStrong, fontSize: 16.5, color: colors.ink, fontWeight: '800' },
   panelLead: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0 },
   modeChip: {
@@ -1219,7 +1077,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     justifyContent: 'center',
   },
-  modeChipOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  modeChipOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   modeChipText: { ...typography.caption, fontSize: 12.5, color: colors.indigo, fontWeight: '700', letterSpacing: 0 },
   modeChipTextOn: { color: colors.white },
   diffBadge: {
@@ -1283,7 +1141,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  reasonOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  reasonOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   reasonText: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0 },
   reasonTextOn: { color: colors.white, fontWeight: '700' },
   noteInput: {
@@ -1338,7 +1196,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  checkboxOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   carryText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.ink, letterSpacing: 0 },
 
   logToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: 4 },

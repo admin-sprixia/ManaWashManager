@@ -52,8 +52,8 @@ const TONES: Record<Tone, { fg: string; bg: string; border: string }> = {
   warn: { fg: '#B45309', bg: '#FFFBEB', border: '#FDE68A' },
   bad: { fg: '#B91C1C', bg: '#FEF2F2', border: '#FECACA' },
   info: { fg: colors.indigo, bg: colors.indigoPale, border: '#C4CCF0' },
-  sky: { fg: '#0369A1', bg: '#F0F9FF', border: '#BAE6FD' },
-  none: { fg: colors.slate, bg: '#F8FAFC', border: '#E2E8F0' },
+  sky: { fg: '#0369A1', bg: colors.surface, border: '#BAE6FD' },
+  none: { fg: colors.slate, bg: colors.surface, border: '#E2E8F0' },
 };
 
 const PERMISSION_TONE = { yes: 'good', pending: 'warn', no: 'bad' } as const;
@@ -204,7 +204,7 @@ export function VisitReport({
       {/* Location */}
       {location ? (
         <>
-          <Heading icon={<IconMapPin size={13} color="#1D4ED8" />} title="Where it is" color="#1D4ED8" />
+          <Heading icon={<IconMapPin size={13} color={colors.indigoTile} />} title="Where it is" color={colors.indigoTile} />
           <LocationCard point={location} />
         </>
       ) : null}
@@ -240,18 +240,18 @@ export function VisitReport({
       {/* Vehicles */}
       <Heading icon={<IconCar size={13} color="#0369A1" />} title="Vehicles there" color="#0369A1" />
       <View style={styles.vehicles}>
-        <View style={[styles.vehicle, { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' }]}>
+        <View style={[styles.vehicle, { backgroundColor: colors.surface, borderColor: '#BAE6FD' }]}>
           <View style={styles.vehicleIcon}>
             <CarIcon size={28} color="#0369A1" />
           </View>
           <Text style={[styles.vehicleNum, { color: '#0369A1' }]}>{cars ?? '—'}</Text>
           <Text style={styles.vehicleLabel}>Cars, about</Text>
         </View>
-        <View style={[styles.vehicle, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
+        <View style={[styles.vehicle, { backgroundColor: colors.surface, borderColor: colors.indigoMist }]}>
           <View style={styles.vehicleIcon}>
-            <BikeIcon size={28} color="#6D28D9" />
+            <BikeIcon size={28} color={colors.indigoTile} />
           </View>
-          <Text style={[styles.vehicleNum, { color: '#6D28D9' }]}>{bikes ?? '—'}</Text>
+          <Text style={[styles.vehicleNum, { color: colors.indigoTile }]}>{bikes ?? '—'}</Text>
           <Text style={styles.vehicleLabel}>Bikes, about</Text>
         </View>
       </View>
@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
 
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.sm },
   headingIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  headingText: { ...typography.label, fontSize: 12, fontWeight: '800', letterSpacing: 0.7, textTransform: 'uppercase' },
+  headingText: { ...typography.label, fontSize: 12, fontWeight: '800', letterSpacing: 0.7, },
   headingCount: { ...typography.label, fontSize: 12, fontWeight: '800', color: colors.slate },
   headingRule: { flex: 1, height: 1.5, borderRadius: 1 },
 
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFDF5',
   },
   choiceFirst: { backgroundColor: '#FFFBEB', borderColor: '#FCD34D' },
-  choiceRank: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
+  choiceRank: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.amberPale, alignItems: 'center', justifyContent: 'center' },
   choiceRankFirst: { backgroundColor: '#F59E0B' },
   choiceRankText: { ...typography.label, fontSize: 13, fontWeight: '800', color: '#B45309' },
   choiceRankTextFirst: { color: colors.white },
@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
   contactPhone: { ...typography.caption, fontSize: 13, color: colors.slateDeep, letterSpacing: 0.2 },
   round: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 
-  notes: { padding: spacing.sm + 4, borderRadius: 14, backgroundColor: '#F8FAFC', borderLeftWidth: 4, borderLeftColor: colors.slate },
+  notes: { padding: spacing.sm + 4, borderRadius: 14, backgroundColor: colors.surface, borderLeftWidth: 4, borderLeftColor: colors.slate },
   notesText: { ...typography.body, fontSize: 14.5, lineHeight: 21, color: colors.waterInk },
 
   none: { ...typography.label, fontSize: 13.5, color: colors.slate },

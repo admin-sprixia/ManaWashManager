@@ -68,7 +68,9 @@ const styles = StyleSheet.create({
   hitGlass: { color: colors.white, textDecorationLine: 'underline' },
   plate: {
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderLeftWidth: 5,
+    borderColor: colors.indigoMist,
+    borderLeftColor: colors.indigoTile,
     backgroundColor: colors.white,
     borderRadius: 6,
     paddingHorizontal: 8,

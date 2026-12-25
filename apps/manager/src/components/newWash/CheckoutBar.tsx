@@ -1,7 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, IconDroplet, colors, spacing, typography } from '@mana/ui';
+import { BUTTON_RADIUS, ButtonSkin, colors, spacing, typography } from '@mana/ui';
 import { formatRupees } from '../../utils/format';
 
 interface CheckoutBarProps {
@@ -13,11 +13,15 @@ interface CheckoutBarProps {
   total: number;
   /** What's still missing, in plain words. Null when the wash can start. */
   missing: string | null;
+  /** What the button does once nothing is missing. */
+  startLabel: string;
   submitting: boolean;
+  onMissing: () => void;
   onSubmit: () => void;
 }
 
-/** Pinned bill + primary action. Explains a disabled button instead of leaving the user guessing. */
+/** Pinned bill and the one main button. Until the wash can start, the button says what's missing and
+ * goes there. */
 export function CheckoutBar({
   serviceCount,
   subtotal,
@@ -25,71 +29,81 @@ export function CheckoutBar({
   discountLabel = 'discount',
   total,
   missing,
+  startLabel,
   submitting,
+  onMissing,
   onSubmit,
 }: CheckoutBarProps) {
   const insets = useSafeAreaInsets();
   const ready = missing == null;
 
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-      <View style={styles.summary}>
-        <View style={styles.summaryCopy}>
-          <Text style={styles.summaryTitle}>
-            {serviceCount > 0
-              ? `${serviceCount} service${serviceCount === 1 ? '' : 's'}`
-              : 'No services yet'}
+    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      {serviceCount > 0 ? (
+        <View style={styles.summary} accessible accessibilityLabel={`Total ${formatRupees(total)}`}>
+          <Text style={styles.count} numberOfLines={2}>
+            {discount > 0 ? `${formatRupees(subtotal)} − ${formatRupees(discount)} ${discountLabel}` : 'Total'}
           </Text>
-          <Text style={[styles.summaryHint, !ready && styles.summaryHintMissing]} numberOfLines={1}>
-            {!ready
-              ? missing
-              : discount > 0
-                ? `${formatRupees(subtotal)} − ${formatRupees(discount)} ${discountLabel}`
-                : 'Ready to start'}
-          </Text>
+          <Text style={styles.total}>{formatRupees(total)}</Text>
         </View>
-        <Text style={styles.total} accessibilityLabel={`Total ${formatRupees(total)}`}>
-          {formatRupees(total)}
-        </Text>
-      </View>
-      <Button
-        label={
-          submitting ? 'Starting…' : ready ? `Start wash · ${formatRupees(total)}` : 'Start wash'
-        }
-        size="lg"
-        onPress={onSubmit}
-        loading={submitting}
-        disabled={!ready}
-        icon={<IconDroplet size={16} color={colors.white} />}
-      />
+      ) : null}
+      {ready ? (
+        <Pressable
+          onPress={onSubmit}
+          disabled={submitting}
+          style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel={`${startLabel}, ${formatRupees(total)}`}
+        >
+          <ButtonSkin />
+          {submitting ? <ActivityIndicator color={colors.white} /> : null}
+          <Text style={styles.buttonText}>{submitting ? 'Starting…' : startLabel}</Text>
+        </Pressable>
+      ) : (
+        <Pressable
+          onPress={onMissing}
+          style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityHint="Goes to what’s missing"
+        >
+          <ButtonSkin tone="light" />
+          <Text style={[styles.buttonText, styles.nextText]} numberOfLines={2}>
+            {missing}
+          </Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
-    backgroundColor: colors.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm + 4,
-    gap: spacing.sm + 4,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    shadowColor: colors.waterMidnight,
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 12,
+    paddingTop: 12,
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.border,
   },
-  summary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  summaryCopy: { flex: 1 },
-  summaryTitle: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
-  summaryHint: {
-    ...typography.caption,
-    color: colors.tealDeep,
-    letterSpacing: 0,
-    fontSize: 13,
-    marginTop: 1,
+  summary: { minWidth: 92, maxWidth: 150, paddingLeft: 4 },
+  count: { ...typography.label, fontSize: 13, letterSpacing: 0, color: colors.slateDeep },
+  total: { ...typography.title, fontSize: 28, letterSpacing: -0.5, color: colors.ink },
+  button: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+    minHeight: 58,
+    paddingHorizontal: spacing.md,
+    borderRadius: BUTTON_RADIUS,
   },
-  summaryHintMissing: { color: colors.amberDeep },
-  total: { ...typography.title, color: colors.waterInk, fontSize: 28, letterSpacing: -0.5 },
+  buttonText: { ...typography.bodyStrong, fontSize: 17.5, fontWeight: '600', letterSpacing: 0.1, color: colors.white },
+  nextText: { flexShrink: 1, fontSize: 15.5, fontWeight: '600', textAlign: 'center', color: colors.indigoTile },
+  pressed: { opacity: 0.85 },
 });

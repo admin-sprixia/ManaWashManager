@@ -58,9 +58,9 @@ export async function checkFreeWashes(
 export async function settleRewardsForPaidJob(db: DbClient, jobId: string, userId: string): Promise<boolean> {
   const job = await db.job.findUnique({
     where: { id: jobId },
-    select: { id: true, status: true, vehicleId: true, customerId: true, createdAt: true, vehicle: { select: { registrationNumber: true } } },
+    select: { id: true, status: true, vehicleId: true, customerId: true, createdAt: true, planSaleId: true, vehicle: { select: { registrationNumber: true } } },
   });
-  if (!job || job.status !== 'paid' || !isRewardEligiblePlate(job.vehicle.registrationNumber)) return false;
+  if (!job || job.status !== 'paid' || job.planSaleId || !isRewardEligiblePlate(job.vehicle.registrationNumber)) return false;
   const [items, rules, first] = await Promise.all([
     rewardRepo.listGiftItems(db),
     db.rewardRule.count({ where: { active: true } }),

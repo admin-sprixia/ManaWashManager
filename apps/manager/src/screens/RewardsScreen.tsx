@@ -9,8 +9,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Circle, G, Path } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   BONUS_STAMPS_DEFAULT,
@@ -28,10 +26,7 @@ import {
   type StockUnit,
 } from '@mana/domain';
 import {
-  BRAND_MARK,
-  brandGradients,
   ScreenContainer,
-  ScreenHeader,
   BottomSheet,
   Button,
   showToast,
@@ -44,10 +39,12 @@ import {
   IconStar,
   colors,
   radius,
-  shadow,
   spacing,
   typography,
 } from '@mana/ui';
+import { PageHero } from '../components/page/PageHero';
+import { TILE, look } from '../components/page/look';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { api, apiErrorMessage } from '../api/client';
 import { NetworkError } from '../api/network';
 import { useAuth } from '../api/auth';
@@ -57,6 +54,7 @@ import type { RewardGift } from '../offline/types';
 import { formatDateTime, formatDay } from '../utils/format';
 import { giftLine } from '../utils/rewards';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import { Tabs } from '../components/page/Tabs';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Rewards'>;
 
@@ -108,26 +106,7 @@ function earnersLabel(group: CardGroup): string {
 const EVERY_PRESETS = [5, 8, 10, 12];
 
 /** Same alert colours as Inventory / Cash — amber when gifts are waiting, teal when clear. */
-const HERO_OWED = ['#F59E0B', '#D97706', '#92400E'] as const;
-const HERO_OK = ['#0F766E', '#0B4F4A', '#062B28'] as const;
 
-const STARS = [
-  [24, 26, 1.2, 0.5],
-  [88, 12, 0.9, 0.4],
-  [150, 40, 1.1, 0.3],
-  [214, 18, 1.2, 0.45],
-  [40, 86, 0.8, 0.3],
-  [190, 96, 1, 0.3],
-  [118, 132, 0.9, 0.25],
-] as const;
-
-const CARD_SHADOW = {
-  shadowColor: '#0C1442',
-  shadowOpacity: 0.06,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 2,
-} as const;
 
 type RewardsTab = 'owed' | 'cards' | 'gift';
 
@@ -229,12 +208,6 @@ export function RewardsScreen({ navigation }: Props) {
     }
   }, [owed, rules.length, gift.length, tab]);
 
-  const g = brandGradients.hero;
-  const heroColors = nothingSetUp
-    ? (g.colors as unknown as string[])
-    : needsAction
-      ? (HERO_OWED as unknown as string[])
-      : (HERO_OK as unknown as string[]);
   const heroValue = nothingSetUp
     ? 'Not set up yet'
     : owedCount > 0
@@ -243,12 +216,12 @@ export function RewardsScreen({ navigation }: Props) {
         ? `${plural(giftShort, 'gift')} running low`
         : 'Rewards are on';
   const heroMeta = nothingSetUp
-    ? 'Stamp cards earn a free wash; new cars get a welcome gift on their first paid visit.'
+    ? 'Stamp cards for a free wash, and a gift for new cars.'
     : owedCount > 0
-      ? 'Hand these over when the customer comes in — they come out of stock then.'
+      ? 'Hand over when the customer comes in.'
       : giftShort > 0
-        ? 'Welcome gift stock is low — new cars will be owed it until you restock.'
-        : 'Stamp cards and welcome gifts are ready for the next wash.';
+        ? 'Restock the welcome gift.'
+        : null;
 
   const tabs: { key: RewardsTab; label: string; count: number }[] = [
     { key: 'owed', label: 'Gifts owed', count: owedCount },
@@ -257,37 +230,23 @@ export function RewardsScreen({ navigation }: Props) {
   ];
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Rewards"
-          onBack={() => navigation.goBack()}
-          right={
-            isOwner && tab === 'cards' && unusedServices.length > 0 ? (
-              <Pressable
-                onPress={() => setCardSheet({ group: null })}
-                disabled={!online}
-                style={({ pressed }) => [styles.addBtn, !online && styles.btnOff, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Add a stamp card"
-              >
-                <IconPlus size={16} color={colors.white} />
-                <Text style={styles.addBtnText}>Card</Text>
-              </Pressable>
-            ) : isOwner && tab === 'gift' ? (
-              <Pressable
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Rewards"
+        onBack={() => navigation.goBack()}
+        right={
+          isOwner && tab === 'cards' && unusedServices.length > 0 ? (
+            <HeaderButton Icon={IconPlus} text="Card" label="Add a stamp card" onPress={() => setCardSheet({ group: null })} disabled={!online} />
+          ) : isOwner && tab === 'gift' ? (
+            <HeaderButton
+                text={gift.length ? 'Change' : 'Set up'}
+                label={gift.length ? 'Change the welcome gift' : 'Set up the welcome gift'}
                 onPress={() => setGiftSheet(true)}
                 disabled={!online}
-                style={({ pressed }) => [styles.addBtn, !online && styles.btnOff, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel={gift.length ? 'Change the welcome gift' : 'Set up the welcome gift'}
-              >
-                <Text style={styles.addBtnText}>{gift.length ? 'Change' : 'Set up'}</Text>
-              </Pressable>
-            ) : undefined
-          }
-        />
-      </View>
+              />
+          ) : undefined
+        }
+      />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -303,50 +262,19 @@ export function RewardsScreen({ navigation }: Props) {
           />
         }
       >
-        <LinearGradient
-          colors={heroColors}
-          locations={nothingSetUp || !needsAction ? (g.locations as unknown as number[]) : undefined}
-          start={g.start}
-          end={g.end}
-          style={[styles.hero, shadow('md')]}
-        >
-          <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 340 200" preserveAspectRatio="xMidYMid slice">
-            {STARS.map(([x, y, r, o]) => (
-              <Circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#FFFFFF" fillOpacity={o} />
-            ))}
-          </Svg>
-          <Svg style={styles.heroMark} width={150} height={150} viewBox="0 0 256 256">
-            <G>
-              <Path d={BRAND_MARK.drop} fill="#FFFFFF" fillOpacity={0.07} />
-              <Path d={BRAND_MARK.arms} fill="#FFFFFF" fillOpacity={0.1} />
-              <Path d={BRAND_MARK.centre} fill="#FFFFFF" fillOpacity={0.15} />
-            </G>
-          </Svg>
-          <Text style={styles.heroEyebrow}>Bring them back</Text>
-          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-            {heroValue}
-          </Text>
-          <Text style={styles.heroMeta}>{heroMeta}</Text>
-          <View style={styles.heroChips}>
-            {[
-              { label: 'Stamp cards', value: cardGroups.length, dot: null as string | null },
-              { label: 'Gift items', value: gift.length, dot: giftShort > 0 ? '#FCA5A5' : null },
-              {
-                label: 'Gifts owed',
-                value: owedCount,
-                dot: owedCount > 0 ? colors.amberLight : null,
-              },
-            ].map((c) => (
-              <View key={c.label} style={styles.heroChip}>
-                <View style={styles.heroChipTop}>
-                  {c.dot ? <View style={[styles.heroDot, { backgroundColor: c.dot }]} /> : null}
-                  <Text style={styles.heroChipLabel}>{c.label}</Text>
-                </View>
-                <Text style={styles.heroChipValue}>{c.value}</Text>
-              </View>
-            ))}
-          </View>
-        </LinearGradient>
+        <PageHero
+          label="Bring them back"
+          value={heroValue}
+          note={heroMeta}
+          pill={
+            nothingSetUp ? null : needsAction ? { label: 'To do', tone: 'warn' } : { label: 'On', tone: 'good' }
+          }
+          stats={[
+            { label: 'Stamp cards', value: cardGroups.length },
+            { label: 'Gift items', value: gift.length },
+            { label: 'Gifts owed', value: owedCount },
+          ]}
+        />
 
         {!online ? (
           <View style={styles.notice}>
@@ -355,25 +283,7 @@ export function RewardsScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        <View style={styles.tabs}>
-          {tabs.map((t) => {
-            const on = tab === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                onPress={() => setTab(t.key)}
-                style={({ pressed }) => [styles.tab, on && styles.tabOn, pressed && !on && styles.pressed]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-              >
-                <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1}>
-                  {t.label}
-                  {t.count > 0 ? ` · ${t.count}` : ''}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Tabs inset items={tabs} value={tab} onChange={setTab} />
 
         {tab === 'owed' ? (
           <>
@@ -386,8 +296,8 @@ export function RewardsScreen({ navigation }: Props) {
               </View>
             ) : owed && owed.length === 0 ? (
               <View style={styles.emptyCard}>
-                <View style={[styles.emptyIcon, { backgroundColor: '#CCFBF1' }]}>
-                  <IconCheck size={28} color={colors.tealDeep} />
+                <View style={[styles.emptyIcon, { backgroundColor: TILE }]}>
+                  <IconCheck size={28} color={colors.white} />
                 </View>
                 <Text style={styles.emptyTitle}>Nobody is waiting</Text>
                 <Text style={styles.emptyBody}>
@@ -409,8 +319,8 @@ export function RewardsScreen({ navigation }: Props) {
                     accessibilityRole="button"
                     accessibilityLabel={`${giftLine(item)} owed to ${item.customerName || item.registrationNumber}`}
                   >
-                    <View style={[styles.rowIcon, { backgroundColor: '#FFEDD5' }]}>
-                      <IconGift size={18} color="#C2410C" />
+                    <View style={styles.rowIcon}>
+                      <IconGift size={18} color={colors.indigo} />
                     </View>
                     <View style={styles.rowCopy}>
                       <Text style={styles.rowTitle} numberOfLines={1}>
@@ -451,8 +361,8 @@ export function RewardsScreen({ navigation }: Props) {
           <>
             {cardGroups.length === 0 ? (
               <View style={styles.emptyCard}>
-                <View style={[styles.emptyIcon, { backgroundColor: '#FEF3C7' }]}>
-                  <IconStar size={28} color={colors.amberDeep} />
+                <View style={styles.emptyIcon}>
+                  <IconStar size={28} color={colors.white} />
                 </View>
                 <Text style={styles.emptyTitle}>No stamp cards yet</Text>
                 <Text style={styles.emptyBody}>
@@ -479,8 +389,8 @@ export function RewardsScreen({ navigation }: Props) {
                       ]}
                       accessibilityRole={isOwner ? 'button' : undefined}
                     >
-                      <View style={[styles.rowIcon, { backgroundColor: '#FEF3C7' }]}>
-                        <IconStar size={18} color={colors.amberDeep} />
+                      <View style={styles.rowIcon}>
+                        <IconStar size={18} color={colors.indigo} />
                       </View>
                       <View style={styles.rowCopy}>
                         <Text style={styles.rowTitle} numberOfLines={1}>
@@ -513,8 +423,8 @@ export function RewardsScreen({ navigation }: Props) {
           <>
             {gift.length === 0 ? (
               <View style={styles.emptyCard}>
-                <View style={[styles.emptyIcon, { backgroundColor: '#FCE7F3' }]}>
-                  <IconGift size={28} color="#BE185D" />
+                <View style={styles.emptyIcon}>
+                  <IconGift size={28} color={colors.white} />
                 </View>
                 <Text style={styles.emptyTitle}>No welcome gift yet</Text>
                 <Text style={styles.emptyBody}>
@@ -532,8 +442,8 @@ export function RewardsScreen({ navigation }: Props) {
                       key={item.stockItemId}
                       style={[styles.row, i < gift.length - 1 && styles.rowDivider]}
                     >
-                      <View style={[styles.rowIcon, { backgroundColor: short ? '#FEE2E2' : '#CCFBF1' }]}>
-                        <IconGift size={18} color={short ? colors.danger : colors.tealDeep} />
+                      <View style={[styles.rowIcon, { backgroundColor: short ? '#FEE2E2' : colors.indigoPale }]}>
+                        <IconGift size={18} color={short ? colors.danger : colors.indigo} />
                       </View>
                       <View style={styles.rowCopy}>
                         <View style={styles.rowTitleLine}>
@@ -1062,131 +972,10 @@ function GiftSheet({
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.lg },
-  pressed: { opacity: 0.75 },
-  pressedRow: { backgroundColor: colors.surface },
-  loader: { marginTop: spacing.lg },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.indigo,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md - 2,
-    height: 36,
-  },
-  addBtnText: { ...typography.label, color: colors.white, fontWeight: '700' },
-  btnOff: { opacity: 0.45 },
-
-  hero: {
-    marginHorizontal: spacing.md,
-    borderRadius: radius.xl,
-    padding: spacing.md + 2,
-    gap: 4,
-    overflow: 'hidden',
-  },
-  heroMark: { position: 'absolute', right: -22, top: -14 },
-  heroEyebrow: { ...typography.label, fontSize: 14, color: 'rgba(255,255,255,0.88)' },
-  heroValue: {
-    ...typography.display,
-    fontSize: 34,
-    color: colors.white,
-    letterSpacing: -0.8,
-  },
-  heroMeta: { ...typography.label, fontSize: 13.5, color: 'rgba(255,255,255,0.9)', lineHeight: 19 },
-  heroChips: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
-  heroChip: {
-    flex: 1,
-    padding: spacing.sm + 2,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  heroChipTop: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  heroDot: { width: 7, height: 7, borderRadius: 4 },
-  heroChipLabel: { ...typography.caption, fontSize: 11, color: 'rgba(255,255,255,0.75)', letterSpacing: 0.3 },
-  heroChipValue: { ...typography.bodyStrong, fontSize: 18, color: colors.white, fontWeight: '800', marginTop: 2 },
-
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginHorizontal: spacing.md,
-    padding: spacing.sm + 4,
-    borderRadius: 14,
-    backgroundColor: colors.amberPale,
-    borderWidth: 1,
-    borderColor: colors.amberLight,
-  },
-  noticeText: { ...typography.caption, flex: 1, fontSize: 12.5, color: colors.amberDeep, letterSpacing: 0 },
-
-  tabs: {
-    flexDirection: 'row',
-    marginHorizontal: spacing.md,
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tab: { flex: 1, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  tabOn: { backgroundColor: colors.indigo },
-  tabText: { ...typography.label, fontSize: 12.5, color: colors.slateDeep },
-  tabTextOn: { color: colors.white, fontWeight: '800' },
-
-  emptyCard: {
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: 22,
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.sm,
-    ...CARD_SHADOW,
-  },
-  emptyIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: colors.indigoPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: { ...typography.heading, fontSize: 18, color: colors.ink },
-  emptyBody: { ...typography.body, fontSize: 13.5, color: colors.slateDeep, textAlign: 'center' },
-
-  band: {
-    backgroundColor: colors.white,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 6,
-    backgroundColor: colors.white,
-  },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  rowCopy: { flex: 1, gap: 3, minWidth: 0 },
-  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowTitle: {
-    ...typography.bodyStrong,
-    flexShrink: 1,
-    color: colors.waterInk,
-    fontSize: 15.5,
-    fontWeight: '700',
-  },
-  levelPill: { paddingHorizontal: 8, height: 20, borderRadius: 10, justifyContent: 'center' },
-  levelPillText: { ...typography.caption, fontSize: 11, fontWeight: '800', letterSpacing: 0 },
-  rowMeta: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0 },
   rowMetaDanger: { color: colors.danger, fontWeight: '700' },
+  levelPillText: { ...typography.caption, fontSize: 11, fontWeight: '800', letterSpacing: 0 },
+  levelPill: { paddingHorizontal: 8, height: 20, borderRadius: 10, justifyContent: 'center' },
+  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   editLink: { ...typography.label, color: colors.indigo, fontSize: 14, fontWeight: '700' },
   footnote: {
     ...typography.caption,
@@ -1196,12 +985,31 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingHorizontal: spacing.md,
   },
+  btnOff: { opacity: 0.45 },
+  rowMeta: look.rowMeta,
+  rowTitle: look.rowTitle,
+  rowCopy: { flex: 1, gap: 3, minWidth: 0 },
+  rowIcon: look.icon,
+  rowDivider: look.divider,
+  row: look.row,
+  band: look.card,
+  emptyIcon: look.emptyIcon,
+  emptyBody: look.emptyBody,
+  emptyTitle: look.emptyTitle,
+  emptyCard: look.emptyCard,
+  noticeText: look.noticeText,
+  notice: look.notice,
+  flex: { flex: 1 },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.lg },
+  pressed: { opacity: 0.75 },
+  pressedRow: { backgroundColor: colors.surface },
+  loader: { marginTop: spacing.lg },
   giveBtn: {
     minWidth: 72,
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.pill,
+    borderRadius: 13,
     backgroundColor: '#EA580C',
   },
   giveText: { ...typography.label, color: colors.white, fontWeight: '700' },
@@ -1209,7 +1017,6 @@ const styles = StyleSheet.create({
   sheetLabel: {
     ...typography.label,
     color: colors.slateDeep,
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
     fontSize: 12,
     marginTop: spacing.md,
@@ -1226,7 +1033,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  chipOn: { backgroundColor: colors.water, borderColor: colors.water },
+  chipOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   chipText: { ...typography.label, color: colors.waterInk, fontSize: 14 },
   chipTextOn: { color: colors.white },
   everyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

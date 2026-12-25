@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { IconHome, IconStore, IconUsers, colors, radius, showAlert, showToast, spacing, typography } from '@mana/ui';
+import { look } from '../../components/page/look';
 import { listPrice, visitCharge, type ModeAdjustment } from '@mana/domain';
 import { api, apiErrorMessage } from '../../api/client';
 import { NetworkError } from '../../api/network';
 import { formatRupees } from '../../utils/format';
-import { CARD_SHADOW } from '../business/shared';
 import { FlowStrip, ModeCard, Panel, Pill, TONE, partStyles, type FlowStep, type Tone } from '../business/prices/parts';
 import { SizePriceSheet } from './SizePriceSheet';
 import type { BranchSheet, SheetCell, SheetService } from './types';
@@ -304,7 +304,7 @@ export function BranchPricesPane({
           <Text style={styles.gridTitle}>{tab === 'hub' ? 'Shop prices' : tab === 'community' ? 'Community prices' : 'Home wash prices'}</Text>
           <Text style={styles.gridSub}>
             {group.name} · {sheet.bookName} ·{' '}
-            {tab === 'hub' ? (policy.branchOverrides ? 'tap a price to change it' : 'set by HQ') : tab === 'community' ? 'by the rule' : 'plus the visit charge'}
+            {tab === 'hub' ? (policy.branchOverrides ? 'tap to change' : 'set by HQ') : tab === 'community' ? 'by the rule' : 'plus the visit charge'}
           </Text>
         </View>
         <View style={[styles.gridRow, styles.gridHead]}>
@@ -420,43 +420,33 @@ const styles = StyleSheet.create({
   modes: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md },
   flowWrap: { gap: spacing.xs + 2 },
   flowTitle: { ...typography.label, fontSize: 13, color: colors.slateDeep, paddingHorizontal: spacing.md },
-  help: { ...typography.body, color: colors.slateDeep, fontSize: 13, lineHeight: 18, paddingHorizontal: spacing.md },
+  help: look.help,
 
-  empty: {
-    marginHorizontal: spacing.md,
-    backgroundColor: colors.white,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    ...CARD_SHADOW,
-  },
-  emptyTitle: { ...typography.bodyStrong, fontSize: 16, color: colors.waterInk, fontWeight: '800' },
-  emptyBody: { ...typography.body, fontSize: 14, color: colors.slateDeep, lineHeight: 20 },
+  empty: look.emptyCard,
+  emptyTitle: look.emptyTitle,
+  emptyBody: look.emptyBody,
 
   gridCard: {
     marginHorizontal: spacing.md,
     borderRadius: radius.xl,
     backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     overflow: 'hidden',
-    ...CARD_SHADOW,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   gridTitleRow: { padding: spacing.md, paddingBottom: spacing.sm },
   gridTitle: { ...typography.heading, fontSize: 17, color: colors.waterInk, letterSpacing: -0.2 },
   gridSub: { ...typography.caption, fontSize: 12.5, color: colors.slateDeep, letterSpacing: 0, marginTop: 2 },
   gridRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2, minHeight: 60 },
   gridHead: { minHeight: 36, paddingVertical: 4 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   headText: { ...typography.caption, color: colors.slateDeep, fontWeight: '800', letterSpacing: 0.4 },
   nameCell: { flex: 1, minWidth: 0, gap: 2 },
-  serviceName: { ...typography.bodyStrong, fontSize: 14.5, color: colors.waterInk, fontWeight: '800' },
+  serviceName: { ...typography.bodyStrong, fontSize: 14, color: colors.waterInk, fontWeight: '800' },
   serviceTag: { ...typography.caption, fontSize: 11, color: colors.amberDeep, fontWeight: '800', letterSpacing: 0.2 },
   sizeBadge: { minWidth: 30, height: 26, paddingHorizontal: 6, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   sizeBadgeText: { ...typography.label, fontWeight: '800', fontSize: 12.5 },
-  cell: { width: 70, alignItems: 'center' },
+  cell: { width: 57, alignItems: 'center' },
   cellBox: {
     height: 46,
     borderRadius: radius.md,

@@ -1,5 +1,5 @@
 import React, { type PropsWithChildren } from 'react';
-import { StyleSheet } from 'react-native';
+import { StatusBar, StyleSheet } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { colors, spacing } from '../theme';
 
@@ -16,6 +16,8 @@ interface ScreenContainerProps extends PropsWithChildren {
 export function ScreenContainer({ children, edges, noPadding }: ScreenContainerProps) {
   return (
     <SafeAreaView style={[styles.container, noPadding && styles.noPadding]} edges={edges}>
+      {/* Light right up to the top: the clock and battery go dark. Under a dark hero they stay white (App.tsx). */}
+      {!edges || edges.includes('top') ? <StatusBar barStyle="dark-content" /> : null}
       {children}
     </SafeAreaView>
   );

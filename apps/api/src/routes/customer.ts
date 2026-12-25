@@ -46,6 +46,28 @@ function parseCursor(raw: string | undefined): DirectoryCursor | null {
 const HISTORY_PAGE = 50;
 const historyQuerySchema = z.object({ before: z.string().datetime({ offset: true }).optional() });
 
+const plateSchema = z.string().transform(normalizeRegistration).refine(isValidRegistration, 'Enter a valid vehicle number');
+const phoneOrNoneSchema = z
+  .string()
+  .nullable()
+  .transform((p) => (p ? normalizePhone(p) : null))
+  .refine((p) => p === null || isValidPhone(p), 'Enter a valid 10-digit mobile number');
+/** A company goes with its model: both, or null for neither (only the size is known). */
+const makeModelShape = {
+  make: z.string().trim().min(1).max(60).nullable().optional(),
+  model: z.string().trim().min(1).max(60).nullable().optional(),
+};
+const bothOrNeither = (v: { make?: string | null; model?: string | null }) => !v.make === !v.model;
+const newVehicleSchema = z
+  .object({ registrationNumber: plateSchema, vehicleTypeId: z.string().min(1).max(64), ...makeModelShape })
+  .refine(bothOrNeither, 'Pick the company and the model');
+/** A customer added by hand, with their first vehicle (the customer list goes by vehicle). */
+const addCustomerSchema = z.object({
+  name: z.string().trim().min(1, 'Enter the customer’s name').max(60),
+  phone: phoneOrNoneSchema,
+  vehicle: newVehicleSchema,
+});
+
 const createCustomerSchema = z.object({
   phone: z.string().min(10),
   name: z.string().trim().min(1, 'Customer name is required'),
@@ -62,17 +84,26 @@ const editCustomerSchema = z
   .object({
     name: z.string().trim().min(1, 'Enter the customer’s name').max(60).optional(),
     /** null removes the number (the customer is then known by their vehicle number). */
-    phone: z
-      .string()
-      .nullable()
-      .transform((p) => (p ? normalizePhone(p) : null))
-      .refine((p) => p === null || isValidPhone(p), 'Enter a valid 10-digit mobile number')
-      .optional(),
+    phone: phoneOrNoneSchema.optional(),
   })
   .refine((b) => b.name !== undefined || b.phone !== undefined, 'Nothing to change');
-const editVehicleSchema = z.object({
-  registrationNumber: z.string().transform(normalizeRegistration).refine(isValidRegistration, 'Enter a valid vehicle number'),
+const editVehicleSchema = z
+  .object({ registrationNumber: plateSchema.optional(), vehicleTypeId: z.string().min(1).max(64).optional(), ...makeModelShape })
+  .refine(bothOrNeither, 'Pick the company and the model')
+  .refine((b) => Object.values(b).some((v) => v !== undefined), 'Nothing to change');
+const vehicleParam = z.object({ id: z.string().min(1).max(64), vehicleId: z.string().min(1).max(64) });
+
+const BAD_TYPE = { error: 'bad_vehicle_type' as const, message: 'Pick a vehicle size of this branch.' };
+const plateTaken = (owner: { id: string; name: string | null } | null) => ({
+  error: 'registration_taken' as const,
+  message: owner ? `This vehicle is already saved for ${owner.name?.trim() || 'another customer'}.` : 'This vehicle is already saved.',
+  customerId: owner?.id ?? null,
 });
+/** Why something can't be deleted yet, in the shop's words. */
+const cantDelete = (problem: 'open_wash' | 'live_plan') =>
+  problem === 'open_wash'
+    ? { error: 'open_wash' as const, message: 'A wash is still open. Finish or void it first.' }
+    : { error: 'live_plan' as const, message: 'A wash plan or card is still running. It can be deleted after that ends.' };
 const idParam = z.object({ id: z.string().min(1).max(64) });
 
 // Chained in one expression, with every input declared via `zValidator` — see the comment
@@ -121,12 +152,16 @@ export const customerRoutes = new Hono<{ Bindings: Env }>()
   .get('/directory', zValidator('query', directoryQuerySchema), async (c) => {
     const { cursor, limit } = c.req.valid('query');
     const db = c.get('db');
-    const entries = await directoryRepo.page(db, parseCursor(cursor), limit, { rewards: true });
+    const [entries, total] = await Promise.all([
+      directoryRepo.page(db, parseCursor(cursor), limit, { rewards: true }),
+      directoryRepo.count(db),
+    ]);
     const last = entries[entries.length - 1];
     return c.json({
       entries,
       nextCursor: last ? `${last.updatedAt}|${last.vehicleId}` : (cursor ?? null),
       hasMore: entries.length === limit,
+      total,
       serverTime: new Date().toISOString(),
     });
   })
@@ -170,7 +205,29 @@ export const customerRoutes = new Hono<{ Bindings: Env }>()
     }
     return c.json({ customer: result });
   })
-  // …and a mistyped vehicle number.
+  // The profile's delete, the owner's alone. Old bills stay; the name comes off every list.
+  .delete('/:id', requireRole('owner'), zValidator('param', idParam), async (c) => {
+    const result = await customerRepo.remove(c.get('db'), c.req.valid('param').id, new Date());
+    if (result === 'not_found') return c.json({ error: 'not_found' as const, message: 'Customer not found.' }, 404);
+    if (typeof result === 'string') return c.json(cantDelete(result), 409);
+    return c.json({ ok: true as const, washesKept: result.kept });
+  })
+  // Another vehicle for a saved customer, without starting a wash.
+  .post('/:id/vehicles', requireRole('owner', 'manager'), zValidator('param', idParam), zValidator('json', newVehicleSchema), async (c) => {
+    const result = await vehicleRepo.addToCustomer(c.get('db'), c.req.valid('param').id, c.req.valid('json'));
+    if (result === 'not_found') return c.json({ error: 'not_found' as const, message: 'Customer not found.' }, 404);
+    if (result === 'bad_type') return c.json(BAD_TYPE, 400);
+    if ('takenBy' in result) return c.json(plateTaken(result.takenBy ?? null), 409);
+    return c.json({ vehicle: result.vehicle }, 201);
+  })
+  .delete('/:id/vehicles/:vehicleId', requireRole('owner', 'manager'), zValidator('param', vehicleParam), async (c) => {
+    const { id, vehicleId } = c.req.valid('param');
+    const result = await vehicleRepo.remove(c.get('db'), vehicleId, id, new Date());
+    if (result === 'not_found') return c.json({ error: 'not_found' as const, message: 'Vehicle not found.' }, 404);
+    if (typeof result === 'string') return c.json(cantDelete(result), 409);
+    return c.json({ ok: true as const, washesKept: result.kept });
+  })
+  // …and a vehicle's number, size, company and model.
   .patch(
     '/:id/vehicles/:vehicleId',
     requireRole('owner', 'manager'),
@@ -178,11 +235,15 @@ export const customerRoutes = new Hono<{ Bindings: Env }>()
     zValidator('json', editVehicleSchema),
     async (c) => {
       const { id, vehicleId } = c.req.valid('param');
-      const result = await vehicleRepo.updateRegistration(c.get('db'), vehicleId, id, c.req.valid('json').registrationNumber);
+      const result = await vehicleRepo.update(c.get('db'), vehicleId, id, c.req.valid('json'));
       if (result === 'not_found') return c.json({ error: 'not_found' as const, message: 'Vehicle not found.' }, 404);
       if (result === 'taken') {
         return c.json({ error: 'registration_taken' as const, message: 'Another vehicle already has this number.' }, 409);
       }
+      if (result === 'deleted_number') {
+        return c.json({ error: 'registration_deleted' as const, message: 'This number was deleted earlier. Add it as a new vehicle instead.' }, 409);
+      }
+      if (result === 'bad_type') return c.json(BAD_TYPE, 400);
       return c.json({ vehicle: result });
     },
   )
@@ -201,25 +262,17 @@ export const customerRoutes = new Hono<{ Bindings: Env }>()
       return c.json({ ok: true as const, washes: result.washes });
     },
   )
-  // Quick-add: a brand new customer and their first vehicle in one call (New Wash screen, step 2).
-  .post('/', zValidator('json', createCustomerSchema), async (c) => {
+  // The customer list's Add: a new customer and their first vehicle, without a wash.
+  .post('/', requireRole('owner', 'manager'), zValidator('json', addCustomerSchema), async (c) => {
     const body = c.req.valid('json');
-    const db = c.get('db');
-
-    const customer = await customerRepo.create(db, {
-      phone: body.phone,
-      name: body.name,
-      source: body.source,
-    });
-    const vehicle = await vehicleRepo.create(db, {
-      customerId: customer.id,
-      registrationNumber: body.vehicle.registrationNumber,
-      vehicleTypeId: body.vehicle.vehicleTypeId,
-      make: body.vehicle.make,
-      model: body.vehicle.model,
-    });
-
-    return c.json({ customer, vehicle }, 201);
+    const result = await customerRepo.addWithVehicle(c.get('db'), body);
+    if (result === 'bad_type') return c.json(BAD_TYPE, 400);
+    if ('phoneOf' in result && result.phoneOf) {
+      const { id, name } = result.phoneOf;
+      return c.json({ error: 'phone_taken' as const, message: `${name?.trim() || 'Another customer'} already has this number.`, customerId: id }, 409);
+    }
+    if ('takenBy' in result) return c.json(plateTaken(result.takenBy ?? null), 409);
+    return c.json({ customer: result.customer, vehicle: result.vehicle }, 201);
   })
   // New Wash: find-or-create by phone + registration so returning customers and new plates both work.
   .post('/ensure', zValidator('json', createCustomerSchema), async (c) => {
@@ -251,8 +304,7 @@ export const customerRoutes = new Hono<{ Bindings: Env }>()
       customer = await customerRepo.updateName(db, customer.id, body.name);
     }
 
-    const vehicle = await vehicleRepo.create(db, {
-      customerId: customer.id,
+    const vehicle = await customerRepo.ensureFamilyCar(db, customer.id, {
       registrationNumber,
       vehicleTypeId: body.vehicle.vehicleTypeId,
       make: body.vehicle.make,

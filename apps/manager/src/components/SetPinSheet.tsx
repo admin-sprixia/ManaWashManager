@@ -152,5 +152,5 @@ export function SetPinSheet({ visible, title, subtitle, onClose, askCurrent, sen
 const styles = StyleSheet.create({
   dots: { flexDirection: 'row', gap: 5, alignItems: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.indigoMist },
-  dotOn: { backgroundColor: colors.indigo, width: spacing.md },
+  dotOn: { backgroundColor: colors.indigoTile, width: spacing.md },
 });

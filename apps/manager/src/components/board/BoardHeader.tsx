@@ -1,32 +1,40 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import {
+  Animated,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ImageSourcePropType,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  GradientHero,
   IconAlert,
   IconBell,
-  IconChart,
   IconChevronDown,
   IconGrid,
+  IconMapPin,
   IconStore,
   IconWhatsApp,
   colors,
-  gradients,
-  radius,
   spacing,
   typography,
   type HeroPalette,
 } from '@mana/ui';
+import { NightArt } from '../art/NightArt';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const DROP = require('../../assets/drop.png') as ImageSourcePropType;
 
 export interface HeroFigure {
   label: string;
   value: string;
+  Icon: typeof IconStore;
 }
 
 interface HeaderActionsProps {
-  isOwner: boolean;
-  onReports: () => void;
   onMore: () => void;
   onReminders: () => void;
   /** Vehicles nobody has followed up on yet — shown as a badge on the bell. */
@@ -46,8 +54,16 @@ function greeting(): string {
   return 'Good evening';
 }
 
-function HeaderActions({ isOwner, onReports, onMore, onReminders, reminderCount, moreAlert, onInbox, inboxCount = 0, compact }: HeaderActionsProps) {
-  const size = compact ? 38 : 42;
+function HeaderActions({
+  onMore,
+  onReminders,
+  reminderCount,
+  moreAlert,
+  onInbox,
+  inboxCount = 0,
+  compact,
+}: HeaderActionsProps) {
+  const size = compact ? 40 : 44;
   const btn = [styles.iconBtn, { width: size, height: size, borderRadius: size / 2 }];
   return (
     <View style={styles.actions}>
@@ -57,9 +73,11 @@ function HeaderActions({ isOwner, onReports, onMore, onReminders, reminderCount,
           style={({ pressed }) => [btn, pressed && styles.iconBtnPressed]}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel={inboxCount > 0 ? `WhatsApp inbox, ${inboxCount} waiting for a reply` : 'WhatsApp inbox'}
+          accessibilityLabel={
+            inboxCount > 0 ? `WhatsApp inbox, ${inboxCount} waiting for a reply` : 'WhatsApp inbox'
+          }
         >
-          <IconWhatsApp size={19} color={colors.white} variant="mono" />
+          <IconWhatsApp size={21} color={colors.white} variant="mono" />
           {inboxCount > 0 ? (
             <View style={[styles.badge, styles.badgeInbox]}>
               <Text style={styles.badgeText}>{inboxCount > 99 ? '99+' : inboxCount}</Text>
@@ -76,24 +94,13 @@ function HeaderActions({ isOwner, onReports, onMore, onReminders, reminderCount,
           reminderCount > 0 ? `Reminders, ${reminderCount} to follow up` : 'Reminders'
         }
       >
-        <IconBell size={19} color={colors.white} />
+        <IconBell size={21} color={colors.white} />
         {reminderCount > 0 ? (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{reminderCount > 99 ? '99+' : reminderCount}</Text>
           </View>
         ) : null}
       </Pressable>
-      {isOwner ? (
-        <Pressable
-          onPress={onReports}
-          style={({ pressed }) => [btn, pressed && styles.iconBtnPressed]}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Reports"
-        >
-          <IconChart size={18} color={colors.white} />
-        </Pressable>
-      ) : null}
       <Pressable
         onPress={onMore}
         style={({ pressed }) => [btn, pressed && styles.iconBtnPressed]}
@@ -101,7 +108,7 @@ function HeaderActions({ isOwner, onReports, onMore, onReminders, reminderCount,
         accessibilityRole="button"
         accessibilityLabel={moreAlert ? `More, ${moreAlert}` : 'More'}
       >
-        <IconGrid size={18} color={colors.white} />
+        <IconGrid size={21} color={colors.white} />
         {moreAlert ? <View style={styles.dot} /> : null}
       </Pressable>
     </View>
@@ -110,7 +117,12 @@ function HeaderActions({ isOwner, onReports, onMore, onReminders, reminderCount,
 
 interface BoardHeroProps extends HeaderActionsProps {
   name: string;
-  /** Today's numbers for the selected tab. */
+  /** Not an owner: says so beside the greeting. */
+  staff: boolean;
+  /** The one big number for the selected tab, and where it leads. */
+  focus: HeroFigure;
+  onFocus?: () => void;
+  /** The smaller numbers under it. */
   figures: HeroFigure[];
   /** One line about the selected tab under the name ("Lakshmi Towers 7:00 am"). */
   tagline?: string | null;
@@ -128,9 +140,12 @@ interface BoardHeroProps extends HeaderActionsProps {
   shopName?: string;
 }
 
-/** Large greeting + today's numbers. Scrolls away with the list; `BoardCompactBar` takes over. */
+/** The night sky with the lotus and drop, today's big number and the smaller ones. Scrolls away with the list; `BoardCompactBar` takes over. */
 export function BoardHero({
   name,
+  staff,
+  focus,
+  onFocus,
   figures,
   tagline,
   taglineWarn,
@@ -142,7 +157,7 @@ export function BoardHero({
   shopName,
   ...actions
 }: BoardHeroProps) {
-  const { isOwner } = actions;
+  const insets = useSafeAreaInsets();
   const fade = useRef(new Animated.Value(1)).current;
   const firstLane = useRef(laneKey);
 
@@ -155,75 +170,95 @@ export function BoardHero({
 
   return (
     <View onLayout={onLayout}>
-      <GradientHero palette={palette}>
-        <View style={styles.heroContent}>
-          <View style={styles.topRow}>
-            {shopSwitch ? (
-              <Pressable
-                onPress={shopSwitch.onPress}
-                style={({ pressed }) => [styles.shopPill, pressed && styles.shopPillPressed]}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={`Shop: ${shopSwitch.name}. Tap to switch shop`}
-              >
-                <IconStore size={14} color={colors.white} />
-                <Text style={styles.shopText} numberOfLines={1}>
-                  {shopSwitch.name}
-                </Text>
-                <IconChevronDown size={14} color={colors.white} />
-              </Pressable>
-            ) : shopName ? (
-              <View style={styles.shopPlain} accessible accessibilityLabel={`Shop: ${shopName}`}>
-                <IconStore size={14} color={colors.white} />
-                <Text style={styles.shopText} numberOfLines={1}>
-                  {shopName}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.flex} />
-            )}
-            <HeaderActions {...actions} />
-          </View>
-
-          <View>
-            <Text style={styles.lead}>
-              {name ? `${greeting()},` : greeting()}
-              {!isOwner ? <Text style={styles.leadRole}> · STAFF</Text> : null}
+      <NightArt
+        sky={palette?.colors}
+        starsTo={0.45}
+        lotus={{ x: -70, foot: insets.top + 214, h: 186 }}
+        wave={{ color: colors.surface, depth: 0.7 }}
+      />
+      <View style={[styles.hero, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={styles.topRow}>
+          <Pressable
+            onPress={shopSwitch?.onPress}
+            disabled={!shopSwitch}
+            style={({ pressed }) => [styles.who, pressed && styles.focusPressed]}
+            hitSlop={6}
+            accessibilityRole={shopSwitch ? 'button' : 'text'}
+            accessibilityLabel={shopSwitch ? `Shop: ${shopSwitch.name}. Tap to switch shop` : undefined}
+          >
+            <Text style={styles.lead} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              {name ? `${greeting()}, ${name}` : greeting()}
+              {staff ? <Text style={styles.leadRole}> · STAFF</Text> : null}
             </Text>
-            {name ? (
-              <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-                {name}
+            <View style={styles.shopRow}>
+              <IconMapPin size={23} color={SOFT} />
+              <Text style={styles.shopText} numberOfLines={1}>
+                {shopSwitch?.name ?? shopName ?? ' '}
               </Text>
-            ) : null}
-            {tagline ? (
-              <Animated.View style={[styles.taglineRow, { opacity: fade }]}>
-                {taglineWarn ? <IconAlert size={14} color="#FDE68A" /> : null}
-                <Text style={[styles.tagline, taglineWarn && styles.taglineWarn]} numberOfLines={2}>
-                  {tagline}
-                </Text>
-              </Animated.View>
-            ) : null}
-          </View>
-
-          {tabs}
-
-          <Animated.View style={[styles.split, { opacity: fade }]} accessibilityRole="summary">
-            {figures.map((f, i) => (
-              <View
-                key={f.label}
-                style={[styles.figure, i > 0 && styles.figureDivided]}
-                accessible
-                accessibilityLabel={`${f.label}: ${f.value}`}
-              >
-                <Text style={styles.figureLabel}>{f.label}</Text>
-                <Text style={styles.figureValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                  {f.value}
-                </Text>
-              </View>
-            ))}
-          </Animated.View>
+              {shopSwitch ? <IconChevronDown size={17} color={SOFT} /> : null}
+            </View>
+          </Pressable>
+          <HeaderActions {...actions} />
         </View>
-      </GradientHero>
+
+        <View style={styles.main}>
+          <View style={styles.flex}>
+            <Animated.View style={{ opacity: fade }}>
+              <Pressable
+                onPress={onFocus}
+                disabled={!onFocus}
+                hitSlop={8}
+                style={({ pressed }) => pressed && styles.focusPressed}
+                accessibilityRole={onFocus ? 'button' : 'text'}
+                accessibilityLabel={`${focus.label}: ${focus.value}${onFocus ? '. Open reports' : ''}`}
+              >
+                <Text
+                  style={styles.focusValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {focus.value}
+                </Text>
+                <Text style={styles.focusLabel}>{focus.label}</Text>
+              </Pressable>
+              {tagline ? (
+                <View style={styles.taglineRow}>
+                  {taglineWarn ? <IconAlert size={14} color="#FDE68A" /> : null}
+                  <Text
+                    style={[styles.tagline, taglineWarn && styles.taglineWarn]}
+                    numberOfLines={2}
+                  >
+                    {tagline}
+                  </Text>
+                </View>
+              ) : null}
+            </Animated.View>
+          </View>
+          <Image source={DROP} style={styles.drop} resizeMode="contain" />
+        </View>
+
+        {tabs}
+
+        <Animated.View style={[styles.figures, { opacity: fade }]} accessibilityRole="summary">
+          {figures.map((f) => (
+            <View
+              key={f.label}
+              style={styles.figure}
+              accessible
+              accessibilityLabel={`${f.label}: ${f.value}`}
+            >
+              <f.Icon size={19} color={SOFT} />
+              <Text style={styles.figureValue} numberOfLines={1}>
+                {f.value}
+              </Text>
+              <Text style={styles.figureLabel} numberOfLines={1}>
+                {f.label}
+              </Text>
+            </View>
+          ))}
+        </Animated.View>
+      </View>
     </View>
   );
 }
@@ -235,8 +270,44 @@ interface BoardCompactBarProps extends HeaderActionsProps {
   palette?: HeroPalette;
 }
 
+/** Behind the clock and battery once the list moves, so the hero's words don't run into them. */
+export function BoardStatusStrip({
+  visible,
+  palette,
+}: {
+  visible: boolean;
+  palette?: HeroPalette;
+}) {
+  const insets = useSafeAreaInsets();
+  const opacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(opacity, {
+      toValue: visible ? 1 : 0,
+      duration: 120,
+      useNativeDriver: true,
+    }).start();
+  }, [visible, opacity]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.strip,
+        { height: insets.top, backgroundColor: palette?.colors[1] ?? colors.nightMid, opacity },
+      ]}
+    />
+  );
+}
+
 /** Slim pinned bar that fades in once the hero has scrolled off — like an iOS large title collapsing. */
-export function BoardCompactBar({ visible, title, summary, palette, ...actions }: BoardCompactBarProps) {
+export function BoardCompactBar({
+  visible,
+  title,
+  summary,
+  palette,
+  ...actions
+}: BoardCompactBarProps) {
   const insets = useSafeAreaInsets();
   const opacity = useRef(new Animated.Value(0)).current;
 
@@ -253,11 +324,11 @@ export function BoardCompactBar({ visible, title, summary, palette, ...actions }
       pointerEvents={visible ? 'auto' : 'none'}
       style={[styles.compactWrap, { opacity }]}
     >
-      <LinearGradient
-        colors={(palette?.colors ?? gradients.hero) as unknown as string[]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={[styles.compact, { paddingTop: insets.top + 8 }]}
+      <View
+        style={[
+          styles.compact,
+          { paddingTop: insets.top + 8, backgroundColor: palette?.colors[1] ?? colors.nightMid },
+        ]}
       >
         <View style={styles.compactCopy}>
           <Text style={styles.compactTitle}>{title}</Text>
@@ -266,134 +337,95 @@ export function BoardCompactBar({ visible, title, summary, palette, ...actions }
           </Text>
         </View>
         <HeaderActions {...actions} compact />
-      </LinearGradient>
+      </View>
     </Animated.View>
   );
 }
 
-const textShadow = {
-  textShadowColor: 'rgba(8,47,73,0.28)',
-  textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 5,
-};
+/** Quiet text and icons on the night sky. */
+const SOFT = '#B4C2FF';
 
 const styles = StyleSheet.create({
-  heroContent: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.md + 4,
-    gap: spacing.md + 4,
-  },
+  hero: { paddingHorizontal: spacing.md + 4, paddingBottom: 62, gap: spacing.md },
   flex: { flex: 1 },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  shopPill: {
-    flexDirection: 'row',
+  who: { flex: 1, minWidth: 0 },
+  shopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  shopText: { fontSize: 25, lineHeight: 32, fontWeight: '800', letterSpacing: -0.6, color: colors.white, flexShrink: 1 },
+  actions: { flexDirection: 'row', gap: 9, marginLeft: 'auto' },
+  iconBtn: {
+    backgroundColor: 'rgba(155,174,245,0.16)',
     alignItems: 'center',
-    flexShrink: 1,
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
+    justifyContent: 'center',
   },
-  shopPillPressed: { backgroundColor: 'rgba(255,255,255,0.3)' },
-  shopPlain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  shopText: {
-    ...typography.label,
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.92)',
-    flexShrink: 1,
-    ...textShadow,
+  iconBtnPressed: { backgroundColor: 'rgba(155,174,245,0.36)' },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    backgroundColor: colors.amber,
+    borderWidth: 2,
+    borderColor: colors.indigo,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  lead: {
-    ...typography.body,
-    color: 'rgba(255,255,255,0.92)',
-    fontSize: 16,
-    fontWeight: '600',
-    ...textShadow,
+  badgeInbox: { backgroundColor: '#22C55E' },
+  badgeText: { color: colors.white, fontSize: 10, fontWeight: '800' },
+  dot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: colors.danger,
+    borderWidth: 2,
+    borderColor: colors.indigo,
   },
-  leadRole: { fontSize: 12, fontWeight: '700', letterSpacing: 1.2, color: 'rgba(255,255,255,0.8)' },
+  main: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 124 },
+  drop: { width: 92, height: 120, marginRight: 4 },
+  lead: { ...typography.body, fontSize: 14, lineHeight: 19, color: SOFT },
+  leadRole: { fontSize: 12, fontWeight: '700', letterSpacing: 1.2, color: SOFT },
+  focusPressed: { opacity: 0.7 },
+  focusValue: {
+    fontSize: 46,
+    lineHeight: 56,
+    fontWeight: '800',
+    letterSpacing: -1.4,
+    color: colors.white,
+    marginTop: 2,
+  },
+  focusLabel: { ...typography.body, fontSize: 15, color: SOFT },
   taglineRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
   tagline: {
     ...typography.label,
     flexShrink: 1,
     fontSize: 13.5,
     lineHeight: 18,
-    color: 'rgba(255,255,255,0.86)',
-    ...textShadow,
+    letterSpacing: 0,
+    color: colors.white,
   },
   taglineWarn: { color: '#FDE68A', fontWeight: '700' },
-  name: {
-    ...typography.title,
-    color: colors.white,
-    fontSize: 32,
-    lineHeight: 38,
-    letterSpacing: -0.6,
-    ...textShadow,
-  },
-  actions: { flexDirection: 'row', gap: 10, marginLeft: 'auto' },
-  iconBtn: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconBtnPressed: { backgroundColor: 'rgba(255,255,255,0.3)' },
-  badgeInbox: { backgroundColor: '#22C55E' },
-  badge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 19,
-    height: 19,
-    paddingHorizontal: 5,
-    borderRadius: 10,
-    backgroundColor: colors.amber,
-    borderWidth: 2,
-    borderColor: colors.water,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: { color: colors.white, fontSize: 10, fontWeight: '800' },
-  dot: {
-    position: 'absolute',
-    top: 1,
-    right: 1,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.danger,
-    borderWidth: 2,
-    borderColor: colors.water,
-  },
-  split: {
+  figures: { flexDirection: 'row', gap: 10 },
+  figure: {
+    flex: 1,
     flexDirection: 'row',
-    paddingTop: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.45)',
+    alignItems: 'center',
+    gap: 8,
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(155,174,245,0.13)',
+    borderWidth: 1,
+    borderColor: 'rgba(155,174,245,0.14)',
   },
-  figure: { flex: 1, gap: 2 },
-  figureDivided: {
-    paddingLeft: spacing.md,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: 'rgba(255,255,255,0.45)',
-  },
-  figureLabel: {
-    ...typography.caption,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0,
-    color: 'rgba(255,255,255,0.85)',
-  },
-  figureValue: {
-    ...typography.heading,
-    fontSize: 21,
-    color: colors.white,
-    ...textShadow,
-  },
+  figureValue: { ...typography.heading, fontSize: 19, color: colors.white },
+  figureLabel: { ...typography.body, fontSize: 14, color: SOFT, flexShrink: 1 },
+  strip: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 9 },
   compactWrap: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   compact: {
     flexDirection: 'row',

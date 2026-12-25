@@ -1,7 +1,8 @@
 import React from 'react';
 import { launchCamera, launchImageLibrary, type Asset, type ImagePickerResponse } from 'react-native-image-picker';
 import { MAX_PHOTO_BYTES } from '@mana/domain';
-import { IconCamera, colors, showAlert, showToast } from '@mana/ui';
+import { showAlert, showToast } from '@mana/ui';
+import { Shutter } from '../components/art/PhotoFrame';
 import { keepLocalCopy } from '../offline/photoFiles';
 import { newId } from './id';
 import { PICKER_OPTIONS } from './photoPicker';
@@ -14,10 +15,8 @@ export interface TakenPhoto {
 }
 
 /**
- * The before and after photos are asked for but optional (some tablets' cameras don't hand the
- * photo back): explains why, opens the camera and keeps the photo on this phone. If the camera
- * hands nothing back, the person can open it again, pick the photo from the gallery or skip.
- * Resolves the photo, 'skip' (carry on without one) or null (go back, nothing done).
+ * The before and after photos are asked for but optional: explains why, then the camera. Resolves the photo,
+ * 'skip' (carry on without one) or null (go back, nothing done).
  */
 export async function offerPhoto(title: string, message: string): Promise<TakenPhoto | 'skip' | null> {
   const choice = await new Promise<'camera' | 'skip' | null>((resolve) =>
@@ -26,36 +25,43 @@ export async function offerPhoto(title: string, message: string): Promise<TakenP
       message,
       [
         { text: 'Not now', style: 'cancel', onPress: () => resolve(null) },
+        { text: 'Open camera', main: true, onPress: () => resolve('camera') },
         { text: 'Skip photo', onPress: () => resolve('skip') },
-        { text: 'Open camera', icon: <IconCamera size={20} color={colors.waterDeep} />, onPress: () => resolve('camera') },
       ],
-      { icon: <IconCamera size={26} color={colors.indigo} /> },
+      { picture: <Shutter /> },
     ),
   );
   if (choice !== 'camera') return choice;
+  return (await takePhoto('Skip photo')) ?? 'skip';
+}
 
-  // Saved to the gallery too: if the camera app hands nothing back (it happens on some tablets
-  // after the tick), the photo just taken is still there to pick.
+/**
+ * Straight to the camera, and the photo is kept on this phone. Some tablets' cameras don't hand the
+ * photo back after the tick, so it's saved to the gallery too and can be picked from there. Null
+ * when the person gives up (`leave` names that button).
+ */
+export async function takePhoto(leave = 'Not now'): Promise<TakenPhoto | null> {
   let res: ImagePickerResponse | null = await launchCamera({ ...PICKER_OPTIONS, saveToPhotos: true }).catch(() => null);
   for (;;) {
     const asset = res && !res.didCancel ? res.assets?.find((a) => a.uri) : undefined;
-    if (asset?.uri) return (await keep(asset)) ?? 'skip';
+    const kept = asset?.uri ? await keep(asset) : null;
+    if (kept) return kept;
     if (res?.errorCode === 'camera_unavailable' || res?.errorCode === 'permission') {
       showToast(res.errorMessage ?? 'The camera isn’t available. Pick the photo from the gallery.', 'error');
     }
-    const next = await new Promise<'camera' | 'gallery' | 'skip'>((resolve) =>
+    const next = await new Promise<'camera' | 'gallery' | null>((resolve) =>
       showAlert(
-        'No photo came back',
-        'If you took the photo and tapped ✓, it is saved in the gallery: pick it from there. Or open the camera again.',
+        'No photo yet',
+        'If you took it, pick it from the gallery.',
         [
-          { text: 'Skip photo', style: 'cancel', onPress: () => resolve('skip') },
-          { text: 'Camera again', onPress: () => resolve('camera') },
+          { text: leave, style: 'cancel', onPress: () => resolve(null) },
+          { text: 'Open camera', main: true, onPress: () => resolve('camera') },
           { text: 'Pick from gallery', onPress: () => resolve('gallery') },
         ],
-        { icon: <IconCamera size={26} color={colors.indigo} /> },
+        { picture: <Shutter /> },
       ),
     );
-    if (next === 'skip') return 'skip';
+    if (!next) return null;
     res =
       next === 'camera'
         ? await launchCamera({ ...PICKER_OPTIONS, saveToPhotos: true }).catch(() => null)

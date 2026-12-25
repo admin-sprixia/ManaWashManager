@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  LayoutAnimation,
   Linking,
   Pressable,
   RefreshControl,
@@ -31,18 +32,31 @@ import {
 } from '@mana/domain';
 import {
   ScreenContainer,
-  ScreenHeader,
   Avatar,
   Button,
   showToast,
+  IconBan,
+  IconCheck,
+  IconChevronDown,
+  vehicleSizeKey,
+  IconChevronRight,
+  IconEdit,
   IconPhone,
+  IconReceipt,
+  IconSync,
+  IconWallet,
   IconWhatsApp,
   colors,
   formatPhone,
   spacing,
   typography,
 } from '@mana/ui';
-import { FactRow, JobHero, SheetHeading } from '../components/jobDetail/JobDetailParts';
+import { ActionRow, FactRow, JobCard, JobHero } from '../components/jobDetail/JobDetailParts';
+import { WashSteps } from '../components/board/WashSteps';
+import { PageHeader } from '../components/page/PageHeader';
+import { TILE, look } from '../components/page/look';
+import { Tile, TileCard } from '../components/TileCard';
+import { cardCall, useCardOffers } from '../components/cards/cardApi';
 import { SellPlanSheet } from '../components/newWash/SellPlanSheet';
 import { PaymentSheet } from '../components/PaymentSheet';
 import { ChangeServicesSheet } from '../components/jobDetail/ChangeServicesSheet';
@@ -57,7 +71,7 @@ import { NetworkError } from '../api/network';
 import { useAuth } from '../api/auth';
 import { useSync } from '../offline/SyncProvider';
 import { useJobActions } from '../offline/useJobActions';
-import { applyOutbox } from '../offline/optimistic';
+import { applyOutbox, overlay } from '../offline/optimistic';
 import { boardJob } from '../offline/useBoardJobs';
 import { useOpened } from '../utils/useOpened';
 import { CacheKeys, readCache } from '../offline/cache';
@@ -72,13 +86,14 @@ import {
   formatTime,
   isToday,
   isWalkIn,
+  lastWashOf,
+  paidByCard,
   NEXT_STATUS,
-  spacedPlate,
-  STATUS_LABEL,
   REDO_REASONS,
   VOID_REASONS,
-  vehicleHeadline,
-  vehicleModelLine,
+  plateLine,
+  plateOf,
+  vehicleSizeName,
 } from '../utils/jobs';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import { useAfterPhotoGate } from '../components/useAfterPhotoGate';
@@ -112,7 +127,9 @@ const STEPS: { status: JobStatus; label: string }[] = [
 ];
 
 function methodLabel(value: string | null): string {
-  return value && value in PAYMENT_METHOD_LABEL ? PAYMENT_METHOD_LABEL[value as PaymentMethod] : value ?? '—';
+  return value && value in PAYMENT_METHOD_LABEL
+    ? PAYMENT_METHOD_LABEL[value as PaymentMethod]
+    : (value ?? '—');
 }
 
 function describeEvent(e: JobEvent, showAmount: boolean): string {
@@ -125,7 +142,7 @@ function describeEvent(e: JobEvent, showAmount: boolean): string {
     case 'paid':
       return `${who} collected payment · ${methodLabel(e.toValue)}`;
     case 'voided':
-      return `${who} voided the job`;
+      return `${who} voided the wash`;
     case 'payment_method_changed':
       // Same method both sides: only the cash part or cash received changed (a split).
       return e.fromValue === e.toValue
@@ -144,6 +161,8 @@ function describeEvent(e: JobEvent, showAmount: boolean): string {
           : '';
       return `${who} changed services ${fromNames || '—'} → ${toNames || '—'}${amounts}`;
     }
+    case 'card_used':
+      return `${who} used the membership card for this wash`;
     case 'price_kept':
       return showAmount
         ? `Kept the price ${who} quoted offline: ${formatRupees(Number(e.toValue))} (today ${formatRupees(Number(e.fromValue))})`
@@ -151,32 +170,25 @@ function describeEvent(e: JobEvent, showAmount: boolean): string {
   }
 }
 
-function eventTone(action: JobEventAction): { dot: string; bg: string } {
-  if (action === 'voided') return { dot: colors.danger, bg: '#FEE2E2' };
-  if (
-    action === 'payment_method_changed' ||
-    action === 'washers_changed' ||
-    action === 'sellers_changed' ||
-    action === 'price_kept' ||
-    action === 'services_changed'
-  ) {
-    return { dot: colors.amber, bg: '#FEF3C7' };
-  }
-  if (action === 'paid') return { dot: colors.teal, bg: '#CCFBF1' };
-  return { dot: colors.water, bg: colors.waterPale };
+function eventDot(action: JobEventAction): string {
+  if (action === 'voided') return colors.danger;
+  return action === 'paid' ? colors.teal : TILE;
 }
 
 export function JobDetailScreen({ navigation, route }: Props) {
   const { jobId } = route.params;
   const insets = useSafeAreaInsets();
   const { user, isOwner } = useAuth();
-  const { shopItems: items, version, online } = useSync();
+  const { shopItems: items, landed, version, online } = useSync();
   const [selling, setSelling] = useState(false);
+  const hasCards = useCardOffers().length > 0;
   const actions = useJobActions();
   const requireAfterPhoto = useAfterPhotoGate();
   const now = useMinute();
 
   const [serverJob, setServerJob] = useState<JobDetail | null>(null);
+  /** When the shown download was asked for: anything sent after that is still laid on top. */
+  const [fetchedFrom, setFetchedFrom] = useState(0);
   // The board's copy first: the page opens filled in, before the server answers.
   const [fallbackJob, setFallbackJob] = useState<BoardJob | null>(() => boardJob(jobId));
   const [loading, setLoading] = useState(true);
@@ -189,10 +201,12 @@ export function JobDetailScreen({ navigation, route }: Props) {
   const [sheet, setSheet] = useState<
     'pay' | 'void' | 'redo' | 'correct' | 'start' | 'washers' | 'sellers' | 'services' | null
   >(null);
+  const [showEvents, setShowEvents] = useState(false);
   const [sharingBill, setSharingBill] = useState(false);
 
   // Each answer is applied in one go: the old architecture would redraw the page per update.
   const load = useCallback(async () => {
+    const from = Date.now();
     try {
       const res = await api.jobs[':id'].$get({ param: { id: jobId } });
       if (res.status === 404) {
@@ -206,6 +220,7 @@ export function JobDetailScreen({ navigation, route }: Props) {
       const fresh = (await res.json()) as unknown as JobDetail;
       unstable_batchedUpdates(() => {
         setServerJob(fresh);
+        setFetchedFrom(from);
         setNotFound(false);
         setOffline(false);
         setLoading(false);
@@ -237,10 +252,10 @@ export function JobDetailScreen({ navigation, route }: Props) {
 
   const job = useMemo<JobDetail | null>(() => {
     const base: JobDetail | null = serverJob ?? fallbackJob;
-    const merged = applyOutbox(base ? [base] : [], items).find((j) => j.id === jobId);
+    const merged = applyOutbox(base ? [base] : [], overlay(landed, items, fetchedFrom)).find((j) => j.id === jobId);
     if (!merged) return null;
     return { ...(base ?? {}), ...merged } as JobDetail;
-  }, [serverJob, fallbackJob, items, jobId]);
+  }, [serverJob, fallbackJob, landed, items, fetchedFrom, jobId]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -250,18 +265,18 @@ export function JobDetailScreen({ navigation, route }: Props) {
 
   if (!job) {
     return (
-      <ScreenContainer>
-        <ScreenHeader title="Job" onBack={() => navigation.goBack()} />
+      <ScreenContainer noPadding edges={['bottom']}>
+        <PageHeader title="Wash" onBack={() => navigation.goBack()} foot />
         <View style={styles.centered}>
           {loading ? (
-            <ActivityIndicator color={colors.water} />
+            <ActivityIndicator color={TILE} />
           ) : (
             <>
-              <Text style={styles.emptyTitle}>{notFound ? 'Job not found' : 'Can’t open this job'}</Text>
+              <Text style={styles.emptyTitle}>{notFound ? 'Wash not found' : 'Can’t open this wash'}</Text>
               <Text style={styles.emptyBody}>
                 {notFound
                   ? 'It may have been removed.'
-                  : 'You’re offline and this job isn’t saved on this phone yet.'}
+                  : 'You’re offline, and this wash isn’t saved on this phone yet.'}
               </Text>
               <Button label="Try again" variant="secondary" onPress={() => void load()} />
             </>
@@ -287,7 +302,7 @@ export function JobDetailScreen({ navigation, route }: Props) {
           .filter(Boolean)
           .join(' · ') || null
       : null;
-  const headline = vehicleHeadline(job);
+  const headline = plateLine(job);
   const next = NEXT_STATUS[job.status];
   const primaryLabel = actionLabel(job.status);
   const isVoid = job.status === 'void';
@@ -317,9 +332,11 @@ export function JobDetailScreen({ navigation, route }: Props) {
   const allowSellerEdit =
     commission > 0 && !isVoid && (job.status !== 'paid' || isOwner) && job.syncState !== 'failed';
   // Staff only see photos for jobs still on the board (the API enforces the same).
-  const onBoard = isToday(job.createdAt) || job.status === 'waiting' || job.status === 'washing' || job.status === 'ready';
+  const onBoard =
+    isToday(job.createdAt) || job.status === 'waiting' || job.status === 'washing' || job.status === 'ready';
   const canSeePhotos = isOwner || onBoard;
-  const canAddPhotos = !isVoid && (isOwner || Date.now() - new Date(job.createdAt).getTime() < MAX_OFFLINE_BACKDATE_MS);
+  const canAddPhotos =
+    !isVoid && (isOwner || Date.now() - new Date(job.createdAt).getTime() < MAX_OFFLINE_BACKDATE_MS);
 
   const runPrimary = async () => {
     if (job.status === 'ready') {
@@ -340,7 +357,7 @@ export function JobDetailScreen({ navigation, route }: Props) {
     const message = await actions.advance(job.id, next);
     setBusy(false);
     if (message) showToast(message, 'error');
-    else if (next === 'ready') showToast('Ready. The customer gets a WhatsApp to come pick it up.');
+    else if (next === 'ready') showToast(job.customer.phone ? 'Ready. The customer gets a WhatsApp to come pick it up.' : 'Ready. No mobile number, so tell the customer.');
   };
 
   const call = () => {
@@ -356,10 +373,22 @@ export function JobDetailScreen({ navigation, route }: Props) {
         showToast(await apiErrorMessage(res, 'Couldn’t make the bill.'), 'error');
         return;
       }
-      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `Bill-${job.id.slice(-4)}.pdf`;
+      const name =
+        /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ??
+        `Bill-${job.id.slice(-4)}.pdf`;
       const path = `${ReactNativeBlobUtil.fs.dirs.CacheDir}/${name}`;
-      await ReactNativeBlobUtil.fs.writeFile(path, bytesToBase64(new Uint8Array(await res.arrayBuffer())), 'base64');
-      await Share.open({ url: `file://${path}`, type: 'application/pdf', filename: name, title: 'Share bill', failOnCancel: false });
+      await ReactNativeBlobUtil.fs.writeFile(
+        path,
+        bytesToBase64(new Uint8Array(await res.arrayBuffer())),
+        'base64',
+      );
+      await Share.open({
+        url: `file://${path}`,
+        type: 'application/pdf',
+        filename: name,
+        title: 'Share bill',
+        failOnCancel: false,
+      });
     } catch {
       showToast('You’re offline. The bill needs a connection.', 'error');
     } finally {
@@ -370,330 +399,350 @@ export function JobDetailScreen({ navigation, route }: Props) {
     if (job.customer.phone) void openWhatsApp(job.customer.phone, `Hi ${job.customer.name?.trim() ?? ''}, `);
   };
 
-  const model = vehicleModelLine(job.vehicle);
-  const make = job.vehicle.make?.trim() || null;
   const walkIn = isWalkIn(job.vehicle);
-  const plate = walkIn ? 'Walk-in' : spacedPlate(job.vehicle.registrationNumber);
   const doorstep = job.deliveryMode === 'doorstep';
-  const heroTone = isVoid ? 'danger' : job.status === 'paid' ? 'teal' : 'brand';
   const started = isToday(job.createdAt) ? formatTime(job.createdAt) : formatDateTime(job.createdAt);
   const amountNote = isVoid
-    ? 'Voided · not counted'
+    ? 'Not counted'
     : job.status === 'paid'
-      ? [`Paid by ${paymentLabel(job)}`, job.completedAt ? formatTime(job.completedAt) : null]
-          .filter(Boolean)
-          .join(' · ')
+      ? [paymentLabel(job), job.completedAt ? formatTime(job.completedAt) : null].filter(Boolean).join(' · ')
       : job.status === 'ready'
         ? 'To collect now'
-        : 'To collect when it’s ready';
+        : 'To collect when ready';
   const phone = job.customer.phone?.replace(/\D/g, '').slice(-10) ?? null;
   // A customer who asks for a plan while their car is here: sign them up; it starts next visit.
   const vehicleTypeId = (job.vehicle as { vehicleTypeId?: string }).vehicleTypeId ?? null;
   // A plan's messages go on WhatsApp, so selling one needs the customer's number.
-  const canSellPlan = !isVoid && !walkIn && !doorstep && online && vehicleTypeId != null && !job.syncState && phone != null;
+  const canSellPlan =
+    !isVoid &&
+    !walkIn &&
+    !doorstep &&
+    online &&
+    vehicleTypeId != null &&
+    !job.syncState &&
+    // The card's page asks for a missing number.
+    (hasCards || phone != null) &&
+    (!hasCards || job.vehicle.vehicleType.category === 'car');
+  /** Its card has nothing left: fill the same card again while the customer is here. */
+  const doneCard = !isVoid && online && !job.syncState ? lastWashOf(job) : null;
+  const renewCard = async () => {
+    const r = await cardCall<{ cardId: string }>(() => api['member-cards'].find.$get({ query: { ref: doneCard! } }), 'Couldn’t open the card.');
+    if (r.ok) navigation.navigate('MemberCard', { cardId: r.body.cardId });
+    else showToast(r.message, 'error');
+  };
+  const sellPlan = () => {
+    if (!hasCards || !vehicleTypeId) return setSelling(true);
+    navigation.navigate('MemberCards', {
+      sellTo: {
+        customerId: job.customer.id,
+        phone: phone ?? '',
+        name: job.customer.name?.trim() ?? '',
+        cars: [
+          {
+            registrationNumber: job.vehicle.registrationNumber,
+            vehicleTypeId,
+            vehicleName: job.vehicle.vehicleType.name,
+          },
+        ],
+      },
+    });
+  };
 
   return (
-    <ScreenContainer noPadding edges={['bottom']}>
+    <ScreenContainer noPadding edges={primaryLabel ? [] : ['bottom']}>
+      <PageHeader title="Wash" onBack={() => navigation.goBack()} />
       <ScrollView
-        style={styles.screen}
         contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.water} colors={[colors.water]} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void onRefresh()}
+            tintColor={TILE}
+            colors={[TILE]}
+          />
         }
       >
-        <View style={{ paddingTop: insets.top }}>
-          <JobHero
-            tone={heroTone}
-            status={STATUS_LABEL[job.status]}
-            make={make}
-            title={model ?? plate}
-            subtitle={[model ? plate : null, doorstep ? 'Doorstep' : 'At the shop'].filter(Boolean).join('  ·  ')}
-            amount={showAmount ? formatRupees(job.total) : isVoid ? 'Voided' : 'Paid'}
-            amountNote={amountNote}
-            steps={isVoid ? null : STEPS.map((x) => x.label)}
-            current={stepIndex}
-            onBack={() => navigation.goBack()}
-          />
-        </View>
+        <JobHero
+          size={vehicleSizeKey(job.vehicle.vehicleType)}
+          title={vehicleSizeName(job.vehicle.vehicleType)}
+          plate={walkIn ? null : job.vehicle.registrationNumber}
+          note={[walkIn ? 'Walk-in' : null, doorstep ? 'Doorstep' : null, started].filter(Boolean).join('  ·  ')}
+        >
+          {isVoid ? null : <WashSteps step={stepIndex} night />}
+        </JobHero>
 
-        <View style={styles.sheet}>
+        <View style={styles.cards}>
           {offline || pendingOnPhone ? (
-            <Text style={styles.note}>
-              {pendingOnPhone
-                ? 'Saved on this phone. It reaches the server when there’s signal.'
-                : 'Offline. Showing the last saved copy; activity loads when you’re back online.'}
-            </Text>
+            <View style={look.notice}>
+              <IconSync size={18} color={colors.amberDeep} />
+              <Text style={look.noticeText}>
+                {pendingOnPhone ? 'Saved on this phone. Sends when there’s signal.' : 'Offline. Showing the last saved copy.'}
+              </Text>
+            </View>
           ) : null}
 
           {isVoid ? (
             <View style={styles.voidNote}>
               <Text style={styles.voidTitle}>Voided{job.voidedBy ? ` by ${job.voidedBy.name}` : ''}</Text>
-              {job.voidReason ? <Text style={styles.voidReason}>“{job.voidReason}”</Text> : null}
+              {job.voidReason ? <Text style={styles.voidReason}>{job.voidReason}</Text> : null}
             </View>
           ) : null}
 
-          {/* Customer */}
-          <Pressable
-            onPress={job.customer.id ? () => navigation.navigate('CustomerProfile', { customerId: job.customer.id }) : undefined}
-            disabled={!job.customer.id}
-            style={({ pressed }) => [styles.customer, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel={`${customerLine(job)}, open profile`}
-          >
-            <Avatar name={customerLine(job)} id={job.customer.id || job.customer.phone || job.id} size={46} />
-            <View style={styles.flex}>
-              <Text style={styles.customerName} numberOfLines={1}>
-                {customerLine(job)}
-              </Text>
-              <Text style={styles.customerPhone}>{phone ? `+91 ${formatPhone(phone)}` : 'No number · no WhatsApp messages'}</Text>
-            </View>
-            {phone ? (
-              <>
-                <Pressable onPress={call} hitSlop={6} style={styles.contact} accessibilityLabel="Call customer">
-                  <IconPhone size={17} color={colors.indigo} />
-                </Pressable>
-                <Pressable onPress={whatsapp} hitSlop={6} style={[styles.contact, styles.contactWa]} accessibilityLabel="WhatsApp customer">
-                  <IconWhatsApp size={19} />
-                </Pressable>
-              </>
-            ) : null}
-          </Pressable>
-
-          {/* Receipt */}
-          <SheetHeading>Bill</SheetHeading>
-          {job.jobServices.map((line, i) => {
-            const free = line.serviceId != null && job.freeServiceIds?.includes(line.serviceId);
-            return (
-              <View key={i} style={styles.line}>
+          <View style={look.card}>
+            <View style={styles.customer}>
+              <Pressable
+                onPress={job.customer.id ? () => navigation.navigate('CustomerProfile', { customerId: job.customer.id }) : undefined}
+                disabled={!job.customer.id}
+                style={({ pressed }) => [styles.person, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`${customerLine(job)}, open profile`}
+              >
+                <Avatar name={customerLine(job)} id={job.customer.id || job.customer.phone || job.id} size={48} />
                 <View style={styles.flex}>
-                  <Text style={styles.lineName} numberOfLines={2}>
-                    {line.service.name}
-                    {line.quantity > 1 ? ` × ${line.quantity}` : ''}
+                  <Text style={styles.customerName} numberOfLines={1}>
+                    {customerLine(job)}
                   </Text>
-                  {free ? <Text style={styles.lineFree}>Free · stamp card</Text> : null}
+                  <Text style={look.rowMeta}>{phone ? formatPhone(phone) : 'No number'}</Text>
                 </View>
-                {showAmount ? <Text style={styles.lineAmount}>{formatRupees(line.priceAtTime * line.quantity)}</Text> : null}
-              </View>
-            );
-          })}
-          {showAmount && job.discount > 0 ? (
-            <>
-              <View style={styles.lineSmall}>
-                <Text style={[styles.lineMuted, styles.flex]}>Subtotal</Text>
-                <Text style={styles.lineMuted}>{formatRupees(job.subtotal)}</Text>
-              </View>
-              <View style={styles.lineSmall}>
-                <Text style={[styles.lineDiscount, styles.flex]} numberOfLines={2}>
-                  Discount{job.discountReason ? ` · ${job.discountReason}` : ''}
-                </Text>
-                <Text style={styles.lineDiscount}>− {formatRupees(job.discount)}</Text>
-              </View>
-            </>
-          ) : null}
-          {showAmount ? (
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total</Text>
-              <Text style={[styles.total, isVoid && styles.strike]}>{formatRupees(job.total)}</Text>
+              </Pressable>
+              {phone ? (
+                <>
+                  <Pressable onPress={call} hitSlop={4} style={styles.contact} accessibilityRole="button" accessibilityLabel="Call customer">
+                    <IconPhone size={21} color={TILE} />
+                  </Pressable>
+                  <Pressable
+                    onPress={whatsapp}
+                    hitSlop={4}
+                    style={[styles.contact, styles.contactWa]}
+                    accessibilityRole="button"
+                    accessibilityLabel="WhatsApp customer"
+                  >
+                    <IconWhatsApp size={24} />
+                  </Pressable>
+                </>
+              ) : null}
             </View>
-          ) : (
-            <Text style={styles.amountsNote}>Amounts of paid washes are visible to the owner.</Text>
-          )}
-          {allowServiceChange ? (
-            <Pressable
-              onPress={() => setSheet('services')}
-              style={({ pressed }) => [styles.fixLink, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.fixLinkText}>Customer changed their mind? Change services</Text>
-              <Text style={styles.voidLinkNote}>
-                {job.status === 'paid'
-                  ? 'Paid already: the bill changes, check the payment after.'
-                  : 'Express → Basic and the like. The bill is made again, no need to void.'}
-              </Text>
-            </Pressable>
-          ) : null}
+          </View>
 
-          {/* Details */}
-          {canSellPlan ? (
-            <Pressable
-              onPress={() => setSelling(true)}
-              style={({ pressed }) => [styles.sellPlan, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.sellPlanText}>Sell a plan for {plate}</Text>
-              <Text style={styles.sellPlanNote}>Starts from their next visit · today’s wash is paid as usual</Text>
-            </Pressable>
-          ) : null}
+          <View style={look.card}>
+            <View style={styles.services}>
+              {job.jobServices.map((line, i) => {
+                const free = line.serviceId != null && job.freeServiceIds?.includes(line.serviceId);
+                return (
+                  <View key={i} style={styles.line}>
+                    <View style={styles.tick}>
+                      <IconCheck size={13} color={TILE} />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={styles.lineName}>
+                        {line.service.name}
+                        {line.quantity > 1 ? ` × ${line.quantity}` : ''}
+                      </Text>
+                      {free ? <Text style={styles.lineFree}>Free · stamp card</Text> : null}
+                    </View>
+                    {showAmount ? <Text style={styles.lineAmount}>{formatRupees(line.priceAtTime * line.quantity)}</Text> : null}
+                  </View>
+                );
+              })}
+              {showAmount && job.discount > 0 ? (
+                <View style={styles.line}>
+                  <Text style={[styles.lineDiscount, styles.flex]}>{paidByCard(job) ? `${paidByCard(job)} paid` : `Discount${job.discountReason ? ` · ${job.discountReason}` : ''}`}</Text>
+                  <Text style={styles.lineDiscount}>− {formatRupees(job.discount)}</Text>
+                </View>
+              ) : null}
+            </View>
+            {/* A tear line, as on a paper bill. */}
+            <View style={styles.tear}>
+              <View style={[styles.notch, styles.notchLeft]} />
+              <View style={styles.dashes} />
+              <View style={[styles.notch, styles.notchRight]} />
+            </View>
+            <View style={styles.totalRow}>
+              <View style={styles.flex}>
+                {showAmount ? (
+                  <Text style={[styles.total, isVoid && styles.strike]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                    {formatRupees(job.total)}
+                  </Text>
+                ) : null}
+                <Text style={styles.totalNote}>{showAmount ? amountNote : 'Only the owner sees paid amounts.'}</Text>
+              </View>
+              {job.status === 'paid' ? (
+                <View style={styles.paid}>
+                  <IconCheck size={15} color={colors.tealDeep} />
+                  <Text style={styles.paidText}>Paid</Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
 
-          <SheetHeading>Details</SheetHeading>
-          <FactRow
-            label="Started"
-            value={started}
-            note={job.createdBy ? `by ${job.createdBy.name}` : undefined}
-          />
-          {showWashers ? (
-            <FactRow
-              label="Washed by"
-              value={washers.length > 0 ? washers.map((w) => w.name).join(', ') : 'Not recorded'}
-              onPress={allowWasherEdit ? () => setSheet('washers') : undefined}
-            />
+          {allowServiceChange && !canSellPlan && !doneCard && !(job.status === 'paid' && !job.syncState) ? (
+            <View style={look.card}>
+              <Pressable
+                onPress={() => setSheet('services')}
+                style={({ pressed }) => [look.row, pressed && { opacity: 0.7 }]}
+                accessibilityRole="button"
+              >
+                <View style={look.icon}>
+                  <IconEdit size={19} color={colors.indigoTile} />
+                </View>
+                <Text style={[look.rowTitle, { flex: 1 }]}>Change services</Text>
+                <IconChevronRight size={18} color={colors.indigoTile} />
+              </Pressable>
+            </View>
+          ) : allowServiceChange || canSellPlan || doneCard || (job.status === 'paid' && !job.syncState) ? (
+            <TileCard>
+              {allowServiceChange ? <Tile Icon={IconEdit} label="Change services" onPress={() => setSheet('services')} /> : null}
+              {job.status === 'paid' && !job.syncState ? (
+                <Tile
+                  Icon={IconReceipt}
+                  label={sharingBill ? 'Preparing…' : 'Share bill'}
+                  onPress={() => {
+                    if (!sharingBill) void shareBill();
+                  }}
+                />
+              ) : null}
+              {doneCard ? <Tile Icon={IconSync} label="Renew card" onPress={() => void renewCard()} /> : canSellPlan ? <Tile Icon={IconWallet} label={hasCards ? 'Sell card' : 'Sell plan'} onPress={sellPlan} /> : null}
+            </TileCard>
           ) : null}
-          {commission > 0 ? (
-            <FactRow
-              label="Got the service"
-              value={sellers.length > 0 ? sellers.map((x) => x.name).join(', ') : 'Not recorded'}
-              note={[
-                showAmount
-                  ? `${formatRupees(commission)} commission${sellers.length > 1 ? `, ${formatRupees(Math.floor(commission / sellers.length))} each` : ''}`
-                  : 'commission',
-                isVoid ? 'not earned' : job.status === 'paid' ? null : 'earned once paid',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              onPress={allowSellerEdit ? () => setSheet('sellers') : undefined}
-            />
-          ) : null}
-          {job.status === 'paid' ? (
-            <FactRow
-              label="Payment"
-              value={paymentLabel(job)}
-              tone="good"
-              note={[
-                splitNote,
-                job.paidBy ? `to ${job.paidBy.name}` : null,
-                job.completedAt ? formatTime(job.completedAt) : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              onPress={allowCorrect ? () => setSheet('correct') : undefined}
-            />
-          ) : null}
-          {allowCorrect ? (
-            <Pressable
-              onPress={() => setSheet('correct')}
-              style={({ pressed }) => [styles.fixLink, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.fixLinkText}>Paid another way? Change payment</Text>
-              <Text style={styles.voidLinkNote}>
-                {role === 'owner'
-                  ? 'Cash ↔ UPI, with a reason. No need to void the wash.'
-                  : `Cash ↔ UPI, with a reason, within ${PAYMENT_FIX_MINUTES} minutes of collecting. No need to void the wash.`}
-              </Text>
-            </Pressable>
-          ) : null}
-          {job.status === 'paid' && !job.syncState ? (
-            <FactRow
-              label="Bill"
-              value={sharingBill ? 'Preparing…' : 'Open or share the PDF'}
-              note="Services, total and the before & after photos. The customer gets it on WhatsApp."
-              onPress={sharingBill ? undefined : () => void shareBill()}
-            />
-          ) : null}
-          {(job.gifts ?? []).map((g) => (
-            <FactRow
-              key={g.id}
-              label="Welcome gift"
-              value={giftLine(g)}
-              tone={g.status === 'owed' ? 'warn' : g.status === 'given' ? 'good' : 'default'}
-              note={g.status === 'given' ? 'Handed over' : g.status === 'owed' ? 'Owed · out of stock' : 'Taken back'}
-              onPress={
-                g.status === 'owed' ? () => navigation.navigate('CustomerProfile', { customerId: job.customer.id }) : undefined
-              }
-            />
-          ))}
 
           {opened && canSeePhotos && (canAddPhotos || (serverJob?.photos?.length ?? 0) > 0) ? (
-            <>
-              <SheetHeading>Photos</SheetHeading>
-              <View style={styles.photos}>
-                <JobPhotos
-                  jobId={job.id}
-                  photos={serverJob?.photos ?? []}
-                  canAdd={canAddPhotos}
-                  canAddKind={(kind) => (kind === 'before' ? job.status === 'waiting' : job.status !== 'waiting')}
-                  closedNote={(kind) =>
-                    kind === 'before' ? 'Before photos are taken before the wash starts.' : 'After photos once the wash has started.'
-                  }
-                  canDelete={isOwner}
-                  baseUrl={API_BASE_URL}
-                  onChanged={() => void load()}
+            <JobCard title="Photos">
+              <JobPhotos
+                jobId={job.id}
+                photos={serverJob?.photos ?? []}
+                canAdd={canAddPhotos}
+                canAddKind={(kind) => (kind === 'before' ? job.status === 'waiting' : job.status !== 'waiting')}
+                closedNote={(kind) => (kind === 'before' ? 'No photo' : 'After the wash starts')}
+                canDelete={isOwner}
+                baseUrl={API_BASE_URL}
+                onChanged={() => void load()}
+              />
+            </JobCard>
+          ) : null}
+
+          {showWashers || commission > 0 || job.status === 'paid' || job.createdBy || job.gifts?.length ? (
+            <JobCard>
+              {showWashers ? (
+                <FactRow
+                  first
+                  label="Washed by"
+                  value={washers.length > 0 ? washers.map((w) => w.name).join(', ') : 'Not recorded'}
+                  onPress={allowWasherEdit ? () => setSheet('washers') : undefined}
                 />
-              </View>
-            </>
-          ) : null}
-
-          {/* Activity */}
-          <SheetHeading>Activity</SheetHeading>
-          {events.length === 0 ? (
-            <Text style={styles.empty}>
-              {offline || pendingOnPhone
-                ? 'Activity appears once this wash syncs.'
-                : job.createdBy
-                  ? `Started by ${job.createdBy.name}`
-                  : 'No activity yet.'}
-            </Text>
-          ) : (
-            <View style={styles.timeline}>
-              {events.map((e, i) => (
-                <View key={e.id} style={styles.event}>
-                  <View style={styles.rail}>
-                    <View style={[styles.dot, { backgroundColor: eventTone(e.action).dot }]} />
-                    {i < events.length - 1 ? <View style={styles.railLine} /> : null}
-                  </View>
-                  <View style={styles.eventBody}>
-                    <Text style={styles.eventText}>{describeEvent(e, showAmount)}</Text>
-                    {e.reason && e.action !== 'created' ? <Text style={styles.eventReason}>“{e.reason}”</Text> : null}
-                  </View>
-                  <Text style={styles.eventTime}>
-                    {isToday(e.createdAt) ? formatTime(e.createdAt) : formatDateTime(e.createdAt)}
-                  </Text>
-                </View>
+              ) : null}
+              {commission > 0 ? (
+                <FactRow
+                  first={!showWashers}
+                  label="Got the service"
+                  value={sellers.length > 0 ? sellers.map((x) => x.name).join(', ') : 'Not recorded'}
+                  note={[
+                    showAmount
+                      ? `${formatRupees(commission)} commission${sellers.length > 1 ? `, ${formatRupees(Math.floor(commission / sellers.length))} each` : ''}`
+                      : 'commission',
+                    isVoid ? 'not earned' : job.status === 'paid' ? null : 'earned once paid',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  onPress={allowSellerEdit ? () => setSheet('sellers') : undefined}
+                />
+              ) : null}
+              {job.status === 'paid' ? (
+                <FactRow
+                  label="Payment"
+                  value={paymentLabel(job)}
+                  note={
+                    [splitNote, job.paidBy ? `to ${job.paidBy.name}` : null].filter(Boolean).join(' · ') || undefined
+                  }
+                  onPress={allowCorrect ? () => setSheet('correct') : undefined}
+                />
+              ) : null}
+              {(job.gifts ?? []).map((g) => (
+                <FactRow
+                  key={g.id}
+                  label="Welcome gift"
+                  value={giftLine(g)}
+                  tone={g.status === 'owed' ? 'warn' : g.status === 'given' ? 'good' : 'default'}
+                  note={g.status === 'given' ? 'Handed over' : g.status === 'owed' ? 'Owed · out of stock' : 'Taken back'}
+                  onPress={g.status === 'owed' ? () => navigation.navigate('CustomerProfile', { customerId: job.customer.id }) : undefined}
+                />
               ))}
-            </View>
-          )}
-
-          {allowVoid && !job.syncState && !doorstep ? (
-            <Pressable
-              onPress={() => setSheet('redo')}
-              style={({ pressed }) => [styles.voidLink, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.fixLinkText}>Entered wrong? Cancel & enter again</Text>
-              <Text style={styles.voidLinkNote}>
-                Wrong vehicle, customer or size: this wash is cancelled (not counted) and New Wash opens
-                with the same vehicle and services to fix and start.
-              </Text>
-            </Pressable>
+              {job.createdBy ? (
+                <FactRow
+                  first={!showWashers && commission === 0 && job.status !== 'paid' && !job.gifts?.length}
+                  label="Entered by"
+                  value={job.createdBy.name}
+                />
+              ) : null}
+            </JobCard>
           ) : null}
+
+          {events.length > 0 ? (
+            <JobCard>
+              <Pressable
+                onPress={() => {
+                  LayoutAnimation.configureNext({ duration: 200, update: { type: LayoutAnimation.Types.easeInEaseOut } });
+                  setShowEvents((v) => !v);
+                }}
+                style={({ pressed }) => [styles.historyHead, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showEvents }}
+              >
+                <Text style={styles.historyTitle}>What happened</Text>
+                <View style={showEvents ? styles.up : undefined}>
+                  <IconChevronDown size={18} color={TILE} />
+                </View>
+              </Pressable>
+              {showEvents ? (
+                <View style={styles.timeline}>
+                  {events.map((e, i) => (
+                    <View key={e.id} style={styles.event}>
+                      <View style={styles.rail}>
+                        <View style={[styles.dot, { backgroundColor: eventDot(e.action) }]} />
+                        {i < events.length - 1 ? <View style={styles.railLine} /> : null}
+                      </View>
+                      <View style={styles.eventBody}>
+                        <Text style={styles.eventText}>{describeEvent(e, showAmount)}</Text>
+                        {e.reason && e.action !== 'created' ? <Text style={styles.eventReason}>{e.reason}</Text> : null}
+                      </View>
+                      <Text style={styles.eventTime}>{isToday(e.createdAt) ? formatTime(e.createdAt) : formatDateTime(e.createdAt)}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </JobCard>
+          ) : null}
+
           {allowVoid && !job.syncState ? (
-            <Pressable
-              onPress={() => setSheet('void')}
-              style={({ pressed }) => [styles.voidLink, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.voidLinkText}>Void this wash</Text>
-              <Text style={styles.voidLinkNote}>
-                {job.status === 'paid'
-                  ? 'Reverses collected money.'
-                  : 'Removes it from the board and totals.'}{' '}
-                A reason is required.
-              </Text>
-            </Pressable>
+            <JobCard>
+              {doorstep ? null : (
+                <ActionRow first Icon={IconEdit} label="Wrong details? Enter again" note="Wrong vehicle, customer or size" onPress={() => setSheet('redo')} />
+              )}
+              <ActionRow
+                first={doorstep}
+                Icon={IconBan}
+                label="Void this wash"
+                note={job.status === 'paid' ? 'Takes the money back out of the totals' : 'Removes it from the board'}
+                danger
+                onPress={() => setSheet('void')}
+              />
+            </JobCard>
           ) : job.status === 'paid' && !isOwner ? (
             <Text style={styles.ownerNote}>
               {role === 'manager'
-                ? `More than ${PAYMENT_FIX_MINUTES} minutes since it was paid: only the owner can cancel it now.`
-                : 'Only the owner, or a manager within 15 minutes of collecting, can cancel a paid wash.'}
+                ? `Paid over ${PAYMENT_FIX_MINUTES} minutes ago. Only the owner can cancel it.`
+                : 'Only the owner or manager can cancel a paid wash.'}
             </Text>
           ) : null}
         </View>
       </ScrollView>
 
       {primaryLabel ? (
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[look.footer, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           <Button
-            label={primaryLabel}
+            label={
+              job.status === 'ready' ? (job.total > 0 ? `Collect ${formatRupees(job.total)}` : 'Give car') : primaryLabel
+            }
             size="lg"
             loading={busy}
             onPress={() => void runPrimary()}
@@ -704,7 +753,8 @@ export function JobDetailScreen({ navigation, route }: Props) {
       <PaymentSheet
         visible={sheet === 'pay'}
         amount={job.total}
-        subtitle={`${headline.title} · ${customerLine(job)}`}
+        plate={plateOf(job)}
+        who={customerLine(job)}
         onClose={() => setSheet(null)}
         onConfirm={async (choice) => {
           const message = await actions.pay(job.id, choice);
@@ -716,7 +766,8 @@ export function JobDetailScreen({ navigation, route }: Props) {
       <PaymentSheet
         visible={sheet === 'correct'}
         amount={job.total}
-        subtitle={`${headline.title} · ${formatRupees(job.total)}`}
+        plate={plateOf(job)}
+        who={customerLine(job)}
         current={{
           method: job.paymentMethod ?? 'cash',
           cashAmount: job.cashAmount ?? null,
@@ -740,7 +791,9 @@ export function JobDetailScreen({ navigation, route }: Props) {
             await load();
             return null;
           } catch (e) {
-            return e instanceof NetworkError ? 'Corrections need a connection. Try again when online.' : 'Couldn’t save.';
+            return e instanceof NetworkError
+              ? 'Corrections need a connection. Try again when online.'
+              : 'Couldn’t save.';
           }
         }}
       />
@@ -765,7 +818,7 @@ export function JobDetailScreen({ navigation, route }: Props) {
       <ReasonSheet
         visible={sheet === 'redo'}
         title="Cancel and enter again?"
-        subtitle={`${headline.title} · ${formatRupees(job.total)}${
+        subtitle={`${headline} · ${formatRupees(job.total)}${
           job.status === 'paid' ? ' · already paid: mark the new wash paid the same way' : ''
         }`}
         confirmLabel="Cancel & enter again"
@@ -787,16 +840,16 @@ export function JobDetailScreen({ navigation, route }: Props) {
 
       <ReasonSheet
         visible={sheet === 'void'}
-        title="Void this job?"
-        subtitle={`${headline.title} · ${formatRupees(job.total)}${job.status === 'paid' ? ' · already paid' : ''}`}
-        confirmLabel="Void job"
+        title="Void this wash?"
+        subtitle={`${headline} · ${formatRupees(job.total)}${job.status === 'paid' ? ' · already paid' : ''}`}
+        confirmLabel="Void wash"
         quickReasons={VOID_REASONS}
         onClose={() => setSheet(null)}
         onConfirm={async (reason) => {
           const message = await actions.voidJob(job.id, reason);
           if (!message) {
             setSheet(null);
-            showToast('Job voided');
+            showToast('Wash voided');
           }
           return message;
         }}
@@ -824,7 +877,7 @@ export function JobDetailScreen({ navigation, route }: Props) {
       <PeoplePickerSheet
         visible={sheet === 'start' || sheet === 'washers'}
         title={sheet === 'start' ? 'Who’s washing it?' : 'Who washed it?'}
-        subtitle={`${headline.title} · ${customerLine(job)}`}
+        subtitle={`${headline} · ${customerLine(job)}`}
         confirmLabel={sheet === 'start' ? 'Start wash' : 'Save washers'}
         max={MAX_WASHERS_PER_JOB}
         initial={sheet === 'washers' ? washers : undefined}
@@ -834,7 +887,9 @@ export function JobDetailScreen({ navigation, route }: Props) {
           sheet === 'start' || washers.length > 0
             ? async () => {
                 const message =
-                  sheet === 'start' ? await actions.advance(job.id, 'washing') : await actions.setWashers(job.id, []);
+                  sheet === 'start'
+                    ? await actions.advance(job.id, 'washing')
+                    : await actions.setWashers(job.id, []);
                 if (!message) setSheet(null);
                 return message;
               }
@@ -872,104 +927,94 @@ export function JobDetailScreen({ navigation, route }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  screen: { backgroundColor: colors.white },
   scroll: { paddingBottom: spacing.xl },
-  headerPad: { paddingHorizontal: spacing.md },
+  cards: { gap: 12, marginTop: 4 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.lg },
-  emptyTitle: { ...typography.heading, color: colors.waterInk },
+  emptyTitle: { ...typography.heading, color: colors.ink },
   emptyBody: { ...typography.body, color: colors.slateDeep, textAlign: 'center', marginBottom: spacing.sm },
   pressed: { opacity: 0.6 },
 
-  sheet: {
-    backgroundColor: colors.white,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    marginTop: -26,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+  voidNote: {
+    marginHorizontal: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+    borderRadius: 22,
+    backgroundColor: colors.dangerPale,
+    gap: 2,
   },
-  note: { ...typography.caption, color: colors.amberDeep, fontSize: 13, letterSpacing: 0, marginBottom: spacing.sm },
-  voidNote: { borderLeftWidth: 3, borderLeftColor: colors.danger, paddingLeft: spacing.sm + 2, marginBottom: spacing.md, gap: 2 },
-  voidTitle: { ...typography.bodyStrong, color: colors.danger, fontSize: 15 },
-  voidReason: { ...typography.body, color: colors.slateDeep, fontSize: 14, fontStyle: 'italic' },
+  voidTitle: { ...typography.bodyStrong, color: colors.danger, fontSize: 15.5, fontWeight: '700' },
+  voidReason: { ...typography.body, color: colors.ink, fontSize: 14.5 },
   strike: { textDecorationLine: 'line-through', color: colors.slate },
 
-  customer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: spacing.xs },
-  customerName: { ...typography.heading, color: colors.waterInk, fontSize: 17 },
-  customerPhone: { ...typography.body, color: colors.slate, fontSize: 13.5, marginTop: 1 },
+  customer: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
+  person: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 13 },
+  customerName: { ...typography.heading, color: colors.ink, fontSize: 18 },
   contact: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 50,
+    height: 50,
+    borderRadius: 17,
     backgroundColor: colors.indigoPale,
     alignItems: 'center',
     justifyContent: 'center',
   },
   contactWa: { backgroundColor: '#E8F8EE' },
 
-  line: {
+  services: { paddingHorizontal: spacing.md, paddingTop: 16, paddingBottom: 6, gap: 14 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  tick: { width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.indigoPale },
+  lineName: { ...typography.bodyStrong, color: colors.ink, fontSize: 16, fontWeight: '700' },
+  lineFree: { ...typography.caption, color: colors.amberDeep, fontSize: 13, fontWeight: '700', letterSpacing: 0, marginTop: 2 },
+  lineAmount: { ...typography.bodyStrong, color: colors.ink, fontSize: 16 },
+  lineDiscount: { ...typography.bodyStrong, color: colors.tealDeep, fontSize: 15 },
+  tear: { height: 24, justifyContent: 'center' },
+  dashes: { marginHorizontal: 20, height: 0, borderWidth: 0.75, borderStyle: 'dashed', borderColor: '#C6CEEC' },
+  notch: { position: 'absolute', width: 20, height: 20, borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  notchLeft: { left: -11 },
+  notchRight: { right: -11 },
+  totalRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingBottom: 16 },
+  total: { fontSize: 34, lineHeight: 41, fontWeight: '800', letterSpacing: -0.9, color: colors.ink },
+  totalNote: { ...typography.body, color: colors.slateDeep, fontSize: 14.5 },
+  paid: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 13,
+    borderRadius: 12,
+    backgroundColor: colors.tealPale,
   },
-  lineName: { ...typography.body, color: colors.waterInk, fontSize: 15 },
-  lineFree: { ...typography.caption, color: colors.amberDeep, fontSize: 12, fontWeight: '700', letterSpacing: 0, marginTop: 2 },
-  lineAmount: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 15 },
-  lineSmall: { flexDirection: 'row', gap: spacing.md, paddingTop: spacing.sm + 2 },
-  lineMuted: { ...typography.body, color: colors.slate, fontSize: 14 },
-  lineDiscount: { ...typography.body, color: colors.tealDeep, fontSize: 14 },
-  totalRow: { flexDirection: 'row', alignItems: 'baseline', paddingTop: spacing.md, marginTop: spacing.xs },
-  totalLabel: { ...typography.bodyStrong, color: colors.waterInk, fontSize: 16, flex: 1 },
-  total: { ...typography.display, color: colors.waterInk, fontSize: 24, letterSpacing: -0.4 },
+  paidText: { ...typography.label, fontSize: 15, letterSpacing: 0, fontWeight: '800', color: colors.tealDeep },
 
-  photos: { marginHorizontal: -spacing.lg },
-
-  empty: { ...typography.body, color: colors.slate, fontSize: 14, paddingVertical: spacing.sm },
-  timeline: { paddingTop: spacing.xs },
-  event: { flexDirection: 'row', gap: spacing.sm + 4 },
+  historyHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 },
+  historyTitle: { ...typography.heading, fontSize: 16.5, letterSpacing: -0.2, color: colors.ink },
+  up: { transform: [{ rotate: '180deg' }] },
+  timeline: { paddingTop: 6 },
+  event: { flexDirection: 'row', gap: 12 },
   rail: { alignItems: 'center', width: 10 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 5 },
   railLine: { flex: 1, width: 1.5, backgroundColor: colors.border, marginVertical: 3 },
-  eventBody: { flex: 1, paddingBottom: spacing.md },
-  eventText: { ...typography.body, color: colors.waterInk, fontSize: 14.5 },
-  eventReason: { ...typography.caption, color: colors.slateDeep, fontSize: 13, fontStyle: 'italic', letterSpacing: 0, marginTop: 2 },
-  eventTime: { ...typography.caption, color: colors.slate, fontSize: 12, letterSpacing: 0, marginTop: 2 },
-
-  sellPlan: {
-    marginTop: spacing.lg,
-    paddingVertical: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: '#C7D2FE',
-    backgroundColor: colors.indigoPale,
-    alignItems: 'center',
-    gap: 2,
+  eventBody: { flex: 1, paddingBottom: 14 },
+  eventText: { ...typography.body, color: colors.ink, fontSize: 14.5 },
+  eventReason: {
+    ...typography.caption,
+    color: colors.slateDeep,
+    fontSize: 13,
+    letterSpacing: 0,
+    marginTop: 2,
   },
-  sellPlanText: { ...typography.label, color: colors.indigo, fontSize: 14, fontWeight: '800' },
-  sellPlanNote: { ...typography.caption, color: colors.slateDeep, fontSize: 12, letterSpacing: 0 },
-  voidLink: { marginTop: spacing.xl, paddingVertical: spacing.sm, gap: 2 },
-  voidLinkText: { ...typography.bodyStrong, color: colors.danger, fontSize: 15 },
-  voidLinkNote: { ...typography.caption, color: colors.slate, fontSize: 12.5, letterSpacing: 0 },
-  fixLink: { paddingVertical: spacing.sm, gap: 2 },
-  amountsNote: { ...typography.caption, color: colors.slate, letterSpacing: 0, paddingVertical: spacing.sm },
-  fixLinkText: { ...typography.bodyStrong, color: colors.indigo, fontSize: 15 },
+  eventTime: {
+    ...typography.caption,
+    color: colors.slateDeep,
+    fontSize: 12.5,
+    letterSpacing: 0,
+    marginTop: 2,
+  },
   ownerNote: {
     ...typography.caption,
-    color: colors.slate,
+    color: colors.slateDeep,
+    fontSize: 13,
     textAlign: 'center',
-    marginTop: spacing.xl,
     letterSpacing: 0,
-  },
-  footer: {
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    marginHorizontal: spacing.lg,
   },
 });

@@ -22,7 +22,6 @@ import {
 } from '@mana/domain';
 import {
   ScreenContainer,
-  ScreenHeader,
   Avatar,
   BottomSheet,
   Button,
@@ -47,6 +46,8 @@ import {
   spacing,
   typography,
 } from '@mana/ui';
+import { look } from '../components/page/look';
+import { HeaderButton, PageHeader } from '../components/page/PageHeader';
 import { Band, BandRow, ScreenHero, SectionTitle, TipBand } from '../components/ScreenChrome';
 import { SheetHead, SheetLabel, SheetNotice, SheetPill } from '../components/SheetBits';
 import { api, apiErrorMessage } from '../api/client';
@@ -242,24 +243,14 @@ export function TeamScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer noPadding>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Team"
-          onBack={() => navigation.goBack()}
-          right={
-            <Pressable
-              onPress={() => setAdding(true)}
-              style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Add team member"
-            >
-              <IconPlus size={16} color={colors.white} />
-              <Text style={styles.addBtnText}>Add</Text>
-            </Pressable>
-          }
-        />
-      </View>
+    <ScreenContainer noPadding edges={['bottom']}>
+      <PageHeader
+        title="Team"
+        onBack={() => navigation.goBack()}
+        right={
+          <HeaderButton Icon={IconPlus} text="Add" label="Add team member" onPress={() => setAdding(true)} />
+        }
+      />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -332,9 +323,7 @@ export function TeamScreen({ navigation }: Props) {
             ) : null}
 
             <Text style={styles.footnote}>
-              Everyone signs in with their own number and their own PIN, so every wash, payment and
-              correction is recorded against the person who did it. Nobody — not even the owner —
-              can see or set someone else’s PIN.
+              Everyone has their own PIN. Nobody can see it.
             </Text>
           </>
         )}
@@ -811,7 +800,7 @@ function MemberSheet({
                   <IconCheck size={17} color={colors.tealDeep} />
                 )
               }
-              tint={member.active ? '#FEE2E2' : '#CCFBF1'}
+              tint={member.active ? '#FEE2E2' : colors.tealPale}
               title={member.active ? 'Turn off access' : 'Turn access back on'}
               subtitle={
                 member.active ? 'For a break or leave — easy to undo' : 'They can sign in again'
@@ -851,25 +840,15 @@ function MemberSheet({
 }
 
 const styles = StyleSheet.create({
-  headerPad: { paddingHorizontal: spacing.md },
-  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm + 2 },
-  pressed: { opacity: 0.75 },
-  rowPressed: { backgroundColor: colors.surface },
-  loader: { marginTop: spacing.xxl },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.water,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md - 2,
-    height: 36,
+  footnote: {
+    ...typography.caption,
+    fontSize: 12.5,
+    color: colors.slate,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.sm,
+    letterSpacing: 0,
+    lineHeight: 18,
   },
-  addBtnText: { ...typography.label, color: colors.white },
-
-  heroAvatars: { flexDirection: 'row', marginTop: spacing.sm },
-  heroAvatar: { borderRadius: 17, borderWidth: 2, borderColor: 'rgba(255,255,255,0.9)' },
-  heroAvatarOverlap: { marginLeft: -8 },
   heroMore: {
     width: 34,
     height: 34,
@@ -877,6 +856,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  heroAvatarOverlap: { marginLeft: -8 },
+  heroAvatar: { borderRadius: 17, borderWidth: 2, borderColor: 'rgba(255,255,255,0.9)' },
+  heroAvatars: { flexDirection: 'row', marginTop: spacing.sm },
+  scroll: { paddingBottom: spacing.xxl, gap: spacing.sm + 2 },
+  pressed: { opacity: 0.75 },
+  rowPressed: { backgroundColor: colors.surface },
+  loader: { marginTop: spacing.xxl },
   heroMoreText: {
     ...typography.caption,
     fontSize: 11,
@@ -884,7 +870,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0,
   },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  divider: look.divider,
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   ownerBadge: {
     position: 'absolute',
@@ -895,7 +881,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 2,
     borderColor: colors.white,
-    backgroundColor: colors.water,
+    backgroundColor: colors.indigoTile,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -909,17 +895,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  choicePressed: { backgroundColor: colors.waterPale },
-
-  footnote: {
-    ...typography.caption,
-    fontSize: 12.5,
-    color: colors.slate,
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.sm,
-    letterSpacing: 0,
-    lineHeight: 18,
-  },
   stateBox: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
@@ -1023,12 +998,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roleIconOn: { backgroundColor: colors.water },
+  roleIconOn: { backgroundColor: colors.indigoTile },
   roleCheck: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: colors.water,
+    backgroundColor: colors.indigoTile,
     alignItems: 'center',
     justifyContent: 'center',
   },

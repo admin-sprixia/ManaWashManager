@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
-  groupChipOn: { backgroundColor: colors.indigo, borderColor: colors.indigo },
+  groupChipOn: { backgroundColor: colors.indigoTile, borderColor: colors.indigoTile },
   groupChipText: { fontSize: 13.5, fontWeight: '700', color: colors.slateDeep },
   groupChipTextOn: { color: colors.white },
   removed: {

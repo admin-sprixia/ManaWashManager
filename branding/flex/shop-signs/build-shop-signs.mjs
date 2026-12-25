@@ -177,7 +177,7 @@ for (const [word, sub] of [
   y += 96;
   body += ornament(W / 2, y, 160, 0.5);
   body += `<text x="${W / 2}" y="${y + 24}" text-anchor="middle" font-family="${SANS}" font-weight="600" font-size="12" fill="#FFFFFF">Open Tuesday to Sunday</text>`;
-  body += `<text x="${W / 2}" y="${y + 42}" text-anchor="middle" font-family="${SANS}" font-weight="700" font-size="14" letter-spacing="1" fill="#F0CF8E">7 AM – 8 PM</text>`;
+  body += `<text x="${W / 2}" y="${y + 42}" text-anchor="middle" font-family="${SANS}" font-weight="700" font-size="14" letter-spacing="1" fill="#F0CF8E">8 AM – 7 PM</text>`;
   y += 64;
   const qs = 60;
   body += `<rect x="30" y="${y}" width="${W - 60}" height="${qs + 20}" rx="10" fill="url(#panel)" stroke="#E8BF78" stroke-opacity="0.45" stroke-width="0.6"/>`;

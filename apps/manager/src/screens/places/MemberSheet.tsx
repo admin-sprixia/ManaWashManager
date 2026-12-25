@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   plate: {
     alignSelf: 'flex-start',
     borderWidth: 1.5,
-    borderColor: colors.waterInk,
+    borderColor: colors.indigoTile,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 2,

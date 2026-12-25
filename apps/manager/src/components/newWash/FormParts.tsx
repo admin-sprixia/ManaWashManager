@@ -1,164 +1,53 @@
 import React, { forwardRef } from 'react';
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
-import { IconCheck, colors, radius, spacing, typography } from '@mana/ui';
-
-export type StepState = 'done' | 'active' | 'upcoming';
-
-interface StepHeaderProps {
-  index: number;
-  title: string;
-  state: StepState;
-  /** One-line summary shown once the step has an answer (e.g. "Hatchback", "3 selected"). */
-  summary?: string | null;
-  hint?: string;
-}
-
-/** Numbered section title that turns into a checkmark once the step is complete. */
-export function StepHeader({ index, title, state, summary, hint }: StepHeaderProps) {
-  return (
-    <View style={styles.stepHeader} accessibilityRole="header">
-      <View
-        style={[
-          styles.stepBadge,
-          state === 'done' && styles.stepBadgeDone,
-          state === 'active' && styles.stepBadgeActive,
-        ]}
-      >
-        {state === 'done' ? (
-          <IconCheck size={14} color={colors.white} />
-        ) : (
-          <Text style={[styles.stepNumber, state === 'active' && styles.stepNumberActive]}>
-            {index}
-          </Text>
-        )}
-      </View>
-      <View style={styles.stepCopy}>
-        <Text style={[styles.stepTitle, state === 'upcoming' && styles.stepTitleMuted]}>
-          {title}
-        </Text>
-        {hint ? <Text style={styles.stepHint}>{hint}</Text> : null}
-      </View>
-      {summary ? (
-        <Text style={styles.stepSummary} numberOfLines={1}>
-          {summary}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
+import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { colors, spacing, typography } from '@mana/ui';
+import { TILE, look } from '../page/look';
 
 interface FieldRowProps extends TextInputProps {
-  icon: React.ReactNode;
   label: string;
-  valid?: boolean;
   prefix?: string;
   last?: boolean;
-  /** Visual treatment for the vehicle number — reads like a real number plate. */
-  plate?: boolean;
   trailing?: React.ReactNode;
 }
 
-/** One labelled input in an edge-to-edge group: icon, floating label, value, validity tick. */
-export const FieldRow = forwardRef<TextInput, FieldRowProps>(function FieldRow(
-  { icon, label, valid, prefix, last, plate, trailing, style, ...input },
-  ref,
-) {
+/** One labelled box in a card: its name on the left, what's typed beside it. */
+export const FieldRow = forwardRef<TextInput, FieldRowProps>(function FieldRow({ label, prefix, last, trailing, style, ...input }, ref) {
   return (
-    <View style={[styles.field, !last && styles.fieldDivider]}>
-      <View style={styles.fieldIcon}>{icon}</View>
-      <View style={styles.fieldBody}>
-        <Text style={styles.fieldLabel}>{label}</Text>
-        <View style={styles.fieldInputRow}>
-          {prefix ? <Text style={styles.prefix}>{prefix}</Text> : null}
-          <TextInput
-            ref={ref}
-            placeholderTextColor="#A7B4C5"
-            disableFullscreenUI
-            style={[styles.input, plate && styles.plateInput, style]}
-            {...input}
-          />
-        </View>
-      </View>
-      {trailing ??
-        (valid ? (
-          <View style={styles.validTick} accessibilityLabel={`${label} looks good`}>
-            <IconCheck size={12} color={colors.white} />
-          </View>
-        ) : null)}
+    <View style={[styles.field, !last && look.divider]}>
+      <Text style={styles.label}>{label}</Text>
+      {prefix ? <Text style={styles.prefix}>{prefix}</Text> : null}
+      <TextInput ref={ref} placeholderTextColor="#A9B3D3" disableFullscreenUI style={[styles.input, style]} accessibilityLabel={label} {...input} />
+      {trailing}
     </View>
   );
 });
 
+/** Something only some washes need, closed: its name, what it is now, and the word that opens it. */
+export function ExtraRow({ label, value, action, onPress }: { label: string; value?: string; action: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.extra, pressed && styles.extraOn]}
+      accessibilityRole="button"
+      accessibilityLabel={`${action}: ${label}${value ? `, ${value}` : ''}`}
+    >
+      <Text style={styles.extraLabel}>{label}</Text>
+      <Text style={styles.extraValue} numberOfLines={1}>
+        {value ?? ''}
+      </Text>
+      <Text style={styles.action}>{action}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  stepHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.lg + 4,
-    paddingBottom: spacing.sm + 2,
-  },
-  stepBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.white,
-  },
-  stepBadgeActive: { borderColor: colors.water, backgroundColor: colors.water },
-  stepBadgeDone: { borderColor: colors.teal, backgroundColor: colors.teal },
-  stepNumber: { ...typography.label, color: colors.slate, fontSize: 12 },
-  stepNumberActive: { color: colors.white },
-  stepCopy: { flex: 1 },
-  stepTitle: { ...typography.heading, color: colors.waterInk, fontSize: 18, letterSpacing: -0.2 },
-  stepTitleMuted: { color: colors.slateDeep },
-  stepHint: { ...typography.caption, color: colors.slate, letterSpacing: 0, marginTop: 1 },
-  stepSummary: {
-    ...typography.label,
-    color: colors.tealDeep,
-    fontSize: 13,
-    maxWidth: 150,
-  },
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    backgroundColor: colors.white,
-    minHeight: 68,
-  },
-  fieldDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  fieldIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm + 2,
-    backgroundColor: colors.waterPale,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fieldBody: { flex: 1 },
-  fieldLabel: { ...typography.caption, color: colors.slate, letterSpacing: 0.2, fontSize: 12 },
-  fieldInputRow: { flexDirection: 'row', alignItems: 'center' },
-  prefix: { fontSize: 17, fontWeight: '600', color: colors.slateDeep, marginRight: 6 },
-  input: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: '600',
-    color: colors.waterInk,
-    paddingVertical: 2,
-    paddingHorizontal: 0,
-  },
-  plateInput: { letterSpacing: 1.6, fontWeight: '700' },
-  validTick: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.teal,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  extra: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, paddingHorizontal: spacing.md },
+  extraOn: { backgroundColor: colors.surface },
+  extraLabel: { fontSize: 16, fontWeight: '700', color: colors.ink },
+  extraValue: { flex: 1, fontSize: 15, color: colors.slateDeep },
+  action: { fontSize: 15, fontWeight: '700', color: TILE },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 60, paddingHorizontal: spacing.md, backgroundColor: colors.white },
+  label: { ...typography.body, width: 66, fontSize: 15, color: colors.slateDeep },
+  prefix: { fontSize: 18, fontWeight: '600', color: colors.slateDeep },
+  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0, fontSize: 18, fontWeight: '700', color: colors.ink },
 });

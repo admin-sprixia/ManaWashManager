@@ -8,7 +8,7 @@ import { ReportCard, ReportLine } from './reportParts';
 
 /** Whether there's anything to say about membership cards: sold, running, or waiting in the box. */
 export const hasCardNews = (r: CardReport) =>
-  r.running > 0 || r.sold.some((s) => s.count > 0) || r.unsold.some((u) => u.count > 0) || r.fees.some((f) => f.count > 0);
+  r.running > 0 || !!r.founder || r.sold.some((s) => s.count > 0) || r.unsold.some((u) => u.count > 0) || r.fees.some((f) => f.count > 0);
 
 /** Membership cards, inside Reports: sold in this period, and what customers still have to come. */
 export function CardsReport({ report, onOpen }: { report: CardReport; onOpen: () => void }) {
@@ -27,6 +27,18 @@ export function CardsReport({ report, onOpen }: { report: CardReport; onOpen: ()
           <Text style={styles.money}>{formatRupees(s.paid)}</Text>
         </View>
       ))}
+      {report.founder ? (
+        <View style={[styles.row, styles.line]}>
+          <CardChip tier="gold" founder />
+          <View style={styles.copy}>
+            <Text style={styles.name}>Founder</Text>
+            <Text style={styles.note}>
+              {report.founder.count} sold · {report.founder.left} of {report.founder.total} left
+            </Text>
+          </View>
+          <Text style={styles.money}>{formatRupees(report.founder.paid)}</Text>
+        </View>
+      ) : null}
       {report.fees
         .filter((f) => f.count > 0)
         .map((f) => (

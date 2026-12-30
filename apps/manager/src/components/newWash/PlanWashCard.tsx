@@ -22,7 +22,7 @@ export interface ShopPlan {
    */
   options?: PlanOption[];
   /** On a membership card: its number and colour. */
-  card?: { id: string; label: string; tier: CardTier } | null;
+  card?: { id: string; label: string; tier: CardTier; founderNo?: number | null } | null;
 }
 
 export interface PlanOption {
@@ -81,7 +81,7 @@ export function PlanWashCard({ plan, applied, saving, blocked, formatMoney, onTo
   return (
     <View style={styles.card}>
       <View style={styles.head}>
-        {plan.card ? <CardChip tier={plan.card.tier} /> : null}
+        {plan.card ? <CardChip tier={plan.card.tier} founder={!!plan.card.founderNo} /> : null}
         <View style={styles.copy}>
           <Text style={styles.title} numberOfLines={1}>
             {plan.card ? plan.card.label : plan.planName}
@@ -133,6 +133,7 @@ export interface RenewCard {
   id: string;
   label: string;
   tier: CardTier;
+  founderNo?: number | null;
   state: 'finished' | 'ended';
 }
 
@@ -140,7 +141,7 @@ export interface RenewCard {
 export function RenewCardRow({ card, onPress }: { card: RenewCard; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.card, styles.head, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`Renew ${card.label}`}>
-      <CardChip tier={card.tier} />
+      <CardChip tier={card.tier} founder={!!card.founderNo} />
       <View style={styles.copy}>
         <Text style={styles.title}>{card.label}</Text>
         <Text style={styles.metaWarn}>{card.state === 'finished' ? 'All washes used' : 'Time is over'}</Text>

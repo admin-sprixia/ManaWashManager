@@ -11,12 +11,16 @@ import { CardPaySheet } from './CardPaySheet';
 import { cardCall, type CardView } from './cardApi';
 import { SCAN_FAILED, scanCard } from './cardScanner';
 
-/** A lost card's washes, cars and credit move to a new card of the same colour; the old one stops for good. */
-export function LostCardSheet({ cardId, tier, visible, onClose, onDone }: { cardId: string; tier: CardTier; visible: boolean; onClose: () => void; onDone: (card: CardView) => void }) {
+/**
+ * A lost card's washes, cars and credit move to a new card of the same colour; the old one stops for
+ * good. There's no spare for a founder card (`founder`): the same one is printed again.
+ */
+export function LostCardSheet({ cardId, tier, founder, visible, onClose, onDone }: { cardId: string; tier: CardTier; founder?: CardView | null; visible: boolean; onClose: () => void; onDone: (card: CardView) => void }) {
   const [ref, setRef] = useState('');
-  const [fee, setFee] = useState<'charge' | 'free'>('charge')
+  const [fee, setFee] = useState<'charge' | 'free'>('charge');
   /** The new card, once it's known to be one that can take over. */
-  const [found, setFound] = useState<CardView | null>(null);
+  const [picked, setFound] = useState<CardView | null>(null);
+  const found = founder ?? picked;
   const [paying, setPaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,13 +66,13 @@ export function LostCardSheet({ cardId, tier, visible, onClose, onDone }: { card
       () =>
         api['member-cards'][':id'].replace.$post({
           param: { id: cardId },
-          json: { newCard: ref.trim(), ...(pay ? { charge: { id: feeId.current, paymentMethod: pay } } : {}) },
+          json: { newCard: founder ? founder.label : ref.trim(), ...(pay ? { charge: { id: feeId.current, paymentMethod: pay } } : {}) },
         }),
       'Couldn’t replace the card.',
     );
     setBusy(false);
     if (!r.ok) return setError(r.message);
-    showToast(`New card ${r.body.card?.label ?? ''} is ready`, 'success');
+    showToast(founder ? `Print ${founder.label} again. It works as before.` : `New card ${r.body.card?.label ?? ''} is ready`, 'success');
     if (r.body.card) onDone(r.body.card);
     onClose();
   };
@@ -78,7 +82,7 @@ export function LostCardSheet({ cardId, tier, visible, onClose, onDone }: { card
       <CardPaySheet
         visible={visible}
         amount={CARD_REPLACEMENT_FEE}
-        who={`New card ${found.label}`}
+        who={founder ? `${found.label} printed again` : `New card ${found.label}`}
         busy={busy}
         checking={false}
         error={error}
@@ -97,14 +101,14 @@ export function LostCardSheet({ cardId, tier, visible, onClose, onDone }: { card
       onClose={onClose}
       dismissable={!busy}
       title="Lost card"
-      subtitle="Everything moves to a new card. The old one stops for good."
+      subtitle={founder ? 'Print this same card again: same number, same QR. Its washes stay as they are.' : 'Everything moves to a new card. The old one stops for good.'}
       footer={
         !found ? (
           <Button label="Check the card" size="lg" disabled={!ref.trim()} loading={busy} onPress={() => void check(ref)} />
         ) : fee === 'charge' ? (
           <Button label={`Take ${formatRupees(CARD_REPLACEMENT_FEE)}`} size="lg" onPress={() => setPaying(true)} />
         ) : (
-          <Button label="Give the new card" size="lg" loading={busy} onPress={() => void replace()} />
+          <Button label={founder ? 'Print it free' : 'Give the new card'} size="lg" loading={busy} onPress={() => void replace()} />
         )
       }
     >
@@ -112,8 +116,8 @@ export function LostCardSheet({ cardId, tier, visible, onClose, onDone }: { card
         {found ? (
           <>
             <View style={styles.found}>
-              <CardFace tier={found.tier} name={found.name} label={found.label} width={210} />
-              <Pressable
+              <CardFace tier={found.tier} founder={founder?.founder?.no} name={found.name} label={found.label} width={210} />
+              {founder ? null : <Pressable
                 onPress={() => {
                   setFound(null);
                   setRef('');
@@ -123,7 +127,7 @@ export function LostCardSheet({ cardId, tier, visible, onClose, onDone }: { card
                 accessibilityRole="button"
               >
                 <Text style={styles.link}>Another card</Text>
-              </Pressable>
+              </Pressable>}
             </View>
             <View style={styles.fees} accessibilityRole="radiogroup">
               {(

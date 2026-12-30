@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.23] - 2026-12-30
+
+### Added
+
+- **Founder cards.** 50 white cards, 01 to 50: pay for 10 washes, get 16. The plan (Gold, Black or Platinum) is picked when
+  the card is sold, at that card's own price. Renewed within 30 days of finishing, it holds 16 again, every time, at that
+  day's price; later than that, the usual 12. The card, its page and the owner's list say by when to renew.
+- A founder card can't be given to anyone else. A lost one is printed again with the same number, for ₹100 or free.
+- Reports show founder cards sold and how many of the 50 are left. The WhatsApp assistant tells the offer while there are any.
+
 ## [1.0.22] - 2026-12-25
 
 ### Changed

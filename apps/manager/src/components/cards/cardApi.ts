@@ -9,6 +9,7 @@ const cards = api['member-cards'];
 export type CardView = InferResponseType<(typeof cards)[':id']['$get'], 200>['card'];
 export type CardHit = InferResponseType<typeof cards.search.$get, 200>['cards'][number];
 export type CardOffer = InferResponseType<typeof cards.offers.$get, 200>['offers'][number];
+export type FounderOffers = NonNullable<InferResponseType<typeof cards.offers.$get, 200>['founder']>;
 export type CardBuyerView = NonNullable<InferResponseType<typeof cards.buyer.$get, 200>['buyer']>;
 export type SaleQuote = InferResponseType<(typeof cards)[':id']['quote']['$post'], 200>;
 export type CarQuote = InferResponseType<(typeof cards)[':id']['cars']['quote']['$post'], 200>;
@@ -53,31 +54,46 @@ export async function cardCall<T>(
   }
 }
 
-let memory: { shopId: string; offers: CardOffer[] } | null = null;
+interface Offers {
+  shopId: string;
+  offers: CardOffer[];
+  /** The founder cards and how many are left; null where there are none (missing in an older saved copy). */
+  founder?: FounderOffers | null;
+}
+let memory: Offers | null = null;
+const NONE: Offers = { shopId: '', offers: [], founder: null };
 
-/** The cards this branch sells: the saved copy at once, then the server's. Empty = none here. */
-export function useCardOffers(): CardOffer[] {
+/** The cards this branch sells: the saved copy at once, then the server's. */
+function useOffers(): Offers {
   const { user } = useAuth();
   const shopId = user?.shopId ?? '';
-  const [offers, setOffers] = useState<CardOffer[]>(() => (memory?.shopId === shopId ? memory.offers : []));
+  const [offers, setOffers] = useState<Offers>(() => (memory?.shopId === shopId ? memory : NONE));
   useEffect(() => {
     if (!shopId) return;
     let alive = true;
     void (async () => {
       if (memory?.shopId !== shopId) {
-        const saved = await readCache<{ shopId: string; offers: CardOffer[] }>(CacheKeys.cardOffers);
+        const saved = await readCache<Offers>(CacheKeys.cardOffers);
         if (saved?.shopId === shopId) memory = saved;
-        if (alive) setOffers(saved?.shopId === shopId ? saved.offers : []);
+        if (alive) setOffers(saved?.shopId === shopId ? saved : NONE);
       }
-      const fresh = await cardCall<{ offers: CardOffer[] }>(() => cards.offers.$get(), '');
+      const fresh = await cardCall<Omit<Offers, 'shopId'>>(() => cards.offers.$get(), '');
       if (!fresh.ok) return;
-      memory = { shopId, offers: fresh.body.offers };
+      memory = { shopId, offers: fresh.body.offers, founder: fresh.body.founder };
       void writeCache(CacheKeys.cardOffers, memory);
-      if (alive) setOffers(fresh.body.offers);
+      if (alive) setOffers(memory);
     })();
     return () => {
       alive = false;
     };
   }, [shopId]);
   return offers;
+}
+
+/** The four cards. Empty = none here. */
+export const useCardOffers = (): CardOffer[] => useOffers().offers;
+/** The four cards, and the founder ones. */
+export function useAllOffers(): { offers: CardOffer[]; founder: FounderOffers | null } {
+  const { offers, founder } = useOffers();
+  return { offers, founder: founder ?? null };
 }

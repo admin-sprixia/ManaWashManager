@@ -127,6 +127,15 @@ function inputOf(m: WaMessage): { input: ChatInput; body: string | null } | null
   return { input: { kind: 'text', text }, body: text || `[${m.type}]` };
 }
 
+/** A membership card's offer as the assistant tells it. */
+const chatCard = (c: Awaited<ReturnType<typeof memberCardRepo.offers>>['offers'][number]) => ({
+  name: c.name,
+  colour: CARD_TIER_INFO[c.tier].colour,
+  months: c.months,
+  washes: c.washes,
+  prices: c.prices.flatMap((p) => p.vehicleTypeIds.map((vehicleTypeId) => ({ vehicleTypeId, total: p.price, listTotal: p.listTotal }))),
+});
+
 /** The business's branches as the assistant needs them: hub prices, plans, hours, location. */
 async function chatContext(env: Env, origin: string): Promise<ChatContext> {
   const pdb = createPlatformDb(env.DB);
@@ -139,7 +148,7 @@ async function chatContext(env: Env, origin: string): Promise<ChatContext> {
   const hubs = branches.filter((b) => b.modes.includes('hub'));
   const [plans, cards, soon, queues] = await Promise.all([
     Promise.all(hubs.map((b) => shopPlanRepo.menu(env.DB, b.id).catch(() => []))),
-    Promise.all(hubs.map((b) => memberCardRepo.offers(env.DB, b.id).catch(() => []))),
+    Promise.all(hubs.map((b) => memberCardRepo.offers(env.DB, b.id).catch(() => null))),
     businessId ? catalogRepo.comingSoon(env.DB, businessId) : [],
     // For "Is it busy now?": the board as it is right now.
     Promise.all(hubs.map((b) => shopQueue(env.DB, b.id))),
@@ -199,13 +208,8 @@ async function chatContext(env: Env, origin: string): Promise<ChatContext> {
           upgrade: p.upgrade ? { every: p.upgrade.every, name: p.upgrade.name } : null,
           prices: p.prices.map((x) => ({ vehicleTypeId: x.vehicleTypeId, total: x.total, listTotal: x.listTotal })),
         })),
-        cards: (cards[i] ?? []).map((c) => ({
-          name: c.name,
-          colour: CARD_TIER_INFO[c.tier].colour,
-          months: c.months,
-          washes: c.washes,
-          prices: c.prices.flatMap((p) => p.vehicleTypeIds.map((vehicleTypeId) => ({ vehicleTypeId, total: p.price, listTotal: p.listTotal }))),
-        })),
+        cards: (cards[i]?.offers ?? []).map(chatCard),
+        founder: (cards[i]?.founder?.left ? cards[i].founder.offers : []).map(chatCard),
       }),
     ),
   };
@@ -362,7 +366,7 @@ export const whatsappRoutes = new Hono<{ Bindings: Env }>()
       city: branch?.city ?? null,
       products: products.map((p) => ({ id: p.id, kind: p.kind, title: p.title, section: p.section.label, card: p.card })),
       /** Membership cards with their price by car size, for the website. */
-      cards: branch ? (await memberCardRepo.offers(c.env.DB, branch.id)).map((o) => ({ ...o, colour: CARD_TIER_INFO[o.tier].colour, prices: o.prices.map(({ size, price }) => ({ size, price })) })) : [],
+      cards: branch ? (await memberCardRepo.offers(c.env.DB, branch.id)).offers.map((o) => ({ ...o, colour: CARD_TIER_INFO[o.tier].colour, prices: o.prices.map(({ size, price }) => ({ size, price })) })) : [],
       /** Not on sale yet, with the prices waiting for them: printed posters show them as normal. */
       comingSoon: soonServices.filter((c) => c.shopId === branch?.id).map(({ shopId: _shop, ...c }) => c),
     });

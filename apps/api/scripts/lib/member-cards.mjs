@@ -2,6 +2,10 @@
 // themselves. Used by scripts/member-cards.mjs (any database) and by the checks.
 const q = (v) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
 
+/** Founder cards are MW 5001 to 5050: founder no. 1 to 50. */
+const FOUNDER_FROM = 5000;
+const FOUNDERS = 50;
+
 const TIERS = [
   { tier: 'blue', name: 'Smart 6', washes: 6, months: 6, main: 'Express Wash', other: 'Basic Wash', every: 2, prices: { S: 2099, M: 2499, L: 3199 } },
   { tier: 'gold', name: 'Smart 12', washes: 12, months: 12, main: 'Express Wash', other: 'Basic Wash', every: 2, prices: { S: 4199, M: 4999, L: 6449 }, popular: true },
@@ -40,10 +44,14 @@ export function plansSql({ business, hideOthers = false }) {
 
 /** The printed cards, from the card list: number, colour and code. Cards already there are left alone. */
 export function cardsSql(shopId, cards) {
-  const rows = cards.map((c) => `(${q(`card-${shopId}-${c.number}`)}, ${q(shopId)}, ${c.number}, ${q(c.code)}, ${q(c.tier)})`);
+  // A founder card's plan is picked when it's sold, so its colour here only fills the column.
+  const rows = cards.map((c) => {
+    const founder = c.tier === 'founder';
+    return `(${q(`card-${shopId}-${c.number}`)}, ${q(shopId)}, ${c.number}, ${q(c.code)}, ${q(founder ? 'gold' : c.tier)}, ${q(founder ? c.number - FOUNDER_FROM : null)})`;
+  });
   const out = [];
   for (let i = 0; i < rows.length; i += 50) {
-    out.push(`INSERT INTO member_cards (id, shop_id, number, code, tier) VALUES\n${rows.slice(i, i + 50).join(',\n')}\nON CONFLICT (id) DO NOTHING;`);
+    out.push(`INSERT INTO member_cards (id, shop_id, number, code, tier, founder_no) VALUES\n${rows.slice(i, i + 50).join(',\n')}\nON CONFLICT (id) DO NOTHING;`);
   }
   return out.join('\n');
 }
@@ -56,7 +64,7 @@ export function readCardList(csv) {
   return lines.map((line, i) => {
     const [label, tier, , code, qr] = line.split(',');
     const number = Number(/^(?:MW )?(\d+)$/.exec(label)?.[1]);
-    const ok = number > 0 && TIERS.some((t) => t.tier === tier) && /^[2-9A-HJ-NP-Z]{6}$/.test(code) && qr === `https://manawashmanager.com/c/${code}`;
+    const ok = number > 0 && (tier === 'founder' ? number > FOUNDER_FROM && number <= FOUNDER_FROM + FOUNDERS : TIERS.some((t) => t.tier === tier)) && /^[2-9A-HJ-NP-Z]{6}$/.test(code) && qr === `https://manawashmanager.com/c/${code}`;
     if (!ok) throw new Error(`Line ${i + 2} of the card list is wrong.`);
     if (seen.has(code) || seen.has(number)) throw new Error(`Line ${i + 2} repeats a card.`);
     seen.add(code).add(number);

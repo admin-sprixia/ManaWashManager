@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { CARD_MAX_CARS, CARD_SIZE_NAME } from '@mana/domain';
+import { CARD_MAX_CARS, CARD_SIZE_NAME, CARD_TIER_INFO, FOUNDER_RENEW_DAYS, FOUNDER_TIERS, type FounderTier } from '@mana/domain';
 import {
   Button, IconAlert, IconCheck, IconChevronRight, IconPlus, IconSync, IconWallet, ScreenContainer, colors, showAlert, showToast, spacing, typography,
 } from '@mana/ui';
@@ -14,7 +14,7 @@ import { CardCarSheet } from '../../components/cards/CardCarSheet';
 import { CardPaySheet } from '../../components/cards/CardPaySheet';
 import { SaleHero } from '../../components/cards/SaleHero';
 import type { PayWay } from '../../components/payment/PayButtons';
-import { cardCall, carJson, useCardOffers, type CardBuyerView, type CardView, type PickedCar, type SaleQuote } from '../../components/cards/cardApi';
+import { cardCall, carJson, useAllOffers, type CardBuyerView, type CardView, type PickedCar, type SaleQuote } from '../../components/cards/cardApi';
 import { api } from '../../api/client';
 import { useDirectory } from '../../offline/DirectoryProvider';
 import { formatFullDay, formatRupees } from '../../utils/format';
@@ -35,7 +35,9 @@ const phoneOk = (phone: string) => /^[6-9]\d{9}$/.test(phone);
 export function SellCardScreen({ navigation, route }: Props) {
   const { card, sellTo, renew = false } = route.params;
   const directory = useDirectory();
-  const offer = useCardOffers().find((o) => o.tier === card.tier);
+  const all = useAllOffers();
+  /** A founder card's plan is picked here; the one it had last is picked already. */
+  const [plan, setPlan] = useState<FounderTier | null>(() => (card.founder && renew ? (FOUNDER_TIERS.find((t) => t === card.tier) ?? null) : null));
 
   const [buyer, setBuyer] = useState<Buyer | null>(() =>
     sellTo
@@ -56,6 +58,10 @@ export function SellCardScreen({ navigation, route }: Props) {
 
   const [quote, setQuote] = useState<SaleQuote | null>(null);
   const [checking, setChecking] = useState(false);
+  /** The server's word on it, once it's given a price. */
+  const keeps = !!card.founder && (quote?.founder ?? card.founder.keeps);
+  const plans = keeps ? (all.founder?.offers ?? []) : all.offers.filter((o) => o.tier !== 'blue');
+  const offer = card.founder ? plans.find((o) => o.tier === plan) : all.offers.find((o) => o.tier === card.tier);
   const [problem, setProblem] = useState<{ message: string; retry: boolean } | null>(null);
   /** Bumped to ask the server again: after going back online, or coming back to this page. */
   const [round, setRound] = useState(0);
@@ -211,8 +217,8 @@ export function SellCardScreen({ navigation, route }: Props) {
   // ─── The price ─────────────────────────────────────────────────────────────
   const givenPhone = buyer && phoneOk(buyer.phone) ? buyer.phone : null;
   const asking = useMemo(
-    () => (cars.length ? { ...(buyerId ? { customerId: buyerId } : {}), ...(givenPhone ? { phone: givenPhone } : {}), cars: cars.map(carJson) } : null),
-    [cars, buyerId, givenPhone],
+    () => (cars.length && (!card.founder || plan) ? { ...(card.founder && plan ? { plan } : {}), ...(buyerId ? { customerId: buyerId } : {}), ...(givenPhone ? { phone: givenPhone } : {}), cars: cars.map(carJson) } : null),
+    [cars, buyerId, givenPhone, card.founder, plan],
   );
   const askKey = JSON.stringify(asking);
   useEffect(() => {
@@ -242,7 +248,9 @@ export function SellCardScreen({ navigation, route }: Props) {
   const running = (known?.running ?? []).filter((o) => o.cardId !== card.id);
   /** A finished card of theirs: filling that one saves giving another. */
   const old = renew ? [] : (known?.renew ?? []).filter((c) => c.id !== card.id);
-  const next = !buyer
+  const next = card.founder && !plan
+    ? 'Pick the plan'
+    : !buyer
     ? 'Pick the customer'
     : !phoneOk(buyer.phone)
       ? 'Type the WhatsApp number'
@@ -277,7 +285,9 @@ export function SellCardScreen({ navigation, route }: Props) {
             occurredAt: new Date().toISOString(),
             customer: { ...(buyer.id ? { id: buyer.id } : {}), phone: buyer.phone, name: buyer.name.trim(), ...(buyer.rename ? { rename: true } : {}) },
             cars: cars.map(carJson),
+            ...(card.founder && plan ? { plan } : {}),
             expectPay: quote.pay,
+            expectWashes: quote.washesTotal,
             paymentMethod: way,
             cashAmount,
             coverJobIds: todays.filter((t) => !notToday.includes(t.jobId)).map((t) => t.jobId),
@@ -307,7 +317,47 @@ export function SellCardScreen({ navigation, route }: Props) {
     <ScreenContainer noPadding edges={['bottom']}>
       <PageHeader title={renew ? `Renew ${card.label}` : 'Sell this card'} onBack={() => navigation.goBack()} />
       <ScrollView ref={scroller} contentContainerStyle={[styles.body, typing && styles.room]} keyboardShouldPersistTaps="handled">
-        <SaleHero tier={card.tier} name={card.name} label={card.label} offer={offer} holder={buyer?.name.trim() || undefined} size={quote?.size ?? null} />
+        <SaleHero tier={card.tier} founder={card.founder?.no} name={offer && card.founder ? offer.name : card.name} label={card.label} offer={offer} holder={buyer?.name.trim() || undefined} size={quote?.size ?? null} />
+
+        {card.founder ? (
+          <>
+            {keeps ? null : (
+              <View style={look.notice}>
+                <IconAlert size={20} color={colors.amberDeep} />
+                <Text style={look.noticeText}>
+                  {`More than ${FOUNDER_RENEW_DAYS} days late, so the Founder offer is over. `}
+                  <Text style={styles.strong}>This card now gets 12 washes.</Text>
+                </Text>
+              </View>
+            )}
+            <Text style={styles.heading}>Plan</Text>
+            <View style={styles.plans} accessibilityRole="radiogroup">
+              {plans.map((o) => {
+                const on = o.tier === plan;
+                return (
+                  <Pressable
+                    key={o.tier}
+                    onPress={() => setPlan(FOUNDER_TIERS.find((t) => t === o.tier) ?? null)}
+                    disabled={busy}
+                    style={({ pressed }) => [styles.plan, on && styles.tileOn, pressed && styles.pressed]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`${CARD_TIER_INFO[o.tier].colour}, ${o.washes.map((w) => `${w.count} ${w.name}`).join(' and ')}`}
+                  >
+                    <Text style={[styles.planName, on && styles.white]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                      {CARD_TIER_INFO[o.tier].colour}
+                    </Text>
+                    {o.washes.map((w) => (
+                      <Text key={w.name} style={[styles.planWash, on && styles.soft]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                        {`${w.count} ${w.name.replace(/ Wash$/, '')}`}
+                      </Text>
+                    ))}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
         <Text style={styles.heading} onLayout={(e) => (customerAt.current = e.nativeEvent.layout.y)}>
           Customer
@@ -511,6 +561,10 @@ const styles = StyleSheet.create({
   box: { width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: '#C3CDEF', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   boxOn: { borderColor: '#243189', backgroundColor: '#243189' },
   badText: { flexShrink: 1, fontSize: 13.5, lineHeight: 19, fontWeight: '600', color: colors.danger },
+  plans: { flexDirection: 'row', gap: 10, paddingHorizontal: spacing.md },
+  plan: { flex: 1, minHeight: 92, paddingVertical: 12, paddingHorizontal: 8, alignItems: 'center', borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  planName: { fontSize: 17, lineHeight: 24, fontWeight: '800', color: colors.ink },
+  planWash: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.slateDeep },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: spacing.md },
   tile: { flexBasis: '46%', flexGrow: 1, minHeight: 112, padding: 14, gap: 3, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   tileOn: { backgroundColor: '#243189', borderColor: '#243189' },

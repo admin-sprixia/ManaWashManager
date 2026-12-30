@@ -1,6 +1,6 @@
 {
   "name": "@mana/api",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -30,6 +30,7 @@
     "test:pricing": "node scripts/pricing-check.mjs",
     "test:shop-plans": "node scripts/shop-plans-check.mjs",
     "test:member-cards": "node scripts/member-cards-check.mjs",
+    "test:founder-cards": "node scripts/founder-cards-check.mjs",
     "cards": "node scripts/member-cards.mjs",
     "test:whatsapp": "node scripts/whatsapp-check.mjs",
     "test:whatsapp-account": "node scripts/whatsapp-account-check.mjs",

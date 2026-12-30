@@ -6,10 +6,12 @@ import {
   CARD_MAX_CARS,
   CARD_REPLACEMENT_FEE,
   MIN_REASON_LENGTH,
+  FOUNDER_TIERS,
   VEHICLE_MAKE_MAX,
   isCardCode,
   normalizePhone,
   parseCardRef,
+  type FounderTier,
   type JobStatus,
   type PaymentMethod,
 } from '@mana/domain';
@@ -52,6 +54,8 @@ const cars = z
   .min(1)
   .max(CARD_MAX_CARS, `A card can have ${CARD_MAX_CARS} cars at most`)
   .refine((list) => new Set(list.map((c) => c.registrationNumber)).size === list.length, 'The same car is there twice');
+/** The plan picked for a founder card; every other card's is printed on it. */
+const founderPlan = z.enum(FOUNDER_TIERS as [FounderTier, ...FounderTier[]]).optional();
 /** A scanned QR code or a typed number. */
 const cardRef = z.string().trim().min(1).max(200);
 
@@ -110,7 +114,7 @@ async function cover(c: Ctx, orderId: string, jobId: string, now: Date) {
  */
 export const memberCardRoutes = new Hono<{ Bindings: Env }>()
   .use('*', requireAuth)
-  .get('/offers', async (c) => c.json({ offers: await memberCardRepo.offers(c.env.DB, c.get('session').shopId) }))
+  .get('/offers', async (c) => c.json(await memberCardRepo.offers(c.env.DB, c.get('session').shopId)))
   .get('/search', zValidator('query', z.object({ q: z.string().max(80).default('') })), async (c) =>
     c.json({ cards: await memberCardRepo.search(c.env.DB, c.get('session').shopId, c.req.valid('query').q, new Date()) }),
   )
@@ -141,11 +145,11 @@ export const memberCardRoutes = new Hono<{ Bindings: Env }>()
     const card = await memberCardRepo.view(c.env.DB, c.get('session').shopId, c.req.valid('param').id, new Date());
     return card ? c.json({ card }, 200) : notFound(c);
   })
-  .post('/:id/quote', zValidator('param', idParam), zValidator('json', z.object({ phone: phone.optional(), customerId: rowId.optional(), cars })), async (c) => {
+  .post('/:id/quote', zValidator('param', idParam), zValidator('json', z.object({ phone: phone.optional(), customerId: rowId.optional(), cars, plan: founderPlan })), async (c) => {
     const body = c.req.valid('json');
     const { shopId, role } = c.get('session');
     const quote = await memberCardRepo.quote(c.env.DB, shopId, {
-      cardId: c.req.valid('param').id, customerId: body.customerId, phone: body.phone ?? null, cars: body.cars, canShrink: role !== 'staff', now: new Date(),
+      cardId: c.req.valid('param').id, customerId: body.customerId, phone: body.phone ?? null, cars: body.cars, plan: body.plan, canShrink: role !== 'staff', now: new Date(),
     });
     return quote.ok ? c.json(quote.value, 200) : refused(c, quote.message);
   })
@@ -160,7 +164,10 @@ export const memberCardRoutes = new Hono<{ Bindings: Env }>()
         /** `id`: the customer picked. `rename`: change the name we have saved to this one. */
         customer: person.extend({ id: rowId.optional(), rename: z.boolean().optional() }),
         cars,
+        plan: founderPlan,
         expectPay: money,
+        /** The washes the customer was told; sells nothing if they've changed. */
+        expectWashes: z.number().int().min(1).max(100).optional(),
         paymentMethod,
         /** Part cash, the rest by `paymentMethod`. */
         cashAmount: money.nullish(),
@@ -185,11 +192,12 @@ export const memberCardRoutes = new Hono<{ Bindings: Env }>()
       const registered: { vehicleId: string; vehicleTypeId: string }[] = [];
       if (!customerId) {
         const buyer = { customerId: body.customer.id, phone: body.customer.phone };
-        const quote = await memberCardRepo.quote(c.env.DB, shopId, { cardId, ...buyer, cars: body.cars, canShrink, now });
+        const quote = await memberCardRepo.quote(c.env.DB, shopId, { cardId, ...buyer, cars: body.cars, plan: body.plan, canShrink, now });
         if (!quote.ok) return refused(c, quote.message);
         const problem = quote.value.cars.find((x) => x.problem)?.problem;
         if (problem) return refused(c, problem);
         if (quote.value.pay !== body.expectPay) return c.json({ error: 'price_changed' as const, message: 'The price just changed. Check it and take the money again.' }, 409);
+        if (body.expectWashes != null && quote.value.washesTotal !== body.expectWashes) return refused(c, `This card now gets ${quote.value.washesTotal} washes. Check it and sell again.`);
         const [found, sized] = await Promise.all([customerRepo.findBuyer(db, buyer), memberCardRepo.saleCars(c.env.DB, shopId, body.cars, canShrink)]);
         if (!found.ok) return refused(c, found.message);
         const customer = await customerRepo.saveBuyer(db, found.customer, body.customer);
@@ -200,7 +208,7 @@ export const memberCardRoutes = new Hono<{ Bindings: Env }>()
         }
       }
       const sold = await memberCardRepo.sell(c.env.DB, shopId, {
-        saleId: body.id, cardId, customerId, cars: registered, expectPay: body.expectPay, paymentMethod: body.paymentMethod, userId: sub, now,
+        saleId: body.id, cardId, customerId, cars: registered, plan: body.plan, expectWashes: body.expectWashes, expectPay: body.expectPay, paymentMethod: body.paymentMethod, userId: sub, now,
       });
       if (!sold.ok) return refused(c, sold.message);
       const job = await payBill(c, {

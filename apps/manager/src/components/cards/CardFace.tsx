@@ -1,12 +1,14 @@
 import React from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import type { CardState, CardTier } from '@mana/domain';
+import { FOUNDER_CARDS, type CardState, type CardTier } from '@mana/domain';
 import {
   BRAND_MARK,
   BRAND_MARK_BOX,
   BrandName,
+  LOTUS_PETALS,
   colors,
+  lotusPetal,
   radius,
   shadow,
   spacing,
@@ -65,6 +67,17 @@ export const TIER_LOOK: Record<CardTier, Tier> = {
   },
 };
 
+/** The white founder card: one design, whichever plan is on it. */
+const FOUNDER_LOOK: Tier = {
+  word: 'FOUNDER',
+  colors: ['#FFFFFF', '#F1F3FF', '#D9DFFA'],
+  ink: '#141C5A',
+  soft: '#3F4A86',
+  dark: false,
+  glow: 0,
+};
+const FOUNDER_PETALS = ['#8C9BE8', '#6A7BDC'] as const;
+
 const STATE: Record<CardState, { label: string; bg: string; fg: string }> = {
   new: { label: 'New, not sold', bg: colors.white, fg: colors.indigo },
   running: { label: 'Running', bg: colors.tealPale, fg: colors.tealDeep },
@@ -89,9 +102,9 @@ export function washesLine(offer: { months: number; washes: readonly { name: str
 }
 
 /** The card's printed background: its shades, the light, the water lines and the big faint drop. */
-function CardArt({ tier, w, h }: { tier: CardTier; w: number; h: number }) {
+function CardArt({ tier, founder, w, h }: { tier: CardTier; founder?: boolean; w: number; h: number }) {
   const id = React.useId().replace(/[^a-zA-Z0-9]/g, '');
-  const t = TIER_LOOK[tier];
+  const t = founder ? FOUNDER_LOOK : TIER_LOOK[tier];
   const drop = h * 1.5;
   return (
     <Svg width={w} height={h} style={StyleSheet.absoluteFill}>
@@ -108,14 +121,26 @@ function CardArt({ tier, w, h }: { tier: CardTier; w: number; h: number }) {
       </Defs>
       <Rect width={w} height={h} fill={`url(#c${id})`} />
       <Rect width={w} height={h} fill={`url(#g${id})`} />
-      <Path
-        d={BRAND_MARK.drop}
-        transform={`translate(${w - drop * 0.74} ${-h * 0.06}) scale(${drop / BRAND_MARK_BOX})`}
-        fill={t.ink}
-        fillOpacity={0.07}
-      />
+      {founder ? (
+        LOTUS_PETALS.map(([angle, len, wid], i) => (
+          <Path
+            key={angle}
+            d={lotusPetal(h * 1.05 * len, h * 1.05 * wid)}
+            transform={`translate(${w * 0.72} ${h * 1.1}) rotate(${angle})`}
+            fill={FOUNDER_PETALS[i < 4 ? 0 : 1]}
+            fillOpacity={0.17}
+          />
+        ))
+      ) : (
+        <Path
+          d={BRAND_MARK.drop}
+          transform={`translate(${w - drop * 0.74} ${-h * 0.06}) scale(${drop / BRAND_MARK_BOX})`}
+          fill={t.ink}
+          fillOpacity={0.07}
+        />
+      )}
       {/* Too fine to draw on a list's little card. */}
-      {(w < 100 ? [] : waterLines(w * 0.62, h * 0.24, h * 0.44, 6)).map((l, i) => (
+      {(w < 100 || founder ? [] : waterLines(w * 0.62, h * 0.24, h * 0.44, 6)).map((l, i) => (
         <Path
           key={i}
           d={l.d}
@@ -141,6 +166,7 @@ export function CardFace({
   left,
   total,
   width,
+  founder,
 }: {
   tier: CardTier;
   name: string;
@@ -154,23 +180,26 @@ export function CardFace({
   left?: number;
   total?: number;
   width?: number;
+  /** A founder card: its place of the 50, or true on a sample. */
+  founder?: number | true | null;
 }) {
   const win = useWindowDimensions();
   const w = width ?? win.width - spacing.md * 2;
   // A bank card's shape.
   const h = Math.round(w / 1.586);
-  const t = TIER_LOOK[tier];
+  const t = founder ? FOUNDER_LOOK : TIER_LOOK[tier];
+  const word = typeof founder === 'number' ? `${String(founder).padStart(2, '0')} OF ${FOUNDER_CARDS}` : t.word;
   const k = w / 370;
   return (
     <View style={[{ width: w, height: h, borderRadius: 20 * k, backgroundColor: t.colors[1] }, shadow('md')]}>
       <View style={[styles.face, { borderRadius: 20 * k, padding: 20 * k }]}>
-        <CardArt tier={tier} w={w} h={h} />
+        <CardArt tier={tier} founder={!!founder} w={w} h={h} />
         <View style={styles.line}>
           <View style={[styles.brand, { gap: 4 * k, marginVertical: -4 * k, marginLeft: -5 * k }]}>
             <LogoDrop height={38 * k} />
             <BrandName width={142 * k} ink={t.dark ? undefined : '#1B2878'} />
           </View>
-          <Text style={{ fontSize: 12.5 * k, fontWeight: '800', letterSpacing: 2.4 * k, color: t.ink }}>{t.word}</Text>
+          <Text style={{ fontSize: 12.5 * k, fontWeight: '800', letterSpacing: 2.4 * k, color: t.ink }}>{word}</Text>
         </View>
         <View>
           <Text
@@ -236,10 +265,10 @@ export function CardStage({ children }: { children: React.ReactNode }) {
 }
 
 /** A small card for lists. */
-export function CardChip({ tier }: { tier: CardTier }) {
+export function CardChip({ tier, founder }: { tier: CardTier; founder?: boolean }) {
   return (
-    <View style={styles.chip}>
-      <CardArt tier={tier} w={62} h={40} />
+    <View style={[styles.chip, founder && styles.chipLine]}>
+      <CardArt tier={tier} founder={founder} w={62} h={40} />
       <LogoDrop height={24} />
     </View>
   );
@@ -292,6 +321,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingLeft: 5,
   },
+  // White on white needs an edge.
+  chipLine: { borderWidth: 1, borderColor: '#C9D2F4' },
   kinds: { flexDirection: 'row', alignSelf: 'stretch', marginTop: 20, marginHorizontal: 12 },
   kind: { paddingHorizontal: 6, gap: 9 },
   kindLine: { borderLeftWidth: 1, borderLeftColor: 'rgba(155,174,245,0.25)' },

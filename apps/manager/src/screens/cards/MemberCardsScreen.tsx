@@ -28,7 +28,7 @@ import { look } from '../../components/page/look';
 import { PageHeader } from '../../components/page/PageHeader';
 import { PageHero } from '../../components/page/PageHero';
 import { CardChip, CardFace, CardStatePill, washesLine } from '../../components/cards/CardFace';
-import { cardCall, useCardOffers, type CardHit, type CardOffer, type CardReport } from '../../components/cards/cardApi';
+import { cardCall, useAllOffers, type CardHit, type CardOffer, type CardReport, type FounderOffers } from '../../components/cards/cardApi';
 import { ExtendSheet } from '../../components/cards/OwnerCardSheets';
 import { ScanStage } from '../../components/cards/ScanStage';
 import { SCAN_FAILED, scanCard } from '../../components/cards/cardScanner';
@@ -45,7 +45,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'MemberCards'>;
  */
 export function MemberCardsScreen({ navigation, route }: Props) {
   const { isOwner } = useAuth();
-  const offers = useCardOffers();
+  const { offers, founder } = useAllOffers();
   const sellTo = route.params?.sellTo;
   const [query, setQuery] = useState('');
   const [cards, setCards] = useState<CardHit[] | null>(null);
@@ -161,7 +161,7 @@ export function MemberCardsScreen({ navigation, route }: Props) {
           </View>
         ) : null}
 
-        {offers.length && !looking ? <Offers offers={offers} first={sellTo?.cars[0]?.vehicleName ?? sellTo?.priceFor} /> : null}
+        {offers.length && !looking ? <Offers offers={offers} founder={founder} first={sellTo?.cars[0]?.vehicleName ?? sellTo?.priceFor} /> : null}
 
         {ending.length && !looking ? (
           <>
@@ -179,13 +179,17 @@ export function MemberCardsScreen({ navigation, route }: Props) {
                       {c.name || c.phone || c.label}
                     </Text>
                     <Text style={look.rowMeta}>
-                      {c.label} · ends {formatFullDay(c.endsOn)}
+                      {c.label} · {c.renewBy ? 'renew by' : 'ends'} {formatFullDay(c.endsOn)}
                     </Text>
                   </View>
-                  <View style={styles.left}>
-                    <Text style={styles.leftBig}>{c.washesLeft}</Text>
-                    <Text style={look.rowMeta}>left</Text>
-                  </View>
+                  {c.renewBy ? (
+                    <IconChevronRight size={16} color={colors.slate} />
+                  ) : (
+                    <View style={styles.left}>
+                      <Text style={styles.leftBig}>{c.washesLeft}</Text>
+                      <Text style={look.rowMeta}>left</Text>
+                    </View>
+                  )}
                 </Pressable>
               ))}
             </View>
@@ -205,7 +209,7 @@ export function MemberCardsScreen({ navigation, route }: Props) {
                   accessibilityRole="button"
                   accessibilityLabel={`${c.label}, ${c.customer?.name ?? 'not sold'}`}
                 >
-                  <CardChip tier={c.tier} />
+                  <CardChip tier={c.tier} founder={!!c.founderNo} />
                   <View style={styles.copy}>
                     <Text style={look.rowTitle} numberOfLines={1}>
                       {c.customer ? c.customer.name || c.customer.phone : c.name}
@@ -277,7 +281,10 @@ const SIZES = [
 ] as const;
 
 /** The cards on offer, to swipe through and show a customer: pick their car's size for the price. */
-function Offers({ offers, first }: { offers: readonly CardOffer[]; first?: string }) {
+function Offers({ offers: usual, founder, first }: { offers: readonly CardOffer[]; founder: FounderOffers | null; first?: string }) {
+  // The founder cards come first while there are any left.
+  const founders = founder?.left ? founder.offers : [];
+  const offers = [...founders, ...usual];
   const { width } = useWindowDimensions();
   const [at, setAt] = useState(0);
   const [size, setSize] = useState<(typeof SIZES)[number]['key']>(() => {
@@ -303,13 +310,13 @@ function Offers({ offers, first }: { offers: readonly CardOffer[]; first?: strin
           if (next !== at) setAt(next);
         }}
       >
-        {offers.map((o) => (
-          <CardFace key={o.tier} tier={o.tier} name={o.name} detail={washesLine(o)} width={cardWidth} />
+        {offers.map((o, i) => (
+          <CardFace key={o.name} tier={o.tier} founder={i < founders.length || null} name={o.name} detail={washesLine(o)} width={cardWidth} />
         ))}
       </ScrollView>
       <View style={styles.pages}>
         {offers.map((o, i) => (
-          <View key={o.tier} style={[styles.page, i === at && styles.pageOn]} />
+          <View key={o.name} style={[styles.page, i === at && styles.pageOn]} />
         ))}
       </View>
       <View style={styles.sizes} accessibilityRole="radiogroup">
@@ -332,7 +339,7 @@ function Offers({ offers, first }: { offers: readonly CardOffer[]; first?: strin
       {price ? (
         <View style={styles.price}>
           <View style={styles.copy}>
-            <Text style={styles.priceName}>{offer.name}</Text>
+            <Text style={styles.priceName}>{at < founders.length ? `${offer.name} · ${founder!.left} left` : offer.name}</Text>
             <Text style={styles.amount}>{formatRupees(price.price)}</Text>
           </View>
           {saves > 0 ? (

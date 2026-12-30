@@ -992,6 +992,26 @@ describe('WhatsApp assistant: a customer we know', () => {
     expect(JSON.stringify(chatReply({ kind: 'choice', id: 'cat|b1|bike' }, c).messages)).not.toContain('Wash cards');
   });
 
+  it('tells the founder offer first, only while some are left', () => {
+    const b = ctx.branches[0]!;
+    const prices = b.vehicleTypes.filter((v) => v.category === 'car').map((v) => ({ vehicleTypeId: v.id, total: 419900, listTotal: 598400 }));
+    const pack = (name: string, colour: string, a: number, c: number) => ({ name, colour, months: 12, washes: [{ name: 'Express Wash', count: a }, { name: 'Basic Wash', count: c }], prices });
+    const cards = ['Gold', 'Black', 'Platinum', 'Blue'].map((x) => pack(`Smart ${x}`, x, 6, 6));
+    const founder = ['Gold', 'Black', 'Platinum'].map((x) => pack(`${x} Founder`, x, 10, 6));
+    const ask = (left: boolean, lang?: 'te') => chatReply({ kind: 'choice', id: 'pl|b1|sz|small' }, { ...ctx, branches: [{ ...b, plans: [], cards, founder: left ? founder : [] }], ...(lang ? { person: { name: 'Ravi', returning: true, lang } } : {}) }).messages;
+    const m = ask(true);
+    expectValid(m);
+    const text = JSON.stringify(m);
+    expect(text).toContain('⭐ *Founder offer*: pay for 10, *get 16* · only 50 people');
+    expect(text).toContain('• *Gold*: *₹4,199* (save ₹1,785) · 10 Express + 6 Basic');
+    expect(text.indexOf('Founder offer')).toBeLessThan(text.indexOf('Smart Gold'));
+    const telugu = ask(true, 'te');
+    expectValid(telugu);
+    expect(JSON.stringify(telugu)).toMatch(/[\u0C00-\u0C7F].*16|16.*[\u0C00-\u0C7F]/);
+    expect(JSON.stringify(telugu)).toContain('₹4,199');
+    expect(JSON.stringify(ask(false))).not.toContain('Founder');
+  });
+
   it('nudges when the plan is on its last wash, or about to end', () => {
     const last = { ...gnani, vehicles: [{ ...gnani.vehicles[0]!, plans: [{ ...gnani.vehicles[0]!.plans[0]!, washesLeft: 1, items: [{ name: 'Basic Wash', left: 1 }] }] }] };
     let m = as(only(say({ kind: 'text', text: 'hi' }, known(last))), 'list');

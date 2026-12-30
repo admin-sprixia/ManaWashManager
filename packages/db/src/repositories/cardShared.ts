@@ -46,7 +46,7 @@ export async function cardOrderIdsOfVehicle(d1: D1Database, shopId: string, vehi
 
 /** The plastic card each order is on now ("MW 2001"), with its holder. */
 export async function cardsOfOrders(d1: D1Database, shopId: string, orderIds: readonly string[]) {
-  if (!orderIds.length) return new Map<string, { id: string; label: string; holder: { name: string; phone: string | null } }>();
+  if (!orderIds.length) return new Map<string, { id: string; label: string; founderNo: number | null; holder: { name: string; phone: string | null } }>();
   const db = createShopDb(d1, shopId);
   const [cards, orders] = await Promise.all([
     // A blocked card still names its plan until a replacement takes over.
@@ -59,7 +59,7 @@ export async function cardsOfOrders(d1: D1Database, shopId: string, orderIds: re
       const mine = cards.filter((c) => c.orderId === o.id);
       const card = mine.find((c) => c.status === 'active') ?? mine[0];
       const holder = customers.find((c) => c.id === o.customerId);
-      return card ? [[o.id, { id: card.id, label: cardLabel(card.number), holder: { name: holder?.name ?? '', phone: holder?.phone ?? null } }] as const] : [];
+      return card ? [[o.id, { id: card.id, label: cardLabel(card.number), founderNo: card.founderNo, holder: { name: holder?.name ?? '', phone: holder?.phone ?? null } }] as const] : [];
     }),
   );
 }

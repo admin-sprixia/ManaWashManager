@@ -22,6 +22,7 @@ export function SaleHero({
   holder,
   offer,
   size,
+  founder,
 }: {
   tier: CardTier;
   name: string;
@@ -30,13 +31,15 @@ export function SaleHero({
   holder?: string;
   offer?: CardOffer;
   size: CardSize | null;
+  /** Its place of the 50, on a founder card. */
+  founder?: number | null;
 }) {
   const { width } = useWindowDimensions();
   return (
     <View style={styles.hero}>
       <NightArt lotus={{ x: 0.5, foot: 196, h: 210 }} starsTo={0.62} soft wave={{ color: colors.surface, depth: 0.45 }} />
-      <CardFace tier={tier} name={name} label={label} holder={holder} detail={offer ? washesLine(offer) : undefined} width={Math.min(330, width * 0.7)} />
-      <View style={styles.prices}>
+      <CardFace tier={tier} founder={founder} name={name} label={label} holder={holder} detail={offer ? washesLine(offer) : undefined} width={Math.min(330, width * 0.7)} />
+      {offer ? <View style={styles.prices}>
         {(offer?.prices ?? []).map((p, i) => {
           const on = p.size === size;
           return (
@@ -56,7 +59,7 @@ export function SaleHero({
             </View>
           );
         })}
-      </View>
+      </View> : null}
     </View>
   );
 }

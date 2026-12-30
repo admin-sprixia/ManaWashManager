@@ -107,7 +107,7 @@ export type RootStackParamList = {
   /** Membership cards: find, sell and use them. `scan`: open the scanner at once. */
   MemberCards: { scan?: boolean; sellTo?: CardBuyer } | undefined;
   MemberCard: { cardId: string; sellTo?: CardBuyer };
-  SellCard: { card: { id: string; label: string; tier: CardTier; name: string }; sellTo?: CardBuyer; /** The holder's own card, filled again. */ renew?: boolean };
+  SellCard: { card: { id: string; label: string; tier: CardTier; name: string; /** One of the 50, and whether this sale still gets the founder washes. */ founder?: { no: number; keeps: boolean } | null }; sellTo?: CardBuyer; /** The holder's own card, filled again. */ renew?: boolean };
   /** The owner's branch details: name, contact, hours, holiday, location, how far it washes. */
   BranchProfile: undefined;
   BranchVehicles: undefined;

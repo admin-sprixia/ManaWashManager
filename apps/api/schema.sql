@@ -1672,6 +1672,7 @@ CREATE TABLE shop_plan_orders (
   card_terms TEXT,
   credit_used INTEGER NOT NULL DEFAULT 0 CHECK (credit_used >= 0),
   transferred_at TEXT, -- given to a family member (once)
+  founder INTEGER NOT NULL DEFAULT 0 CHECK (founder IN (0, 1)), -- sold with the founder pack
   UNIQUE (shop_id, id),
   UNIQUE (shop_id, sale_job_id),
   FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id),
@@ -1725,6 +1726,9 @@ CREATE TABLE member_cards (
   blocked_reason TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')),
+  -- "No. 07 of 50" on a founder card: its plan is picked when it's sold, so its colour is its
+  -- order's card_tier and `tier` only fills the column. Null for every other card.
+  founder_no INTEGER CHECK (founder_no IS NULL OR founder_no BETWEEN 1 AND 50),
   CHECK (status != 'active' OR order_id IS NOT NULL),
   CHECK (status != 'new' OR order_id IS NULL),
   UNIQUE (shop_id, id),
@@ -1732,6 +1736,7 @@ CREATE TABLE member_cards (
   FOREIGN KEY (shop_id, order_id) REFERENCES shop_plan_orders(shop_id, id)
 );
 CREATE UNIQUE INDEX idx_member_cards_order ON member_cards(shop_id, order_id) WHERE status = 'active';
+CREATE UNIQUE INDEX idx_member_cards_founder ON member_cards(shop_id, founder_no) WHERE founder_no IS NOT NULL;
 
 -- The cars registered on a card. A car taken off keeps its row, so changes can be counted.
 CREATE TABLE card_vehicles (

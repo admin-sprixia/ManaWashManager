@@ -2,7 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { CARD_SIZE_NAME, biggestSize, cardPayment } from '@mana/domain';
+import { CARD_SIZE_NAME, FOUNDER_RENEW_DAYS, biggestSize, cardPayment } from '@mana/domain';
 import { cardUpgradeable } from '../../components/cards/cardText';
 import {
   Button, IconBan, IconCalendar, IconCheck, IconPhone, IconSync, IconUserPlus, IconWallet, Notice, ScreenContainer,
@@ -106,7 +106,7 @@ export function MemberCardScreen({ navigation, route }: Props) {
   const startSale = () => {
     if (!card) return;
     navigation.navigate('SellCard', {
-      card: { id: card.id, label: card.label, tier: card.tier, name: card.name },
+      card: { id: card.id, label: card.label, tier: card.tier, name: card.name, founder: card.founder ? { no: card.founder.no, keeps: card.founder.keeps } : null },
       // Filling a finished card again: the same customer and cars.
       sellTo: plan ? { customerId: plan.customer.id, phone: plan.customer.phone ?? '', name: plan.customer.name, cars: plan.cars.map(carOf) } : sellTo,
       renew: card.canRenew,
@@ -123,7 +123,7 @@ export function MemberCardScreen({ navigation, route }: Props) {
   const care: { label: string; Icon: typeof IconBan; onPress: () => void }[] = [
     ...(plan && (running || blocked) ? [{ label: 'Lost card', Icon: IconSync, onPress: () => setSheet('lost') }] : []),
     ...(isOwner && plan ? [{ label: 'More days', Icon: IconCalendar, onPress: () => setSheet('extend') }] : []),
-    ...(isOwner && plan && running && !plan.transferred ? [{ label: 'Give to family', Icon: IconUserPlus, onPress: () => setSheet('transfer') }] : []),
+    ...(isOwner && plan && running && !plan.transferred && !card?.founder ? [{ label: 'Give to family', Icon: IconUserPlus, onPress: () => setSheet('transfer') }] : []),
     blocked ? { label: 'Unblock', Icon: IconCheck, onPress: unblock } : { label: 'Block card', Icon: IconBan, onPress: () => setSheet('block') },
   ];
 
@@ -155,10 +155,11 @@ export function MemberCardScreen({ navigation, route }: Props) {
             <CardStage>
               <CardFace
                 tier={card.tier}
+                founder={card.founder?.no}
                 name={card.name}
                 label={card.label}
                 state={card.state}
-                {...(plan ? { left: washesLeft, total: plan.washesTotal, detail: `Till ${formatFullDay(plan.endsOn)}` } : offer ? { detail: washesLine(offer) } : {})}
+                {...(plan ? { left: washesLeft, total: plan.washesTotal, detail: `Till ${formatFullDay(plan.endsOn)}` } : card.founder ? { detail: 'Pay for 10, get 16' } : offer ? { detail: washesLine(offer) } : {})}
               />
               {plan ? <WashDrops washes={plan.washes} /> : null}
             </CardStage>
@@ -170,6 +171,17 @@ export function MemberCardScreen({ navigation, route }: Props) {
                     ? 'This one never works again. Everything is on the new card.'
                     : [card.blockedReason, plan ? 'The customer’s cars can still use their washes by car number.' : null].filter(Boolean).join('. ').replace('..', '.')}
                 </Notice>
+              </View>
+            ) : null}
+            {card.founder && card.canRenew ? (
+              <View style={styles.pad}>
+                {card.founder.keeps ? (
+                  <Notice title={`Renew by ${formatFullDay(card.founder.renewBy!)}`}>They get 16 washes again. After that day the Founder offer is lost.</Notice>
+                ) : (
+                  <Notice tone="warning" title="Founder offer is over">
+                    {`It wasn’t renewed within ${FOUNDER_RENEW_DAYS} days. Renewing now gives 12 washes.`}
+                  </Notice>
+                )}
               </View>
             ) : null}
             {canSell ? (
@@ -257,7 +269,7 @@ export function MemberCardScreen({ navigation, route }: Props) {
             onClose={() => setSheet(null)}
             onDone={changed}
           />
-          <LostCardSheet cardId={cardId} tier={card.tier} visible={sheet === 'lost'} onClose={() => setSheet(null)} onDone={changed} />
+          <LostCardSheet cardId={cardId} tier={card.tier} founder={card.founder ? card : null} visible={sheet === 'lost'} onClose={() => setSheet(null)} onDone={changed} />
           <TransferCardSheet
             cardId={cardId}
             visible={sheet === 'transfer'}

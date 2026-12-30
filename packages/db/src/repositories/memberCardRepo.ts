@@ -11,6 +11,10 @@ import {
   cardState,
   cardUpgradePrice,
   creditUseBy,
+  FOUNDER_CARDS,
+  FOUNDER_PACK,
+  FOUNDER_TIERS,
+  founderRenewBy,
   isBiggerCar,
   istDay,
   NO_NAME,
@@ -29,6 +33,8 @@ import {
   type CardSize,
   type CardState,
   type CardTier,
+  type CardWash,
+  type FounderTier,
   type PaymentMethod,
 } from '@mana/domain';
 import { createPlatformDb, createShopDb, type D1Database, type DbClient } from '../client';
@@ -122,6 +128,17 @@ export interface MemberCardView {
   events: { kind: CardEventKind; note: string | null; by: string; at: string; sale: { jobId: string; price: number; renewal: boolean } | null }[];
   /** All used or its time is up: the same card can be filled again for its holder. */
   canRenew: boolean;
+  /** One of the 50 founder cards; null for every other card. */
+  founder: FounderPlace | null;
+}
+
+/** A founder card's place in the offer. */
+export interface FounderPlace {
+  no: number;
+  /** Its next sale or renewal holds the founder pack. False once a renewal came too late. */
+  keeps: boolean;
+  /** The last day to renew it and keep that; null before it's sold, or once it's lost. */
+  renewBy: string | null;
 }
 
 const no = (message: string) => ({ ok: false as const, message });
@@ -142,39 +159,137 @@ const event = (shopId: string, e: { cardId: string; orderId?: string | null; kin
   params: [newId(), shopId, e.cardId, e.orderId ?? null, e.kind, e.note ?? null, e.userId],
 });
 
-/** What a card of this colour costs for each vehicle type, and the washes it holds. */
-async function tierOffer(d1: D1Database, shopId: string, tier: CardTier) {
+/** A pack of washes a card can be sold with, and what it costs for each vehicle type. */
+interface CardPack {
+  planId: string;
+  name: string;
+  months: number;
+  washesTotal: number;
+  /** The plan's own wash first. */
+  washes: { catalogServiceId: string; name: string; count: number; kind: CardWash }[];
+  upgradeEvery: number | null;
+  prices: { vehicleTypeId: string; total: number; listTotal: number }[];
+  founder: boolean;
+}
+
+/** The packs this branch sells: each colour's own, and the founder one at the same price. */
+async function cardPacks(d1: D1Database, shopId: string): Promise<{ usual: Map<CardTier, CardPack>; founder: Map<FounderTier, CardPack> }> {
+  const usual = new Map<CardTier, CardPack>();
+  const founder = new Map<FounderTier, CardPack>();
   const pdb = createPlatformDb(d1);
   const shop = await pdb.shop.findUnique({ where: { id: shopId }, select: { businessId: true } });
-  if (!shop?.businessId) return null;
-  const plan = (await planRepo.menu(pdb, shopId, shop.businessId, 'hub', undefined, 'shop')).plans.find((p) => p.cardTier === tier);
-  if (!plan) return null;
-  const other = upgradeWashes(plan.washes, plan.upgrade);
+  if (!shop?.businessId) return { usual, founder };
+  const plans = (await planRepo.menu(pdb, shopId, shop.businessId, 'hub', undefined, 'shop')).plans;
+  /** Each wash as the cards know it, with its counter price for each vehicle type. */
+  const single = new Map<CardWash, { catalogServiceId: string; name: string; price: Map<string, number> }>();
+  for (const tier of CARD_TIERS) {
+    const plan = plans.find((p) => p.cardTier === tier);
+    if (!plan) continue;
+    const kinds = CARD_TIER_INFO[tier].washes;
+    const other = upgradeWashes(plan.washes, plan.upgrade);
+    usual.set(tier, {
+      planId: plan.id,
+      name: plan.name,
+      months: plan.months,
+      washesTotal: plan.washes,
+      washes: [
+        { catalogServiceId: plan.catalogServiceId, name: plan.serviceName, count: plan.washes - other, kind: kinds[0]! },
+        ...(other && plan.upgrade && kinds[1] ? [{ catalogServiceId: plan.upgrade.catalogServiceId, name: plan.upgrade.name, count: other, kind: kinds[1] }] : []),
+      ],
+      upgradeEvery: plan.upgrade?.every ?? null,
+      prices: plan.prices.map((p) => ({ vehicleTypeId: p.vehicleTypeId, total: p.total, listTotal: p.listTotal })),
+      founder: false,
+    });
+    if (!single.has(kinds[0]!)) {
+      single.set(kinds[0]!, { catalogServiceId: plan.catalogServiceId, name: plan.serviceName, price: new Map(plan.prices.map((p) => [p.vehicleTypeId, p.perWash])) });
+    }
+  }
+  for (const tier of FOUNDER_TIERS) {
+    const base = usual.get(tier);
+    const washes = FOUNDER_PACK[tier].washes.flatMap((w) => {
+      const s = single.get(w.wash);
+      return s ? [{ ...s, count: w.count, kind: w.wash }] : [];
+    });
+    if (!base || washes.length !== FOUNDER_PACK[tier].washes.length) continue;
+    founder.set(tier, {
+      planId: base.planId,
+      name: FOUNDER_PACK[tier].name,
+      months: base.months,
+      washesTotal: washes.reduce((n, w) => n + w.count, 0),
+      washes: washes.map(({ catalogServiceId, name, count, kind }) => ({ catalogServiceId, name, count, kind })),
+      upgradeEvery: null,
+      // The card's own price today, whatever it is; only what its washes are worth is more.
+      prices: base.prices.flatMap((p) => {
+        const each = washes.map((w) => w.price.get(p.vehicleTypeId));
+        return each.some((x) => x == null) ? [] : [{ vehicleTypeId: p.vehicleTypeId, total: p.total, listTotal: washes.reduce((n, w, i) => n + w.count * each[i]!, 0) }];
+      }),
+      founder: true,
+    });
+  }
+  return { usual, founder };
+}
+
+/** A pack as the counter shows it: its washes, and its price for each size. */
+function packOffer(tier: CardTier, pack: CardPack, sizes: ReadonlyMap<string, CardSize | null>) {
   return {
-    plan,
-    washes: [
-      { catalogServiceId: plan.catalogServiceId, name: plan.serviceName, count: plan.washes - other },
-      ...(other && plan.upgrade ? [{ catalogServiceId: plan.upgrade.catalogServiceId, name: plan.upgrade.name, count: other }] : []),
-    ],
-    upgradesTotal: other,
+    tier,
+    name: pack.name,
+    months: pack.months,
+    washesTotal: pack.washesTotal,
+    washes: pack.washes.map((w) => ({ name: w.name, count: w.count })),
+    prices: (['S', 'M', 'L'] as const).flatMap((size) => {
+      const of = pack.prices.filter((x) => sizes.get(x.vehicleTypeId) === size);
+      return of[0] ? [{ size, price: of[0].total, listTotal: of[0].listTotal, vehicleTypeIds: of.map((x) => x.vehicleTypeId) }] : [];
+    }),
   };
 }
 
+/** The plan on a card. A founder card's was picked when it was sold; every other card's is printed on it. */
+const tierOf = (card: Pick<Card, 'tier' | 'founderNo'>, order: { cardTier: string | null } | null): CardTier =>
+  (card.founderNo ? parseCardTier(order?.cardTier) : null) ?? parseCardTier(card.tier)!;
+
+/** Where a founder card stands in the offer, by the order on it now. */
+async function founderPlace(
+  db: DbClient,
+  card: Pick<Card, 'founderNo'>,
+  order: { id: string; founder: boolean; washesUsed: number; washesTotal: number; endsOn: string } | null,
+  today: string,
+): Promise<FounderPlace | null> {
+  if (!card.founderNo) return null;
+  if (!order) return { no: card.founderNo, keeps: true, renewBy: null };
+  // It was renewed too late once: from then on it's a usual card.
+  if (!order.founder) return { no: card.founderNo, keeps: false, renewBy: null };
+  const last = order.washesUsed >= order.washesTotal ? await db.shopPlanUse.findFirst({ where: { orderId: order.id }, orderBy: { day: 'desc' }, select: { day: true } }) : null;
+  const renewBy = founderRenewBy(order, last?.day ?? null);
+  return { no: card.founderNo, keeps: today <= renewBy, renewBy };
+}
+
+/** The pack this card's next sale holds. `plan`: the one picked, for a founder card. */
+async function packFor(d1: D1Database, shopId: string, card: Card, founder: FounderPlace | null, plan: FounderTier | undefined) {
+  if (founder && !plan) return no('This is a Founder card. Update the app to sell it.');
+  const tier = founder ? plan! : parseCardTier(card.tier)!;
+  const packs = await cardPacks(d1, shopId);
+  const pack = founder?.keeps ? packs.founder.get(plan!) : packs.usual.get(tier);
+  return pack ? { ok: true as const, tier, pack } : no(`The ${CARD_TIER_INFO[tier].name} card isn’t set up at this branch yet.`);
+}
+
 /** The price a card is sold at for these cars: the biggest one decides. */
-async function priceFor(d1: D1Database, shopId: string, tier: CardTier, typeIds: readonly string[]) {
-  const [offer, sizes] = await Promise.all([tierOffer(d1, shopId, tier), cardSizesOfTypes(d1, shopId, typeIds)]);
-  if (!offer) return no(`The ${CARD_TIER_INFO[tier].name} card isn’t set up at this branch yet.`);
+async function priceFor(d1: D1Database, shopId: string, pack: CardPack, typeIds: readonly string[]) {
+  const sizes = await cardSizesOfTypes(d1, shopId, typeIds);
   const of = typeIds.map((id) => sizes.get(id) ?? null);
   if (!of.length || of.some((s) => !s)) return no('Membership cards are for cars only.');
   const size = biggestSize(of as CardSize[])!;
   // Of the cars in the biggest size, the dearest one (sizes share a price, unless a branch says otherwise).
   const priced = typeIds
     .filter((_, i) => of[i] === size)
-    .flatMap((id) => offer.plan.prices.filter((p) => p.vehicleTypeId === id))
+    .flatMap((id) => pack.prices.filter((p) => p.vehicleTypeId === id))
     .sort((a, b) => b.total - a.total)[0];
-  if (!priced) return no(`The ${CARD_TIER_INFO[tier].name} card has no price for this car.`);
-  return { ok: true as const, offer, size, typeId: priced.vehicleTypeId, price: priced.total, listTotal: priced.listTotal };
+  if (!priced) return no(`The ${pack.name} card has no price for this car.`);
+  return { ok: true as const, size, typeId: priced.vehicleTypeId, price: priced.total, listTotal: priced.listTotal };
 }
+
+/** What a card not sold yet is called. */
+const cardName = (card: { tier: string; founderNo: number | null }) => (card.founderNo ? 'Founder' : CARD_TIER_INFO[parseCardTier(card.tier)!].name);
 
 const loadOrder = (db: DbClient, card: Pick<Card, 'orderId'>) =>
   card.orderId ? db.shopPlanOrder.findUnique({ where: { id: card.orderId } }) : Promise.resolve(null);
@@ -249,6 +364,16 @@ async function saleCars(d1: D1Database, shopId: string, cars: readonly CardCarIn
   });
 }
 
+/** How many founder cards the branch has and has left to sell; null when it has none. */
+async function founderStock(d1: D1Database, shopId: string) {
+  const [row] = await queryRows<{ total: number; left: number | null }>(
+    d1,
+    `SELECT COUNT(*) AS total, SUM(status = 'new') AS left FROM member_cards WHERE shop_id = ? AND founder_no IS NOT NULL`,
+    [shopId],
+  );
+  return row?.total ? { total: Math.min(row.total, FOUNDER_CARDS), left: row.left ?? 0 } : null;
+}
+
 export const memberCardRepo = {
   saleCars,
 
@@ -314,29 +439,17 @@ export const memberCardRepo = {
     return createShopDb(d1, shopId).memberCard.findFirst({ where: ref });
   },
 
-  /** The four cards with their price for each size, as the counter shows them. */
+  /** The four cards with their price for each size, as the counter shows them; and the founder ones while there are any left. */
   async offers(d1: D1Database, shopId: string) {
-    const all = await Promise.all(CARD_TIERS.map(async (tier) => [tier, await tierOffer(d1, shopId, tier)] as const));
-    const sizes = await cardSizesOfTypes(d1, shopId, [...new Set(all.flatMap(([, o]) => o?.plan.prices.map((p) => p.vehicleTypeId) ?? []))]);
-    return all.flatMap(([tier, o]) =>
-      o
-        ? [
-            {
-              tier,
-              name: o.plan.name,
-              months: o.plan.months,
-              washesTotal: o.plan.washes,
-              washes: o.washes.map((w) => ({ name: w.name, count: w.count })),
-              prices: (['S', 'M', 'L'] as const).flatMap((size) => {
-                const p = o.plan.prices.find((x) => sizes.get(x.vehicleTypeId) === size);
-                return p
-                  ? [{ size, price: p.total, listTotal: p.listTotal, vehicleTypeIds: o.plan.prices.filter((x) => sizes.get(x.vehicleTypeId) === size).map((x) => x.vehicleTypeId) }]
-                  : [];
-              }),
-            },
-          ]
-        : [],
-    );
+    const [packs, stock] = await Promise.all([cardPacks(d1, shopId), founderStock(d1, shopId)]);
+    const sizes = await cardSizesOfTypes(d1, shopId, [...packs.usual.values()].flatMap((p) => p.prices.map((x) => x.vehicleTypeId)));
+    return {
+      offers: CARD_TIERS.flatMap((tier) => (packs.usual.has(tier) ? [packOffer(tier, packs.usual.get(tier)!, sizes)] : [])),
+      /** Null where there are no founder cards. `left`: not sold yet. */
+      founder: stock
+        ? { left: stock.left, offers: FOUNDER_TIERS.flatMap((tier) => (packs.founder.has(tier) ? [packOffer(tier, packs.founder.get(tier)!, sizes)] : [])) }
+        : null,
+    };
   },
 
   async view(d1: D1Database, shopId: string, cardId: string, now: Date): Promise<MemberCardView | null> {
@@ -345,8 +458,11 @@ export const memberCardRepo = {
     if (!card) return null;
     const today = istDay(now);
     const [order, events] = await Promise.all([loadOrder(db, card), db.cardEvent.findMany({ where: { cardId }, orderBy: { createdAt: 'desc' }, take: 30 })]);
-    const people = await db.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.userId))] } }, select: { id: true, name: true } });
-    const tier = parseCardTier(card.tier)!;
+    const [people, founder] = await Promise.all([
+      db.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.userId))] } }, select: { id: true, name: true } }),
+      founderPlace(db, card, order, today),
+    ]);
+    const tier = tierOf(card, order);
     const orderIds = [...new Set(events.flatMap((e) => (e.orderId ? [e.orderId] : [])))];
     /** Every sale of this card that stands: the first one, then each renewal. */
     const sales = await db.shopPlanOrder.findMany({
@@ -359,7 +475,8 @@ export const memberCardRepo = {
       id: card.id,
       label: cardLabel(card.number),
       tier,
-      name: order?.title ?? CARD_TIER_INFO[tier].name,
+      name: order?.title ?? cardName(card),
+      founder,
       state,
       canRenew: renewable(state, order, today),
       blockedReason: card.blockedReason,
@@ -483,9 +600,9 @@ export const memberCardRepo = {
   async toRenew(d1: D1Database, shopId: string, by: { registrationNumber: string } | { customerId: string }, now: Date) {
     const today = istDay(now);
     const car = 'registrationNumber' in by;
-    const rows = await queryRows<{ id: string; number: number; tier: string; status: string; title: string; used: number; total: number; endsOn: string; orderStatus: string }>(
+    const rows = await queryRows<{ id: string; number: number; tier: string; founderNo: number | null; status: string; title: string; used: number; total: number; endsOn: string; orderStatus: string }>(
       d1,
-      `SELECT m.id, m.number, m.tier, m.status, o.title, o.washes_used AS used, o.washes_total AS total, o.ends_on AS endsOn, o.status AS orderStatus
+      `SELECT m.id, m.number, o.card_tier AS tier, m.founder_no AS founderNo, m.status, o.title, o.washes_used AS used, o.washes_total AS total, o.ends_on AS endsOn, o.status AS orderStatus
        FROM member_cards m JOIN shop_plan_orders o ON o.shop_id = m.shop_id AND o.id = m.order_id
        WHERE m.shop_id = ? AND m.status = 'active' AND ${
          car
@@ -498,7 +615,7 @@ export const memberCardRepo = {
     );
     return rows.flatMap((r) => {
       const state = cardState(parseCardStatus(r.status), { washesUsed: r.used, washesTotal: r.total, endsOn: r.endsOn, status: r.orderStatus }, today);
-      return state === 'finished' || state === 'ended' ? [{ id: r.id, label: cardLabel(r.number), tier: parseCardTier(r.tier)!, name: r.title, state }] : [];
+      return state === 'finished' || state === 'ended' ? [{ id: r.id, label: cardLabel(r.number), tier: parseCardTier(r.tier)!, founderNo: r.founderNo, name: r.title, state }] : [];
     });
   },
 
@@ -511,11 +628,11 @@ export const memberCardRepo = {
     const byRef = ref ? ('number' in ref ? 'm.number = ?' : 'm.code = ?') : '0 = ?';
     const byWords = text.length >= 3;
     const rows = await queryRows<{
-      id: string; number: number; tier: string; status: string; title: string | null; used: number | null; total: number | null;
+      id: string; number: number; tier: string; founderNo: number | null; orderTier: string | null; status: string; title: string | null; used: number | null; total: number | null;
       endsOn: string | null; orderStatus: string | null; name: string | null; phone: string | null; cars: string | null;
     }>(
       d1,
-      `SELECT m.id, m.number, m.tier, m.status, o.title, o.washes_used AS used, o.washes_total AS total, o.ends_on AS endsOn, o.status AS orderStatus,
+      `SELECT m.id, m.number, m.tier, m.founder_no AS founderNo, o.card_tier AS orderTier, m.status, o.title, o.washes_used AS used, o.washes_total AS total, o.ends_on AS endsOn, o.status AS orderStatus,
               c.name, c.phone,
               (SELECT group_concat(v.registration_number, ', ') FROM card_vehicles cv JOIN vehicles v ON v.shop_id = cv.shop_id AND v.id = cv.vehicle_id
                WHERE cv.shop_id = m.shop_id AND cv.order_id = o.id AND cv.removed_at IS NULL) AS cars
@@ -534,12 +651,12 @@ export const memberCardRepo = {
     );
     const today = istDay(now);
     return rows.map((r) => {
-      const tier = parseCardTier(r.tier)!;
       return {
         id: r.id,
         label: cardLabel(r.number),
-        tier,
-        name: r.title ?? CARD_TIER_INFO[tier].name,
+        tier: tierOf(r, r.orderTier ? { cardTier: r.orderTier } : null),
+        founderNo: r.founderNo,
+        name: r.title ?? cardName(r),
         state: cardState(
           parseCardStatus(r.status),
           r.endsOn != null ? { washesUsed: r.used!, washesTotal: r.total!, endsOn: r.endsOn, status: r.orderStatus! } : null,
@@ -563,7 +680,7 @@ export const memberCardRepo = {
   async quote(
     d1: D1Database,
     shopId: string,
-    input: { cardId: string; customerId?: string | null; phone: string | null; cars: CardCarInput[]; canShrink: boolean; now: Date },
+    input: { cardId: string; customerId?: string | null; phone: string | null; cars: CardCarInput[]; plan?: FounderTier; canShrink: boolean; now: Date },
   ) {
     const db = createShopDb(d1, shopId);
     const card = await db.memberCard.findUnique({ where: { id: input.cardId } });
@@ -580,7 +697,10 @@ export const memberCardRepo = {
       return no(`${cardLabel(card.number)} belongs to another customer. Use a new card.`);
     }
     const cars = await saleCars(d1, shopId, input.cars, input.canShrink);
-    const priced = await priceFor(d1, shopId, parseCardTier(card.tier)!, cars.map((c) => c.vehicleTypeId));
+    const founder = await founderPlace(db, card, state === 'new' ? null : last, today);
+    const picked = await packFor(d1, shopId, card, founder, input.plan);
+    if (!picked.ok) return picked;
+    const priced = await priceFor(d1, shopId, picked.pack, cars.map((c) => c.vehicleTypeId));
     if (!priced.ok) return priced;
     const known = cars.flatMap((c) => (c.vehicle ? [c.vehicle.id] : []));
     const [lots, taken, plans, open] = await Promise.all([
@@ -591,7 +711,7 @@ export const memberCardRepo = {
     ]);
     const credit = lots.reduce((n, l) => n + l.left, 0);
     const paid = cardPayment(priced.price, credit);
-    const pack = new Set(priced.offer.washes.map((w) => w.catalogServiceId));
+    const pack = new Set(picked.pack.washes.map((w) => w.catalogServiceId));
     return {
       ok: true as const,
       value: {
@@ -601,7 +721,10 @@ export const memberCardRepo = {
         creditAvailable: credit,
         credit: paid.credit,
         pay: paid.pay,
-        endsOn: planLastDay(today, priced.offer.plan.months),
+        /** What this sale holds: a founder card renewed too late gets the usual pack. */
+        washesTotal: picked.pack.washesTotal,
+        founder: picked.pack.founder,
+        endsOn: planLastDay(today, picked.pack.months),
         customer: customer ? { id: customer.id, name: personName(customer.name), phone: customer.phone } : null,
         /** What they already have with washes left: selling another is fine, but they should know. */
         running: plans,
@@ -644,6 +767,9 @@ export const memberCardRepo = {
       customerId: string;
       cars: { vehicleId: string; vehicleTypeId: string }[];
       expectPay: number;
+      /** A founder card: the plan picked, and the washes the customer was told. */
+      plan?: FounderTier;
+      expectWashes?: number;
       paymentMethod: PaymentMethod;
     },
   ): Promise<ShopPlanResult<{ orderId: string; vehicleId: string; price: number; credit: number; pay: number; endsOn: string }>> {
@@ -657,7 +783,6 @@ export const memberCardRepo = {
 
     const card = await db.memberCard.findUnique({ where: { id: input.cardId } });
     if (!card) return no('Card not found.');
-    const tier = parseCardTier(card.tier)!;
     const today = istDay(input.now);
     const last = await loadOrder(db, card);
     const state = cardState(parseCardStatus(card.status), last, today);
@@ -666,10 +791,15 @@ export const memberCardRepo = {
     // A finished card can be filled again, for the customer who has it.
     if (last && state !== 'new' && last.customerId !== input.customerId) return no(`${cardLabel(card.number)} belongs to another customer. Use a new card.`);
 
-    const priced = await priceFor(d1, shopId, tier, input.cars.map((c) => c.vehicleTypeId));
+    const founder = await founderPlace(db, card, state === 'new' ? null : last, today);
+    const picked = await packFor(d1, shopId, card, founder, input.plan);
+    if (!picked.ok) return picked;
+    const { tier, pack } = picked;
+    if (input.expectWashes != null && input.expectWashes !== pack.washesTotal) return no(`This card now gets ${pack.washesTotal} washes. Check it and sell again.`);
+    const priced = await priceFor(d1, shopId, pack, input.cars.map((c) => c.vehicleTypeId));
     if (!priced.ok) return priced;
     const vehicleIds = [...new Set(input.cars.map((c) => c.vehicleId))];
-    const terms = newCardTerms(tier, priced.offer.washes.map((w) => w.catalogServiceId));
+    const terms = newCardTerms(tier, pack.washes.map((w) => w.catalogServiceId), pack.washes.map((w) => w.kind));
     if (vehicleIds.length !== input.cars.length) return no('The same car is there twice.');
     if (vehicleIds.length > terms.maxCars) return no(`A card can have ${terms.maxCars} cars at most.`);
     const [taken, lots] = await Promise.all([
@@ -680,9 +810,9 @@ export const memberCardRepo = {
     const paid = cardPayment(priced.price, lots.reduce((n, l) => n + l.left, 0));
     if (paid.pay !== input.expectPay) return no('The price just changed. Check it and sell again.');
 
-    const { plan, washes, upgradesTotal } = priced.offer;
+    const [, other] = pack.washes;
     const orderId = newId();
-    const endsOn = planLastDay(today, plan.months);
+    const endsOn = planLastDay(today, pack.months);
     const main = input.cars.find((c) => c.vehicleTypeId === priced.typeId)!;
     const spends = spendCredits(lots, paid.credit);
     try {
@@ -692,21 +822,21 @@ export const memberCardRepo = {
           // (which point at it) make the whole sale fail.
           sql: `INSERT INTO shop_plan_orders (id, shop_id, plan_id, customer_id, vehicle_id, title, catalog_service_id, upgrade_service_id, upgrade_every,
                   washes_total, upgrades_total, price, payment_method, sale_job_id, starts_on, ends_on, sold_by_user_id,
-                  card_tier, card_size, card_type_id, card_terms, credit_used)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                  card_tier, card_size, card_type_id, card_terms, credit_used, founder)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 WHERE EXISTS (SELECT 1 FROM member_cards WHERE shop_id = ? AND id = ? AND status = ? AND order_id IS ?)`,
           params: [
-            orderId, shopId, plan.id, input.customerId, main.vehicleId, plan.name, plan.catalogServiceId,
-            plan.upgrade?.catalogServiceId ?? null, plan.upgrade?.every ?? null, plan.washes, upgradesTotal, paid.pay,
+            orderId, shopId, pack.planId, input.customerId, main.vehicleId, pack.name, pack.washes[0]!.catalogServiceId,
+            other?.catalogServiceId ?? null, pack.upgradeEvery, pack.washesTotal, other?.count ?? 0, paid.pay,
             input.paymentMethod, input.saleId, today, endsOn, input.userId,
-            tier, priced.size, priced.typeId, JSON.stringify(terms), paid.credit,
+            tier, priced.size, priced.typeId, JSON.stringify(terms), paid.credit, pack.founder ? 1 : 0,
             shopId, card.id, card.status, card.orderId,
           ],
         },
         ...insertRows(
           'shop_plan_order_washes',
           ['shop_id', 'order_id', 'catalog_service_id', 'washes_total', 'sort_order'],
-          washes.map((w, i) => [shopId, orderId, w.catalogServiceId, w.count, i]),
+          pack.washes.map((w, i) => [shopId, orderId, w.catalogServiceId, w.count, i]),
         ),
         ...insertRows(
           'card_vehicles',
@@ -919,7 +1049,8 @@ export const memberCardRepo = {
 
   /**
    * Moves a lost card's plan to a new card of the same colour and blocks the old one. `feeId`: the
-   * client's id for the replacement charge's bill; null when it's free.
+   * client's id for the replacement charge's bill; null when it's free. A founder card has no
+   * spare: the same card is printed again, so `newCard` is itself and nothing moves.
    */
   async replace(
     d1: D1Database,
@@ -936,6 +1067,8 @@ export const memberCardRepo = {
     if (!next) return no('No card with that number.');
     // A retry after the answer got lost.
     if (next.orderId === order.id && next.status === 'active' && next.id !== old.id) return result(next.id);
+    if (old.founderNo) return next.id === old.id ? printAgain(d1, shopId, { ...input, amount }, old, order) : no('Print the same Founder card again. Another one can’t take its place.');
+    if (next.founderNo) return no('A Founder card can’t replace another card. Take a new card of the same colour.');
     if (next.tier !== old.tier) return no(`Use a ${CARD_TIER_INFO[parseCardTier(old.tier)!].colour} card, the same as the lost one.`);
     if (next.status !== 'new') return no(`${cardLabel(next.number)} is already used. Take a new card.`);
     if (await db.memberCard.count({ where: { orderId: order.id, status: 'active', NOT: { id: old.id } } })) return no('This card was already replaced.');
@@ -972,6 +1105,7 @@ export const memberCardRepo = {
     const on = await running(d1, shopId, input.cardId, input.now);
     if (!on.ok) return on;
     if (on.order.customerId === input.customerId) return { ok: true, value: null };
+    if (on.card.founderNo) return no('A Founder card can’t be given to anyone else.');
     if (on.order.transferredAt) return no('This card was already given to someone once.');
     await runStatements(d1, [
       { sql: `UPDATE shop_plan_orders SET customer_id = ?, transferred_at = ${SQL_NOW} WHERE shop_id = ? AND id = ? AND transferred_at IS NULL`, params: [input.customerId, shopId, on.order.id] },
@@ -1104,11 +1238,11 @@ export const memberCardRepo = {
     const today = istDay(now);
     const db = createShopDb(d1, shopId);
     const range = [shopId, from.toISOString().replace('Z', '+00:00'), to.toISOString().replace('Z', '+00:00')];
-    const [sold, fees, open, credits, stock] = await Promise.all([
+    const [sold, fees, open, credits, stock, founders, renewals] = await Promise.all([
       queryRows<{ tier: string; n: number; paid: number; credit: number }>(
         d1,
-        `SELECT card_tier AS tier, COUNT(*) AS n, SUM(price) AS paid, SUM(credit_used) AS credit FROM shop_plan_orders
-         WHERE shop_id = ? AND card_tier IS NOT NULL AND status != 'void' AND created_at >= ? AND created_at < ? GROUP BY card_tier`,
+        `SELECT CASE WHEN founder = 1 THEN 'founder' ELSE card_tier END AS tier, COUNT(*) AS n, SUM(price) AS paid, SUM(credit_used) AS credit FROM shop_plan_orders
+         WHERE shop_id = ? AND card_tier IS NOT NULL AND status != 'void' AND created_at >= ? AND created_at < ? GROUP BY CASE WHEN founder = 1 THEN 'founder' ELSE card_tier END`,
         range,
       ),
       queryRows<{ kind: string; n: number; paid: number }>(
@@ -1123,7 +1257,9 @@ export const memberCardRepo = {
          JOIN shop_plan_orders o ON o.shop_id = c.shop_id AND o.id = c.order_id WHERE c.shop_id = ? AND c.amount > c.spent AND o.status != 'void'`,
         [shopId],
       ),
-      queryRows<{ tier: string; n: number }>(d1, `SELECT tier, COUNT(*) AS n FROM member_cards WHERE shop_id = ? AND status = 'new' GROUP BY tier`, [shopId]),
+      queryRows<{ tier: string; n: number }>(d1, `SELECT tier, COUNT(*) AS n FROM member_cards WHERE shop_id = ? AND status = 'new' AND founder_no IS NULL GROUP BY tier`, [shopId]),
+      founderStock(d1, shopId),
+      foundersToRenew(d1, shopId, today),
     ]);
     const live = open.filter((o) => today <= planUseBy(o.endsOn) && o.washesUsed < o.washesTotal);
     const washes = live.length
@@ -1146,6 +1282,13 @@ export const memberCardRepo = {
         const r = sold.find((x) => x.tier === tier);
         return { tier, name: CARD_TIER_INFO[tier].name, count: r?.n ?? 0, paid: r?.paid ?? 0, credit: r?.credit ?? 0 };
       }),
+      /** Founder cards sold and renewed in the period, and how many of the 50 are left; null where there are none. */
+      founder: founders
+        ? (() => {
+            const f = sold.find((x) => x.tier === 'founder');
+            return { count: f?.n ?? 0, paid: f?.paid ?? 0, credit: f?.credit ?? 0, left: founders.left, total: founders.total };
+          })()
+        : null,
       fees: (['upgrade', 'replacement'] as const).map((kind) => {
         const r = fees.find((x) => x.kind === kind);
         return { kind, count: r?.n ?? 0, paid: r?.paid ?? 0 };
@@ -1155,11 +1298,12 @@ export const memberCardRepo = {
       washesOwed: washes.map((w) => ({ name: names.get(w.id) ?? 'Wash', left: w.left })),
       moneyForWashesOwed: live.reduce((n, o) => n + Math.round(((o.price + o.creditUsed) * (o.washesTotal - o.washesUsed)) / o.washesTotal), 0),
       creditOwed: credits.filter((c) => creditUseBy(c.endsOn, parseCardTerms(c.terms).creditMonths) >= today).reduce((n, c) => n + c.left, 0),
-      endingSoon: soon.flatMap((o) => {
+      /** Finished founder cards first: each loses its offer after `renewBy`. */
+      endingSoon: [...renewals, ...soon.flatMap((o) => {
         const card = cards.find((c) => c.orderId === o.id);
         const who = customers.find((c) => c.id === o.customerId);
-        return card ? [{ cardId: card.id, label: cardLabel(card.number), name: who?.name ?? '', phone: who?.phone ?? null, washesLeft: o.washesTotal - o.washesUsed, endsOn: o.endsOn }] : [];
-      }),
+        return card ? [{ cardId: card.id, label: cardLabel(card.number), name: who?.name ?? '', phone: who?.phone ?? null, washesLeft: o.washesTotal - o.washesUsed, endsOn: o.endsOn, renewBy: null as string | null }] : [];
+      })],
       unsold: CARD_TIERS.map((tier) => ({ tier, count: stock.find((s) => s.tier === tier)?.n ?? 0 })),
     };
   },
@@ -1175,9 +1319,16 @@ export const memberCardRepo = {
     const db = createShopDb(d1, card.shopId);
     const order = await loadOrder(db, card);
     const today = istDay(now);
-    const tier = parseCardTier(card.tier)!;
     const state = cardState(parseCardStatus(card.status), order, today);
-    const base = { label: cardLabel(card.number), tier, name: order?.title ?? CARD_TIER_INFO[tier].name, state };
+    const founder = await founderPlace(db, card, order, today);
+    const base = {
+      label: cardLabel(card.number),
+      tier: tierOf(card, order),
+      name: order && state !== 'blocked' ? order.title : cardName(card),
+      state,
+      /** `renewBy`: only once it's time to renew. */
+      founder: founder ? { no: founder.no, keeps: founder.keeps, renewBy: state === 'finished' || state === 'ended' ? founder.renewBy : null } : null,
+    };
     // A lost card says nothing about the plan that was on it.
     if (!order || state === 'new' || state === 'blocked') return { ...base, washes: [], washesLeft: 0, washesTotal: 0, endsOn: null, credit: 0, creditUseBy: null };
     const [pack, lots] = await Promise.all([shopPlanRepo.pack(d1, card.shopId, order), customerCredits(d1, card.shopId, order.customerId, today)]);
@@ -1194,6 +1345,55 @@ export const memberCardRepo = {
     };
   },
 };
+
+/** A lost founder card printed again: the same number and code, its charge, and the card working. */
+async function printAgain(
+  d1: D1Database,
+  shopId: string,
+  input: Actor & { feeId: string | null; amount: number },
+  card: Card,
+  order: NonNullable<Awaited<ReturnType<typeof loadOrder>>>,
+) {
+  const db = createShopDb(d1, shopId);
+  const result = { ok: true as const, value: { cardId: card.id, orderId: order.id, customerId: order.customerId, vehicleId: order.vehicleId, amount: input.amount, title: order.title } };
+  // A retry after the answer got lost.
+  if (input.feeId && (await db.cardFee.count({ where: { jobId: input.feeId } }))) return result;
+  if (cardState('active', order, istDay(input.now)) !== 'running') return no('This card has no washes left. Renew it first.');
+  try {
+    await runStatements(d1, [
+      { sql: `UPDATE member_cards SET status = 'active', blocked_at = NULL, blocked_reason = NULL, updated_at = ${SQL_NOW} WHERE shop_id = ? AND id = ?`, params: [shopId, card.id] },
+      event(shopId, { cardId: card.id, orderId: order.id, kind: 'replaced', note: 'Same card printed again', userId: input.userId }),
+      ...(input.feeId
+        ? insertRows('card_fees', ['id', 'shop_id', 'order_id', 'job_id', 'kind', 'amount', 'created_by_user_id'], [[newId(), shopId, order.id, input.feeId, 'replacement', input.amount, input.userId]])
+        : []),
+    ]);
+  } catch (e) {
+    // The same charge from two taps at once: the first one stands.
+    if (!isUniqueClash(e)) throw e;
+  }
+  return result;
+}
+
+/** Founder cards that finished and can still be renewed with the offer, the most urgent first. */
+async function foundersToRenew(d1: D1Database, shopId: string, today: string) {
+  const rows = await queryRows<{ cardId: string; number: number; name: string | null; phone: string | null; used: number; total: number; endsOn: string; lastWash: string | null }>(
+    d1,
+    `SELECT m.id AS cardId, m.number, c.name, c.phone, o.washes_used AS used, o.washes_total AS total, o.ends_on AS endsOn,
+       (SELECT MAX(day) FROM shop_plan_uses u WHERE u.shop_id = o.shop_id AND u.order_id = o.id) AS lastWash
+     FROM member_cards m JOIN shop_plan_orders o ON o.shop_id = m.shop_id AND o.id = m.order_id JOIN customers c ON c.shop_id = o.shop_id AND c.id = o.customer_id
+     WHERE m.shop_id = ? AND m.founder_no IS NOT NULL AND m.status = 'active' AND o.founder = 1 AND o.status != 'void' AND (o.washes_used >= o.washes_total OR o.ends_on < ?)`,
+    [shopId, today],
+  );
+  return rows
+    .flatMap((r) => {
+      const order = { washesUsed: r.used, washesTotal: r.total, endsOn: r.endsOn };
+      const renewBy = founderRenewBy(order, r.lastWash);
+      // In the quiet week after its last day it can still be used, and is listed with those ending soon.
+      if (cardState('active', { ...order, status: 'active' }, today) === 'running' || today > renewBy) return [];
+      return [{ cardId: r.cardId, label: cardLabel(r.number), name: r.name ?? '', phone: r.phone, washesLeft: 0, endsOn: renewBy, renewBy: renewBy as string | null }];
+    })
+    .sort((a, b) => a.endsOn.localeCompare(b.endsOn));
+}
 
 /** One more car on an order, only while it has room, isn't on it, and (an upgrade) is paid for. */
 function addCarSql(shopId: string, i: { rowId: string; orderId: string; vehicleId: string; userId: string; maxCars: number; feeRow?: string }): SqlStatement {

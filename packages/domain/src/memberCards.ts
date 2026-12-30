@@ -1,3 +1,4 @@
+import { addDaysTo } from './places';
 import { planUseBy, roundRupee } from './washPlans';
 
 /**
@@ -31,6 +32,36 @@ export const CARD_TIER_INFO: Readonly<Record<CardTier, CardTierInfo>> = {
   black: { name: 'Basic 12', colour: 'Black', washes: ['basic', 'express'] },
   platinum: { name: 'Premium 12', colour: 'Platinum', washes: ['premium'] },
 };
+
+// ─── Founder cards ───────────────────────────────────────────────────────────
+
+/** Founder cards there are, for good: numbered 1 to 50 and never printed again. */
+export const FOUNDER_CARDS = 50;
+/** Days after a founder card finishes to renew it and keep the offer. */
+export const FOUNDER_RENEW_DAYS = 30;
+
+/** The plans a founder card can hold: picked when it's sold, at that card's own price. */
+export type FounderTier = Exclude<CardTier, 'blue'>;
+export const FOUNDER_TIERS: readonly FounderTier[] = ['gold', 'black', 'platinum'];
+
+/** Pay for 10, get 16. */
+export const FOUNDER_PACK: Readonly<Record<FounderTier, { name: string; washes: readonly { wash: CardWash; count: number }[] }>> = {
+  gold: { name: 'Gold Founder', washes: [{ wash: 'express', count: 10 }, { wash: 'basic', count: 6 }] },
+  black: { name: 'Black Founder', washes: [{ wash: 'basic', count: 11 }, { wash: 'express', count: 5 }] },
+  platinum: { name: 'Platinum Founder', washes: [{ wash: 'premium', count: 12 }, { wash: 'basic', count: 4 }] },
+};
+
+/** "Founder 07", as on the back of the card. */
+export const founderLabel = (no: number) => `Founder ${String(no).padStart(2, '0')}`;
+
+/**
+ * The last day a founder card can be renewed and keep the offer: counted from its last wash, or
+ * from its last day when that came first with washes left.
+ */
+export function founderRenewBy(order: { washesUsed: number; washesTotal: number; endsOn: string }, lastWashOn: string | null): string {
+  const finishedOn = order.washesUsed >= order.washesTotal && lastWashOn ? lastWashOn : order.endsOn;
+  return addDaysTo(finishedOn, FOUNDER_RENEW_DAYS);
+}
 
 export type CardStatus = 'new' | 'active' | 'blocked';
 export const parseCardStatus = (v: string): CardStatus => (v === 'active' || v === 'blocked' ? v : 'new');
@@ -109,11 +140,14 @@ export interface CardTerms {
   creditMonths: number;
 }
 
-/** `catalogServiceIds`: the card's washes in its pack's order (the plan's own wash first). */
-export function newCardTerms(tier: CardTier, catalogServiceIds: readonly string[]): CardTerms {
+/**
+ * `catalogServiceIds`: the card's washes in its pack's order (the plan's own wash first), and
+ * `kinds` what each of them is.
+ */
+export function newCardTerms(tier: CardTier, catalogServiceIds: readonly string[], kinds: readonly CardWash[] = CARD_TIER_INFO[tier].washes): CardTerms {
   return {
     washes: catalogServiceIds.flatMap((catalogServiceId, i) => {
-      const wash = CARD_TIER_INFO[tier].washes[i];
+      const wash = kinds[i];
       return wash ? [{ catalogServiceId, wash }] : [];
     }),
     credit: CARD_CREDIT,

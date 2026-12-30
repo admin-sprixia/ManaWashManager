@@ -1606,6 +1606,8 @@ model ShopPlanOrder {
   cardTerms        String?   @map("card_terms")
   creditUsed       Int       @default(0) @map("credit_used")
   transferredAt    DateTime? @map("transferred_at")
+  /// Sold with the founder pack.
+  founder          Boolean   @default(false)
 
   @@unique([shopId, id])
   @@index([shopId, vehicleId, status])
@@ -1643,6 +1645,8 @@ model MemberCard {
   orderId       String?   @map("order_id")
   blockedAt     DateTime? @map("blocked_at")
   blockedReason String?   @map("blocked_reason")
+  /// "No. 07 of 50"; null for every other card.
+  founderNo     Int?      @map("founder_no")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
 

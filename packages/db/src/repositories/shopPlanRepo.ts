@@ -94,7 +94,7 @@ export interface VehicleShopPlan {
   /** Why it can't pay for a wash today; null when it can. */
   problem: string | null;
   /** Sold on a membership card: which one, and whose. Null for every other plan. */
-  card: { id: string; label: string; tier: CardTier; holder: { name: string; phone: string | null }; size: CardSize; carSize: CardSize | null } | null;
+  card: { id: string; label: string; tier: CardTier; founderNo: number | null; holder: { name: string; phone: string | null }; size: CardSize; carSize: CardSize | null } | null;
 }
 
 /** Messages about a plan, said about a card. */
@@ -319,7 +319,7 @@ export const shopPlanRepo = {
         options,
         service: usable[0]?.service ?? null,
         problem: problem && tier ? aboutCard(problem) : problem,
-        card: tier && card && cardSize ? { id: card.id, label: card.label, tier, holder: card.holder, size: cardSize, carSize } : null,
+        card: tier && card && cardSize ? { id: card.id, label: card.label, tier, founderNo: card.founderNo, holder: card.holder, size: cardSize, carSize } : null,
       };
     });
   },

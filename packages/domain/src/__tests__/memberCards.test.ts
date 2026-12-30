@@ -8,6 +8,10 @@ import {
   cardState,
   cardUpgradePrice,
   creditUseBy,
+  FOUNDER_PACK,
+  FOUNDER_TIERS,
+  founderLabel,
+  founderRenewBy,
   newCardTerms,
   parseCardRef,
   parseCardTerms,
@@ -46,6 +50,26 @@ describe('packs', () => {
     expect(upgradeWashes(12, { every: 2 })).toBe(6);
     expect(upgradeWashes(12, { every: 12 })).toBe(1);
   });
+});
+
+describe('founder cards', () => {
+  it('hold 16 washes on every plan, more than the usual 12', () => {
+    for (const tier of FOUNDER_TIERS) expect(FOUNDER_PACK[tier].washes.reduce((n, w) => n + w.count, 0)).toBe(16);
+  });
+  it('can be renewed for 30 days from the last wash, or from the last day', () => {
+    const used = { washesUsed: 16, washesTotal: 16, endsOn: '2027-12-31' };
+    expect(founderRenewBy(used, '2027-03-02')).toBe('2027-04-01');
+    // The last wash in the quiet week after its last day counts from that wash.
+    expect(founderRenewBy(used, '2028-01-05')).toBe('2028-02-04');
+    // Its year ended with washes left: the last wash doesn't matter.
+    expect(founderRenewBy({ ...used, washesUsed: 9 }, '2027-03-02')).toBe('2028-01-30');
+  });
+  it('save credit by what each wash is, not by its place in the pack', () => {
+    const terms = newCardTerms('platinum', ['pre', 'bas'], ['premium', 'basic']);
+    expect(washCredit(terms, 'L', 'S', 'pre')).toBe(410_00);
+    expect(washCredit(terms, 'L', 'S', 'bas')).toBe(260_00);
+  });
+  it('are called by their printed number', () => expect(founderLabel(7)).toBe('Founder 07'));
 });
 
 describe('sizes and credit', () => {

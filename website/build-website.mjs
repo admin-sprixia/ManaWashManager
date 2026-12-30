@@ -340,6 +340,10 @@ const terms = legal(
       'A membership card is a prepaid pack of washes for the cars registered on it (up to 4 cars at one home), used before its last day. Each car can have one card wash a day. The price is set by the biggest car on the card. A bigger car added later pays the difference. A smaller car’s wash earns credit, which only comes off your next card and ends 3 months after the card it came from. Credit is never paid in cash. Taxis, company cars and dealer cars cannot be registered. A lost card can be replaced for ₹100; its washes stay safe. Cards are not refundable.',
     ],
     [
+      'Founder cards',
+      'There are 50 Founder cards, numbered 01 to 50. A Founder card holds 16 washes for the price of the Gold, Black or Platinum card you choose, used within 1 year. Renew it within 30 days after its last wash or its last day, whichever comes first, and it holds 16 washes again, each time, for as long as you keep renewing and we run the car wash. Each renewal is at that day’s price. Renewed later than that, it holds the usual number of washes and the Founder offer ends. It is only for the cars registered on it (up to 4) and cannot be sold or given to anyone else. A lost card is printed again for ₹100. Everything said above about membership cards applies too.',
+    ],
+    [
       'Wash plans',
       'A wash plan is a prepaid pack of washes for one vehicle, used within the period printed on your bill. Plans are for the registered vehicle only and cannot be moved to another vehicle or person, or exchanged for cash, except as set out in our <a href="refunds.html">Refund &amp; Cancellation Policy</a>.',
     ],
@@ -586,7 +590,7 @@ const cardJs = `'use strict';
     return m;
   }
   function face(c) {
-    var f = el('section', 'face ' + c.tier);
+    var f = el('section', 'face ' + (c.founder ? 'founder' : c.tier));
     f.append(el('span', 'name', c.name), el('span', 'number', c.label));
     return f;
   }
@@ -616,12 +620,17 @@ const cardJs = `'use strict';
     }
     return p;
   }
+  function again(c) {
+    if (!c.founder) return 'Renew this same card at our counter.';
+    if (c.founder.keeps && c.founder.renewBy) return 'Renew this same card by ' + day(c.founder.renewBy) + ' and get 16 washes again.';
+    return 'Your Founder offer has ended. You can still renew this same card at our counter.';
+  }
   function render(c) {
-    if (c.state === 'new') return show([face(c), message('Not in use yet', 'This card starts when you buy it at our counter.')]);
+    if (c.state === 'new') return show([face(c), message('Not in use yet', (c.founder ? 'Pay for 10 washes, get 16. ' : '') + 'This card starts when you buy it at our counter.')]);
     if (c.state === 'blocked') return show([face(c), message('Please contact us', 'This card is stopped. If it is yours, call us or come to the counter.')]);
     var out = [face(c), plan(c)];
-    if (c.state === 'finished') out.push(message('All washes used', 'Thank you! Renew this same card at our counter.'));
-    if (c.state === 'ended') out.push(message('This card has ended', 'Renew this same card at our counter.'));
+    if (c.state === 'finished') out.push(message('All washes used', 'Thank you! ' + again(c)));
+    if (c.state === 'ended') out.push(message('This card has ended', again(c)));
     show(out);
   }
   function load() {
@@ -650,6 +659,7 @@ main, footer { max-width: 440px; margin: 0 auto; padding: 0 18px; }
 .face.gold { background: linear-gradient(135deg, #F6DE9F, #C08E33); color: #3A2600; }
 .face.black { background: linear-gradient(135deg, #3A3C47, #08080B); }
 .face.platinum { background: linear-gradient(135deg, #EEF1F6, #98A2B5); color: #1C2333; }
+.face.founder { background: linear-gradient(135deg, #FFFFFF, #D9DFFA); color: #141C5A; }
 .name { font-size: 28px; font-weight: 700; }
 .number { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 .panel { background: #fff; border: 1px solid #E2E7FB; border-radius: 18px; padding: 20px; margin: 16px 0; box-shadow: 0 8px 24px rgba(12,20,66,.08); }

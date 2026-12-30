@@ -22,7 +22,7 @@ export interface ShopPlan {
    */
   options?: PlanOption[];
   /** On a membership card: its number and colour. */
-  card?: { id: string; label: string; tier: CardTier; founderNo?: number | null } | null;
+  card?: { id: string; label: string; tier: CardTier; founderNo: number | null } | null;
 }
 
 export interface PlanOption {
@@ -133,7 +133,7 @@ export interface RenewCard {
   id: string;
   label: string;
   tier: CardTier;
-  founderNo?: number | null;
+  founderNo: number | null;
   state: 'finished' | 'ended';
 }
 

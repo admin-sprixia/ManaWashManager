@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.24] - 2026-12-30
+
+### Fixed
+
+- New Wash shows a founder card in its own white, not as a gold one.
+
 ## [1.0.23] - 2026-12-30
 
 ### Added

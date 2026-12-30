@@ -1129,7 +1129,7 @@ export function NewWashScreen({ navigation, route }: NewWashScreenProps) {
           problem: p.problem,
           source: 'shop' as const,
           options: p.options,
-          card: p.card ? { id: p.card.id, label: p.card.label, tier: p.card.tier } : null,
+          card: p.card ? { id: p.card.id, label: p.card.label, tier: p.card.tier, founderNo: p.card.founderNo } : null,
         })),
       );
     } catch {
